@@ -4,7 +4,7 @@
 >
 > **On names:** modders appear as **Modder A–S**, assigned by first appearance and stable throughout this file. The labels are used rather than handles so the analysis stays checkable — that one modder ran nearly a third of all crowdfunds is visible without naming them. Everyone else is referred to by role. Message IDs are unchanged, so every claim remains verifiable against the source. Creator credits do appear under their real handles on the [live panel](https://dataterminals.github.io/t1-crowdfunds/), which is where attribution belongs.
 >
-> **Status:** First comprehensive pass, 2026-08-23; names swept again 2026-08-24; on **2026-08-30** a Tier 1 moderator supplied vote tallies and supporter counts for 40 crowdfunds, which validated 11/11 against the votes readable here and rewrote most of §5; on **2026-09-22** the catalogue caught up with the panel (#59–#61), and the first removals of posts from the board were observed (§7); on **2026-10-13** a re-read found the same eight posts and no new crowdfund in three weeks, Pastaslov released to the public, and Flash Point's release vote run (§5). Compiled by reading *Tier 1 Imports* (guild `1302392670181916722`) directly through an authenticated Discord bridge on the maintainer's account. Every claim below cites the message it came from. Provenance: [`../meta/research-log.md`](../meta/research-log.md).
+> **Status:** First comprehensive pass, 2026-08-23; names swept again 2026-08-24; on **2026-08-30** a Tier 1 moderator supplied vote tallies and supporter counts for 40 crowdfunds, which validated 11/11 against the votes readable here and rewrote most of §5; on **2026-09-22** the catalogue caught up with the panel (#59–#61), and the first removals of posts from the board were observed (§7); on **2026-10-13** a re-read found the same eight posts and no new crowdfund in three weeks, Pastaslov released to the public, and Flash Point's release vote run (§5); on **2026-11-29**, seven weeks on, half the board had turned over — four new crowdfunds (#62–#65), four posts gone, three of those four released to supporters — and **Modder F turned out to be Modder A** (§4). Compiled by reading *Tier 1 Imports* (guild `1302392670181916722`) directly through an authenticated Discord bridge on the maintainer's account. Every claim below cites the message it came from. Provenance: [`../meta/research-log.md`](../meta/research-log.md).
 
 ## Why this is in a modding knowledgebase
 
@@ -27,7 +27,7 @@ This file documents the **funding and distribution system**, not the modding pip
 
 ## 1. The short answer
 
-Tier 1 Imports has run **at least 61 crowdfunds** since the server was founded on **2024-11-02**, under **two distinct systems**:
+Tier 1 Imports has run **at least 65 crowdfunds** since the server was founded on **2024-11-02**, under **two distinct systems**:
 
 | | **System 1 — "buy-in"** | **System 2 — the reaction-role system** |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Tier 1 Imports has run **at least 61 crowdfunds** since the server was founded o
 | **Channels per project** | One project channel (+ a confirmation channel by mid-2025) | **Two:** `#<name>` (unconfirmed) → `#<name>-confirmed` |
 | **Roles per project** | None | **`<Name> unconfirmed` → `<Name>`**, both visible on your profile |
 | **Reward tier** | "Tier 1 Armory", later "Tier 2" | **Supporter** (renamed from Tier 2, 2026-03-24) |
-| **Named crowdfunds recoverable** | 24 rows, **23 distinct projects**, 1 still unnamed — and a floor, not a count (§7) | **37 of 37** |
+| **Named crowdfunds recoverable** | 24 rows, **23 distinct projects**, 1 still unnamed — and a floor, not a count (§7) | **41 of 41** |
 
 The user's recollection is correct on every point: the second system is roles, unconfirmed→confirmed, and the supporter's own role showing on your profile in the server.
 
@@ -114,7 +114,7 @@ So, precisely:
 
 > **Verified:** Roles come in **channel pairs created seconds apart**. Crowd Control's unconfirmed channel is `1436320079779201145` and its confirmed channel is `1436320209735778396` (msg `1436644451639361586`, which links both). The `-confirmed` suffix in the channel list is therefore the *supporter* half of a pair.
 
-> **Verified (2026-09-22): the pair also exists before the post does, by days to weeks.** Every live post links its unconfirmed channel, and a channel id carries its creation time. Measured against the post: WMD's channel was made 32 days ahead, JSOC's 26, Spiritus Invictus's 16, Flash Point's 12, The Great Pasta Heist's 12, Dealer's Choice's 1. The queue of coming crowdfunds sits in the channel list well before anything is announced — visible to staff, not from this account.
+> **Verified (2026-09-22): the pair also exists before the post does, by days to weeks.** Every live post links its unconfirmed channel, and a channel id carries its creation time. Measured against the post: WMD's channel was made 32 days ahead, JSOC's 26, Spiritus Invictus's 16, Flash Point's 12, The Great Pasta Heist's 12, Dealer's Choice's 1. The queue of coming crowdfunds sits in the channel list well before anything is announced — visible to staff, not from this account. **The 2026-11-29 four agree:** Crewmen 27 days ahead, Diehard 17, Quartermaster 14, Hold My Bear 2. Diehard's and Quartermaster's channels were made ten minutes apart on 2026-10-28, two weeks before either post. On 10-11 the moderator who ran Flash Point's vote added in an edit that he had also *"updated [Modder A]'s Cf"* (msg `1558723499101659177`), seventeen days before Crewmen was announced. *Inferred:* that is Crewmen being prepared, since Modder A's only earlier System 2 crowdfund had gone public in April. The message does not say which.
 
 > **Verified:** The reaction-role automation is **T1 Carl** (Carl-bot, account `235148962103951360`). It is the sole bot reactor on every crowdfund post — see §5.
 
@@ -161,9 +161,9 @@ Entries marked ★ were announced only in chat and have **no `@everyone`**, whic
 | 6 ★ | 2024-12-12 | **GZW assortment** — *same project as #8* | Modder E | msgs `1318754880512327691`, `1322527000925307053`; stayed private over asset copyright (`1349505166176555060`) |
 | 7 | 2024-12-11 | *(unnamed new weapon)* | Modder B | msg `1316621603978874991` |
 | 8 | 2024-12-12 | **GZW (Gray Zone Warfare) gear pack** — *the announced half of #6* | Modder E | msg `1316829668674109511` |
-| 9 | 2024-12-29 | **Daniel Defense DDM4V7** | Modder F | msg `1322878300007174144` |
+| 9 | 2024-12-29 | **Daniel Defense DDM4V7** | Modder A *(was "Modder F")* | msg `1322878300007174144` |
 | 10 | 2025-01-14 | **Shadow Rusher** outfit | Modder B | msg `1328857878152613940` |
-| 11 | 2025-01-21 | **Chimera Bridge** | Modder F | msg `1331300784599728188` |
+| 11 | 2025-01-21 | **Chimera Bridge** | Modder A *(was "Modder F")* | msg `1331300784599728188` |
 | 12 ★ | ≤2025-03 | **SC Wolves / Wolves Overhaul** | — | msgs `1347339972801466430`, `1350547784788344943` |
 | 13 | 2025-03-12 | **MCX Raptor** | Modder G | msg `1349440792007278703` |
 | 14 | 2025-03-29 | **Australian SOF Vests** | Modder H | msg `1355682150719951068` |
@@ -190,7 +190,9 @@ Entries marked ★ were announced only in chat and have **no `@everyone`**, whic
 >
 > **Inferred:** #12 may be the same project as #10 — Modder C linked channel `1328856903996018828` (created the same day as the Shadow Rusher announcement) while calling it *"the SC Wolves outfits"*. Both are Shadow Company content. Not resolvable without access to that channel; listed separately with the ambiguity flagged.
 
-### System 2 (2025-07-29 → present) — 37, believed complete, all 37 named
+> **Correction (2026-11-29) — "Modder F" is Modder A; the label is retired.** #9 and #11 were credited to an account the panel only ever held as a raw id, `506427314301566976`, because the announcements mention it and the client had not resolved it. #38 was credited by handle, and the pseudonym pass gave the id one letter and the handle another. They are one account. An author-scoped search on that id returns the Tip of the Spear public release (msg `1495137338014044345`) and the Tip of the Spear confirmed channel's fix posts (`1490402725161341018`). The same id is the one #62 Crewmen's post mentions. [`../meta/crowdfund-asks.md`](../meta/crowdfund-asks.md) had already listed #9 and #11 under Modder A; only this table disagreed. **Modder F is no longer used.** The letter is left as a gap so no other label moves. Modder A has four crowdfunds: #9, #11, #38, #62.
+
+### System 2 (2025-07-29 → present) — 41, believed complete, all 41 named
 
 Every entry has a dated `@everyone` in `#announcements`. **Every one is now named** — the last five fell on 2026-08-24; the method and the citations are in §7.
 
@@ -227,12 +229,16 @@ Every entry has a dated `@everyone` in `#announcements`. **Every one is now name
 | 52 | 2026-06-13 | **Time 'n Tide** | Modder O ("Bon") |
 | 53 | 2026-07-03 | **Rangers Lead The Way** *(off the board by 2026-09-10 → supporters)* | Modder B |
 | 54 | 2026-07-11 | **GWOT Classics** *(off the board by 2026-09-22 → supporters)* | Modder M |
-| 55 | 2026-08-19 | **Dealer's Choice** 🔴 *open* | Modder P |
-| 56 | 2026-08-25 | **Flash Point** 🔴 *open — vote run 2026-10-11* | Modder O |
+| 55 | 2026-08-19 | **Dealer's Choice** *(off the board by 2026-11-29 → supporters, 2026-10-27)* | Modder P |
+| 56 | 2026-08-25 | **Flash Point** *(vote run 2026-10-11; off the board ~2026-10-18 → supporters, 2026-10-19)* | Modder O |
 | 57 | 2026-08-25 | **WMD** 🔴 *open* | Modder N |
-| 59 | 2026-09-04 | **Spiritus Invictus** 🔴 *open* | Modder S |
-| 60 | 2026-09-10 | **JSOC** 🔴 *open* | Modder B |
+| 59 | 2026-09-04 | **Spiritus Invictus** *(vote closed ~2026-11-28; off the board by 2026-11-29; no release yet)* | Modder S |
+| 60 | 2026-09-10 | **JSOC** *(off the board by 2026-11-29 → supporters, 2026-10-26)* | Modder B |
 | 61 | 2026-09-22 | **The Great Pasta Heist** 🔴 *open* | Modder K |
+| 62 | 2026-10-28 | **Crewmen** 🔴 *open* | Modder A |
+| 63 | 2026-11-07 | **Hold My Bear** 🔴 *open* | Modder P |
+| 64 | 2026-11-12 | **Quartermaster** 🔴 *open* | Modder B |
+| 65 | 2026-11-14 | **Diehard** 🔴 *open* | Modder O |
 
 > **#56 and #57 were caught live on 2026-08-25**, twelve hours apart, and both posts plus both `@everyone`s are still on the board — the first entries in this catalogue recorded from the board rather than reconstructed after the fact. **Flash Point** (post `1541701813349253190`, announcement `1541702858146320394`, *"Another Bonfire Masterclass"*): Spiritus Systems LV-119 and an FN Five-Seven MK3, Modder O's **third** after Dual Sig and Blackbird. **WMD** (post `1541884927086301296`, announcement `1541885741859078318`, *"Keem's got some WMDs for you"*): six weapons and handguards, Modder N's **second** after Smokin Aces.
 
@@ -243,6 +249,14 @@ Every entry has a dated `@everyone` in `#announcements`. **Every one is now name
 > **2026-10-13 — three quiet weeks, one release, one vote.** The board was re-read with a `limit=25` request that returned its entire contents: the **same eight posts** as on 09-22, floor still CYBERSAMI. Nothing was added and nothing came down, and `#announcements` carried no crowdfund in the interval, only Ubisoft's anniversary-update repack notice (msg `1554518453208088597`, 09-29) and a staff position on AI-built modding tools (msg `1558543315136286856`, 10-10). Two things did move:
 > - **#51 Pastaslov went public.** Modder K posted it to `#mod-releases` on 2026-10-02 as two Nexus mods, *Pastaslov - Gear* (mod 2167, the uniform and THOR vest; msg `1555619602338287676`) and *Pastaslov - Weaponry* (mod 2169, the rifle and handgun; msg `1555619458066812948`), which between them cover all four advertised items. That is a creator stating the outcome, not a vote, and members still call some of its gear a *"Pastaslov exclusive"* (msg `1557215949210517617`).
 > - **#56 Flash Point's release vote was run.** A moderator, 2026-10-11: *"I held the vote for Flash point"* (msg `1558723499101659177`). The result sits in `#flash-point-confirmed`, which this account cannot read, so the destination stays open. Its post was still on the board two days later, so a vote does not take a post down on the spot. That is one small data point for the open trigger question in §7.
+
+> **2026-11-29 — half the board turned over.** A `limit=50` read of the board returned eight posts, floor still CYBERSAMI, but only four of them were there on 10-13. `#announcements` carried exactly four crowdfund `@everyone`s in between (read in full, seven messages since 10-10), alongside a photo contest and a change to how mod posts are threaded. So nothing was announced and then removed between the reads. None of the four new ones is a debut:
+> - **#62 Crewmen** (post `1564983163866841219`, 2026-10-28T12:44Z; announcement `1564983762003951686`, *"Tier 1 SMUs will need support. Kit up"*) is 160th SOAR and SWCC kit: a FirstSpear ABAV, a Ferro Concepts Bora Belt, a CWU-27, a 3M Peltor Comtac V, Altama Maritime Mid Cut boots and a PVS-31. It is **Modder A**'s fourth; see the correction in §4.
+> - **#63 Hold My Bear** (post `1568660986469027915`, 2026-11-07T16:18Z; announcement `1568662062010208326`, *"its time to banana your mags"*) is eight Kalashnikov-family items: an AKSU Zenitco kit, AKM "Leader", SVD Tactical, AK-103 SAG, AK-12 "Akvilon", a PKP / PKP Bullpup, a Tor-2 helmet and an MB47. It is **Modder P**'s second, after Dealer's Choice. The post credits them under a different display name from the one the panel credits, so the binding is by role. The same account posted the Dealer's Choice supporter release (msg `1564771460705157160`), and two members name Modder P for Hold My Bear (`1569140787357159615`, `1571133177031032904`). **It is the first crowdfund in this file with a separate payment handler.** Another member takes the money because *"[Modder P] doesnt have paypal"* (`1569140787357159615`).
+> - **#64 Quartermaster** (post `1570372284751945879`, 2026-11-12T09:38Z; announcement `1570372936039141487`, *"Your resident supply officer is back"*) is NATO and EU kit: a TYR Tactical PICO-MVW-DSX plate carrier and Huron Direct Action pack, an Ops Core Sentry Mid Cut helmet, a British windproof smock and Fjallraven Vidda Pro trousers. It is **Modder B**'s nineteenth.
+> - **#65 Diehard** (post `1571140947499032629`, 2026-11-14T12:33Z; announcement `1571141655443283968`, *"I know its not quite christmas yet but..."*) is the guns of *Die Hard*: an H&K MP5, a Colt M16 and a Remington 870. It is **Modder O**'s sixth. They too post under a different display name now, and the binding is again by role: the account that posted Flash Point's supporter release also runs the *"CF Diehard Exclusive MP5K"* thread (`1575797797868015677`).
+>
+> **Four posts came down:** Dealer's Choice, Flash Point, Spiritus Invictus and JSOC. The full-channel read is backed by a probe. Resolving the Flash Point, Spiritus Invictus and JSOC post links returns the neighbouring posts with the target missing. Dealer's Choice's post id was never recorded, so its absence rests on the full read alone. **Three of the four went to the supporter armoury, each by its creator's own release thread:** Flash Point (*"Flash point | Supporter Release"*, msg `1561575146890858557`, 10-19), JSOC (*"You guys picked to share it here amongst the supporters"*, `1564390527980408923`, 10-26) and Dealer's Choice (*"Dealer's Choice Supporter Release"*, `1564771460705157160`, 10-27). Spiritus Invictus's vote closed around 2026-11-28T02:00Z by members' account (`1576021871546077277`, `1576046434308849767`), and it has no release thread yet. §7 says what these timings add to the question of what takes a post down.
 
 > Names for #43–#45, #48, #49 and #52 were recovered by **reading the announcement title-card graphics** posted in `#announcements` — the artwork spells the name out where the surviving text does not.
 
@@ -272,37 +286,39 @@ None of these five posts exists any more. Every name below is a **third party na
 
 ### Sign-ups on the eight posts still on the board
 
-Read **2026-10-13T22:57Z** with a reactor expansion, so these are **exact reactor lists, not just counts**. T1 Carl seeds the 👍 on every post, so the human figure is the raw count minus one. This is a **snapshot of one moment**, not a history — see §7. Unlike every earlier pair of reads, it covers the **same eight posts** as the previous one (2026-09-23T03:31Z): nothing joined the board and nothing left it in between. That makes it the first like-for-like comparison this file has, and the overlap section below leans on it.
+Read **2026-11-29T11:56Z** with a reactor expansion, so these are **exact reactor lists, not just counts**, and no list was truncated. T1 Carl seeds the 👍 on every post, so the human figure is the raw count minus one. This is a **snapshot of one moment**, not a history — see §7. Four of the eight posts were on the board at the previous read (2026-10-13T22:57Z) and four are new, so only half the table compares like for like.
 
-| Crowdfund | Raw 👍 | Humans | Min. committed @ $10 | On 09-23 |
+| Crowdfund | Raw 👍 | Humans | Min. committed @ $10 | On 10-13 |
 | --- | ---: | ---: | ---: | ---: |
-| JSOC *(33 days old)* | 285 | **284** | $2,840 | 205 |
-| Spiritus Invictus *(39 days old)* | 277 | **276** | $2,760 | 216 |
-| Dealer's Choice | 253 | **252** | $2,520 | 214 |
-| Flash Point | 248 | **247** | $2,470 | 214 |
-| CYBERSAMI | 246 | **245** | $2,450 | 234 |
-| Heavy Metal | 227 | **226** | $2,260 | 213 |
-| WMD | 222 | **221** | $2,210 | 193 |
-| The Great Pasta Heist *(21 days old)* | 151 | **150** | $1,500 | 45 |
+| WMD *(3 months old)* | 283 | **282** | $2,820 | 221 |
+| CYBERSAMI *(7½ months)* | 269 | **268** | $2,680 | 245 |
+| Heavy Metal *(6 months)* | 268 | **267** | $2,670 | 226 |
+| The Great Pasta Heist *(68 days)* | 242 | **241** | $2,410 | 150 |
+| Crewmen *(32 days)* | 207 | **206** | $2,060 | — |
+| Hold My Bear *(22 days)* | 160 | **159** | $1,590 | — |
+| Quartermaster *(17 days)* | 141 | **140** | $1,400 | — |
+| Diehard *(15 days)* | 88 | **87** | $870 | — |
 
-JSOC now leads the board, 284 in 33 days, and The Great Pasta Heist went from 45 to 150 in three weeks. Every post grew, and the oldest grew least: CYBERSAMI added 11 at six months, Heavy Metal 13 at four. Rangers Lead The Way's **420** still stands as the record; its post came down at that figure.
+The four that stayed all grew a lot in seven weeks. WMD added 61 and now leads the board, The Great Pasta Heist added 91, and even CYBERSAMI added 23 at seven months. The four that left were last read on 10-13, at JSOC 284, Spiritus Invictus 276, Dealer's Choice 252 and Flash Point 247. **Those are floors, not final counts.** Over the same weeks the survivors added 23 to 91 each, so the four may well have grown before their posts came down. Nobody read them in between — see §7. Rangers Lead The Way's **420** still stands as the record.
 
 ### Backer overlap — the interesting part
 
-Across those eight posts: **922 distinct people, 1,901 sign-ups.** Three weeks earlier, on the same eight, it was 782 and 1,534. The average backer is on **2.06** of the live posts, up from 1.96.
+Across those eight posts on 2026-11-29: **868 distinct people, 1,650 sign-ups**, and the average backer is on **1.90** of the live posts. On 10-13 it was 922 and 1,901 (2.06), but **on a board only half the same**, so the right-hand column is context, not a trend.
 
-| Signed up for | People | Share | On 09-23 |
+| Signed up for | People | Share | On 10-13 *(half-different board)* |
 | --- | ---: | ---: | ---: |
-| 8 of 8 | 23 | 2.5% | 10 |
-| 7 of 8 | 21 | 2.3% | 20 |
-| 6 of 8 | 23 | 2.5% | 19 |
-| 5 of 8 | 32 | 3.5% | 30 |
-| 4 of 8 | 52 | 5.6% | 35 |
-| 3 of 8 | 69 | 7.5% | 55 |
-| 2 of 8 | 155 | 16.8% | 132 |
-| **1 of 8** | **547** | **59.3%** | 481 |
+| 8 of 8 | 26 | 3.0% | 23 |
+| 7 of 8 | 12 | 1.4% | 21 |
+| 6 of 8 | 17 | 2.0% | 23 |
+| 5 of 8 | 19 | 2.2% | 32 |
+| 4 of 8 | 39 | 4.5% | 52 |
+| 3 of 8 | 57 | 6.6% | 69 |
+| 2 of 8 | 136 | 15.7% | 155 |
+| **1 of 8** | **562** | **64.7%** | 547 |
 
-> **Verified:** The backer base is **wide and shallow, on the fifth read as on the first** — 67.9 % backed exactly one crowdfund across six posts on 2026-08-23, 67.9 % across seven on 08-25, 65.4 % across eight on 08-30, 61.5 % across a different eight on 09-22, **59.3 %** across the same eight on 10-13. A crowdfund is not funded by a fixed subscriber core; each recruits largely fresh. **Fresh-backer share** — people appearing on none of the other seven, on 10-13: CYBERSAMI 128/245 (52 %), Heavy Metal 91/226 (40 %), Dealer's Choice 73/252 (29 %), The Great Pasta Heist 40/150 (27 %), WMD 49/221 (22 %), Flash Point 53/247 (21 %), JSOC 59/284 (21 %), Spiritus Invictus 54/276 (20 %). On 09-22: CYBERSAMI 131/234 (56 %), Heavy Metal 92/213 (43 %), Dealer's Choice 67/214 (31 %), WMD 48/193 (25 %), Flash Point 49/214 (23 %), Spiritus Invictus 47/216 (22 %), JSOC 39/205 (19 %), The Great Pasta Heist 8/45 (18 %).
+> **Verified:** The backer base is **wide and shallow, on the sixth read as on the first** — 67.9 % backed exactly one crowdfund across six posts on 2026-08-23, 67.9 % across seven on 08-25, 65.4 % across eight on 08-30, 61.5 % across a different eight on 09-22, 59.3 % across the same eight on 10-13, **64.7 %** across a half-new eight on 11-29. A crowdfund is not funded by a fixed subscriber core; each recruits largely fresh. **Fresh-backer share** — people appearing on none of the other seven, on 11-29: CYBERSAMI 141/268 (53 %), Heavy Metal 111/267 (42 %), WMD 105/282 (37 %), The Great Pasta Heist 83/241 (34 %), Crewmen 50/206 (24 %), Diehard 20/87 (23 %), Hold My Bear 30/159 (19 %), Quartermaster 22/140 (16 %). On 10-13: CYBERSAMI 128/245 (52 %), Heavy Metal 91/226 (40 %), Dealer's Choice 73/252 (29 %), The Great Pasta Heist 40/150 (27 %), WMD 49/221 (22 %), Flash Point 53/247 (21 %), JSOC 59/284 (21 %), Spiritus Invictus 54/276 (20 %). On 09-22: CYBERSAMI 131/234 (56 %), Heavy Metal 92/213 (43 %), Dealer's Choice 67/214 (31 %), WMD 48/193 (25 %), Flash Point 49/214 (23 %), Spiritus Invictus 47/216 (22 %), JSOC 39/205 (19 %), The Great Pasta Heist 8/45 (18 %).
+
+> **Observed 2026-11-29 — a turnover lifts every survivor's fresh share, by arithmetic.** All four posts that stayed read fresher than on 10-13: CYBERSAMI 52 % → 53 %, Heavy Metal 40 % → 42 %, The Great Pasta Heist 27 % → 34 %, WMD 22 % → 37 %. One-and-done rose with them, 59.3 % → 64.7 %. Nothing about the backers has to change for that to happen. The four posts that left held 1,059 of the 10-13 sign-ups. Anyone whose only other live post was one of them now counts as fresh on the survivor, which is the caution in the 09-22 note below seen at scale. So these rises are **not** evidence against the erosion reading. They are the other effect that note named, and they swamp it whenever the board changes. Compare within a read.
 
 > **⚠️ Tested 2026-10-13, and not borne out at three weeks.** The inference below predicted that one-and-done would read *higher* once the three young posts had aged, because the board's mix, not its base, had pulled it down. On the same board three weeks later it reads **lower** (61.5 % → 59.3 %). Only the youngest posts' fresh share rose: The Great Pasta Heist 18 % → 27 %, JSOC 19 % → 21 %. Every older post's fell by two to four points, and the people on all eight more than doubled (10 → 23).
 >
@@ -310,9 +326,9 @@ Across those eight posts: **922 distinct people, 1,901 sign-ups.** Three weeks e
 
 > **Inferred (2026-09-22) — read the one-and-done figure against the board's age mix, not on its own.** Arithmetically the "1 of 8" bucket *is* the sum of every post's fresh backers, and within this single read fresh share climbs with a post's age: 18 % at eleven hours, 19–22 % at two to three weeks, 23–31 % at a month, 43 % at nearly four months, 56 % at five. Flash Point says the same from the inside — 9 % fresh on its first day, 19 % at five days, 23 % at four weeks. So a board that has just swapped its three oldest posts for three young ones reads lower on one-and-done than the same board will in a month; the base has not narrowed. One more caution: a post's fresh share is measured against *whichever other posts are live*, so a big post leaving frees its co-backers to count as fresh elsewhere. Compare fresh shares within one read, never across reads.
 
-> **The tail of the distribution is an artefact of when you read it.** On 2026-08-25 only **5 people** were on all seven posts; five days later **17** were on all eight. That read like a surge and was not one. Flash Point was twenty minutes old at the first read, so the people who back everything simply had not reacted yet. **The same distortion, seen from the other end, sinks the fresh-backer figure on a new post**: Flash Point's first 11 backers were 10/11 repeat backers, and The Great Pasta Heist's first 45 are **37/45** — their median backer is on **five** of the eight live posts. The people watching the board when a post lands are the regulars; everyone else arrives over the following weeks. **Anything measured on a crowdfund's first day describes who was watching, not who funds it** — `tools/refresh.py` refuses to compute a new-blood figure for a crowdfund less than a week old for exactly this reason, and on 09-22 skipped The Great Pasta Heist and used JSOC (12 days old, 39 of 205 fresh). By 10-13, at 21 days, The Great Pasta Heist qualified: **40 of 150 fresh**, five times the first-day count, with its median backer down from five live posts to four.
+> **The tail of the distribution is an artefact of when you read it.** On 2026-08-25 only **5 people** were on all seven posts; five days later **17** were on all eight. That read like a surge and was not one. Flash Point was twenty minutes old at the first read, so the people who back everything simply had not reacted yet. **The same distortion, seen from the other end, sinks the fresh-backer figure on a new post**: Flash Point's first 11 backers were 10/11 repeat backers, and The Great Pasta Heist's first 45 are **37/45** — their median backer is on **five** of the eight live posts. The people watching the board when a post lands are the regulars; everyone else arrives over the following weeks. **Anything measured on a crowdfund's first day describes who was watching, not who funds it** — `tools/refresh.py` refuses to compute a new-blood figure for a crowdfund less than a week old for exactly this reason, and on 09-22 skipped The Great Pasta Heist and used JSOC (12 days old, 39 of 205 fresh). By 10-13, at 21 days, The Great Pasta Heist qualified: **40 of 150 fresh**, five times the first-day count, with its median backer down from five live posts to four. **On 11-29 the gradient reads straight off the median backer.** Diehard's, at 15 days, is on **six** of the eight live posts. Quartermaster's and Hold My Bear's, at 17 and 22 days, are on four. Crewmen's, at a month, is on three. Every older post's is on one or two. The newest eligible post for the panel's new-blood figure was Diehard: 20 of 87 fresh.
 
-### Release-vote turnout — 40 of 61, and the supporters behind each
+### Release-vote turnout — 40 of 65, and the supporters behind each
 
 > **Where these came from (2026-08-30).** A read-only role covering the confirmed channels was declined
 > on 2026-08-25. A moderator was then asked, not for access, but for **the numbers** — and supplied
@@ -378,7 +394,7 @@ from **435 supporters**.
 | 18 | **Kalashnikov SR1** | Modder J | 28 | **25** | 23 |  | 2 | Public |
 | 13 | **MCX Raptor** | — | 38 | **22** | 14 |  | 8 | Public |
 | 14 | **Australian SOF Vests** | — | 25 | **22** | 17 |  | 5 | Public |
-| 11 | **Chimera Bridge** | — | 24 | **15** | 9 |  | 6 | Public |
+| 11 | **Chimera Bridge** | Modder A | 24 | **15** | 9 |  | 6 | Public |
 | 3 | **MCX Spear LT** | Modder D | 14 | **10** | 10 |  |  | Public |
 | | **40 crowdfunds** | | **4,936** | **2,991** | | | | |
 
@@ -410,24 +426,26 @@ from **435 supporters**.
 
 > **⚠️ Read the scope before reading the outcome.** The vote does not always cover the whole crowdfund. **Snake Eater's** poll asked *"Where to share the XOF Outfits?"* — one item — and a moderator says so in-channel: *"MOST of the items in this crowdfund are supporter items, the XOF suit is what will be made public from this crowdfund"* (msg `1426355642410467368`). **Bad Boys'** was scoped to *"the Exfil Helmets, Police Vests and Belt"*. The other nine read as whole-project. So a "went to" cell describes **the voted portion**, not necessarily the whole crowdfund.
 
-### Where the mods actually went — 50 of 61, and it reversed the earlier reading
+### Where the mods actually went — 53 of 65, and it reversed the earlier reading
 
 Turnout answers this for the 40 above. For the rest, **where a crowdfund's output landed leaks** —
 into public chat, `#mod-releases`, `#supporter-armory`, and the Nexus links creators post
 themselves. Swept 2026-08-30, then largely superseded the same day by the moderator's vote figures.
-Three closures since were caught from their creators' own release threads: Rangers Lead The Way
-(09-01) and GWOT Classics (09-08) to supporters, and Pastaslov (10-02) to the public.
+Six closures since were caught from their creators' own release threads: Rangers Lead The Way
+(09-01), GWOT Classics (09-08), Flash Point (10-19), JSOC (10-26) and Dealer's Choice (10-27) to
+supporters, and Pastaslov (10-02) to the public.
 
-| Destination | Count | Of the 50 |
+| Destination | Count | Of the 53 |
 | --- | ---: | ---: |
-| **Public** | **34** | 68 % |
-| **Supporters** | **14** | 28 % |
+| **Public** | **34** | 64 % |
+| **Supporters** | **17** | 32 % |
 | **Private** | **2** | 4 % |
 | *Still open (on the board)* | 8 | — |
+| *Closed, no release yet* — #59 | 1 | — |
 | *Unknown* — #5, #7, #10 | 3 | — |
 
 **Evidence grade, which the panel shows and this table must not blur:** **39** come from a release
-vote (11 read here, 28 from the moderator), **10** from a creator or moderator stating an outcome
+vote (11 read here, 28 from the moderator), **13** from a creator or moderator stating an outcome
 outright, and **1** from members only. A **solid** pill on the
 [live panel](https://dataterminals.github.io/t1-crowdfunds/) is a vote; a **dashed** one is
 reconstructed.
@@ -440,11 +458,20 @@ reconstructed.
 > a narrow window and the era that keeps the most behind the role. **Two thirds reaches the public.**
 
 **The eras differ, and the vote data sharpens it.** System 1: **17 public / 2 supporters / 2
-private**. System 2: **17 public / 12 supporters**. Of the three closures since 08-30, Rangers Lead The
-Way and GWOT Classics went to supporters and Pastaslov to the public. System 1 pushed almost everything to Nexus;
-System 2 keeps well over a third back. That follows from §3 — once supporting *any* crowdfund grants a
+private**. System 2: **17 public / 15 supporters**. Of the six closures since 08-30, five went to
+supporters and only Pastaslov to the public. System 1 pushed almost everything to Nexus;
+System 2 now keeps nearly half back. That follows from §3 — once supporting *any* crowdfund grants a
 permanent role with a standing armoury attached, "supporters" stops meaning locked away and starts
 meaning the reward that makes the role worth holding, so voting that way costs a backer less.
+
+> **Inferred, not established (2026-11-29) — a recent tilt toward supporters.** Five of the last six
+> destinations are the supporter armoury, against 16 public / 10 supporters across System 2's
+> readable votes. Six is a short run and destination is the weaker column, so this is a trend to
+> watch, not a finding. Chat over the same weeks offers reasons without settling any. A member who
+> says they mod writes that modders *"wouldnt prefer for our mods to be released publicly because
+> theres too many resellers and thieves"* (msg `1562634023338115133`). Another says backers prefer the
+> armoury because they *"don't have to deal with nexus"* (`1566065544308723844`). Both are general
+> remarks, not statements about any one crowdfund's vote.
 
 > **⚠️ Destination is not the same claim as turnout.** Almost every "public" crowdfund **still
 > retained exclusives** — Forgotten Weapons kept a working RMR back; Snake Eater went public on the
@@ -472,7 +499,7 @@ meaning the reward that makes the role worth holding, so voting that way costs a
 
 ### The vote is not the end of it
 
-> **Verified:** every one of the 11 measurable crowdfunds kept delivering **after** its vote — **198 separate drops in total**, a median of **64 days** from first to last. **This is the one table the 2026-08-30 data drop did not move.** Votes went from 11 to 40 and destination has since reached 50, but delivery is still **11 of 61** — a drop happens inside the channel, leaves no public trace, and nobody keeps a tally of them the way they keep the vote result. "Every one" means every one of the 11 that can be read.
+> **Verified:** every one of the 11 measurable crowdfunds kept delivering **after** its vote — **198 separate drops in total**, a median of **64 days** from first to last. **This is the one table the 2026-08-30 data drop did not move.** Votes went from 11 to 40 and destination has since reached 53, but delivery is still **11 of 65** — a drop happens inside the channel, leaves no public trace, and nobody keeps a tally of them the way they keep the vote result. "Every one" means every one of the 11 that can be read.
 
 | Crowdfund | Drops | Window | Principal creator |
 | --- | ---: | ---: | --- |
@@ -497,11 +524,11 @@ meaning the reward that makes the role worth holding, so voting that way costs a
 | Period | Months | Crowdfunds | Rate |
 | --- | ---: | ---: | ---: |
 | System 1 | ~9 (2024-11-02 → 2025-07-29) | 22 distinct, a floor | ≥2.5 / mo |
-| System 2 | ~14.5 (2025-07-29 → 2026-10-13) | 37 | 2.6 / mo |
+| System 2 | ~16 (2025-07-29 → 2026-11-29) | 41 | 2.6 / mo |
 
-**The rate did not change when the system did** — which is worth noting, because everything else about the funding model did. The five weeks from 08-19 to 09-22 carried six posts, twice the long-run rate. The three weeks after that, to 10-13, carried none.
+**The rate did not change when the system did** — which is worth noting, because everything else about the funding model did. It arrives in bursts. The five weeks from 08-19 to 09-22 carried six posts, twice the long-run rate. Then nothing went up for **36 days**, 09-22 → 10-28, the second-longest gap in System 2 after the 39 days from 07-11 to 08-19. Then four posts came in seventeen days, 10-28 → 11-14.
 
-**Creator concentration:** Modder B has run **18 of the 61 — 30 %**, nearly a third of every crowdfund the server has held; JSOC (#60) went up nine days after their Rangers Lead The Way release. Nine fall in era 1 and nine in era 2, so the share held steady across the changeover rather than being a legacy of the early days. Modder B also owns the largest sign-up on record (Rangers Lead The Way, **420** when its post came down). Next are Modder L and Modder O with 5 each, then Modder J and Modder K with 4 each. **Modder S** (Spiritus Invictus) is the first new creator since Modder P's Dealer's Choice in August.
+**Creator concentration:** Modder B has run **19 of the 65 — 29 %**, nearly a third of every crowdfund the server has held. Quartermaster (#64) went up seventeen days after their JSOC supporter release. Nine fall in era 1 and ten in era 2, so the share held steady across the changeover rather than being a legacy of the early days. Modder B also owns the largest sign-up on record (Rangers Lead The Way, **420** when its post came down). Next is Modder O with 6, then Modder L with 5, then Modder A, Modder J and Modder K with 4 each. Modder A counts four only since the 2026-11-29 correction that folded "Modder F" into them (§4). **None of the four newest crowdfunds is a debut.** Modder S (Spiritus Invictus, September) is still the most recent new creator.
 
 ---
 
@@ -540,14 +567,16 @@ Several people who went on to become Tier 1 regulars — including the modders M
 > **Update (2026-09-22): removals have now been observed, twice over.** Rangers Lead The Way was on the board at the 08-30 read and gone by 09-10; GWOT Classics and Pastaslov were on the board on 09-10 and gone by 09-22. Both absences were checked the way the 08-24 note prescribes — a `limit=10` read that returned the channel's entire contents, eight posts, floor still CYBERSAMI — not inferred from a short window. All three had closed: Rangers released to supporters on 09-01, GWOT Classics on 09-08, and members had been asking since 09-01 whether Pastaslov had ended (msg `1544521390416207913`). So **posts come down as projects finish**, and the "no deletion has actually been observed" above is retired. Still open: the trigger and the timing. CYBERSAMI is ten weeks past its stated 14 July end and still up, so it is not a date; whether a post goes when the release lands, when the vote closes, or in a periodic tidy is unanswered, and the 09-10 → 09-22 gap cannot tell two removals apart from one. That is ask A7 in [`../meta/crowdfund-asks.md`](../meta/crowdfund-asks.md).
 >
 > **Update (2026-10-13): the release is not the trigger.** Pastaslov's post was gone by 09-22, but its public release only went up on **10-02** (msgs `1555619458066812948`, `1555619602338287676`), so a post can come down ten days or more *before* the release lands. Flash Point's post was still up two days after its vote was run (msg `1558723499101659177`). That leaves the vote closing, or a periodic tidy, as the candidates. A7 is still the question, now one option shorter.
+>
+> **Update (2026-11-29): two more removals, both after a vote and before a release.** Flash Point's vote was run on 10-11 (msg `1558723499101659177`). A member asked *"why did they just delete flash point"* at 2026-10-18T04:37Z (`1561236809311191071`), and the creator's supporter release followed at 10-19T03:02Z (`1561575146890858557`). Spiritus Invictus's vote closed around 2026-11-28T02:00Z by members' account (`1576021871546077277`, `1576046434308849767`), and its post was gone at the 11-29T11:56Z read, with no release yet. A member had forecast that removal as *"6 or 7 days away"* six hours after the vote closed (`1576155050508816405`). It took at most a day and a half, so weigh the source. Every removal whose timing can be placed now falls **after the vote and before the release**: Pastaslov, Flash Point, Spiritus Invictus. *Inferred:* the vote closing is the trigger, with a lag of one to seven days that a periodic tidy would explain. Neither is stated by staff, so A7 stays open. One more detail fits the same step. A member kept Flash Point's unconfirmed role *"until flash point was removed from #crowdfund-projects entirely"* (`1561632966772269057`), and a moderator once said *"when the CF ends we just delete the Unconfirmed role"* (`1459296798244868298`). The post and the unconfirmed role may go together.
 
 Consequences:
 
-1. **👍 counts exist only for crowdfunds still on the board — unless someone read them first.** For **26** System 2 crowdfunds the commitment count went with the post, and System 1 never used this channel at all, so it has none. For three more — Rangers Lead The Way (420), GWOT Classics (357) and Pastaslov (145) — the panel holds the last count read before the post came down, only because `tools/refresh.py` happened to run on 08-30 and 09-10. That is ask A8 in [`../meta/crowdfund-asks.md`](../meta/crowdfund-asks.md) working by accident; on a schedule it would work on purpose. The figures in §5 are an eight-project snapshot taken at one moment, not a history, and they move: five reads between 2026-08-23 and 2026-10-13 are recorded above and none of them agree.
+1. **👍 counts exist only for crowdfunds still on the board — unless someone read them first.** For **26** System 2 crowdfunds the commitment count went with the post, and System 1 never used this channel at all, so it has none. For three more — Rangers Lead The Way (420), GWOT Classics (357) and Pastaslov (145) — the panel holds the last count read before the post came down, only because `tools/refresh.py` happened to run on 08-30 and 09-10. That is ask A8 in [`../meta/crowdfund-asks.md`](../meta/crowdfund-asks.md) working by accident; on a schedule it would work on purpose. **The 2026-11-29 pass shows what the accident costs.** Four more posts came down inside a seven-week gap between reads. Dealer's Choice, Flash Point, Spiritus Invictus and JSOC survive only at their 10-13 counts, which are floors. Over the same weeks the posts that stayed grew by 23 to 91 each. A weekly run would have caught most of that. The figures in §5 are an eight-project snapshot taken at one moment, not a history, and they move: six reads between 2026-08-23 and 2026-11-29 are recorded above and none of them agree.
 2. ~~**Five System 2 crowdfunds cannot be named**~~ — **closed 2026-08-24**, and **#3 closed 2026-08-30** from the moderator's list (MCX Spear LT). **Exactly one crowdfund in the catalogue is now unnamed: #7** (Modder B, *"a new weapon"*, msg `1316621603978874991`), which appears nowhere in that list either.
 3. **System 1 has no reliable count.** `#crowdfund-projects-legacy` (`1302441788585279570`) and `#crowdfund-votes` (`1303906293219856477`) both return `forbidden`; individual System 1 project channels are either `forbidden` (`1370158615473946667`) or **deleted outright** — `1309056687801503805`, linked as a live crowdfund on 2024-11-21 (msg `1309130622513577984`), now 404s. The 24 rows in §4 are what could be reconstructed, and at least two of them are the same project (#6/#8); **the true figure is higher** all the same. Six were found only because someone mentioned them in passing, and **#58 was not found at all until a moderator listed it on 2026-08-30** — direct evidence that the era-1 count is still a floor.
 4. ~~**Role membership is not readable.**~~ **Answered 2026-08-30 for 41 crowdfunds.** Discord still does not expose role-member counts to a member account, but a moderator can read the confirmed channel's membership and supplied it. "How many people hold the Lioness role" was bounded at ≥275; it is **435**. See §5.
-5. ~~**The coverage caveat.**~~ **Retired for votes, kept for delivery, 2026-08-30.** §4 is the population — 61 crowdfunds. **§5's vote table covers 40** and destination **50**, after a moderator supplied the figures a role would have exposed. **The delivery table is still 11**, because a drop leaves no public trace and nobody tallies them the way they tally a vote. Quote the two with that difference in mind; they no longer have the same reach.
+5. ~~**The coverage caveat.**~~ **Retired for votes, kept for delivery, 2026-08-30.** §4 is the population — 65 crowdfunds. **§5's vote table covers 40** and destination **53**, after a moderator supplied the figures a role would have exposed. **The delivery table is still 11**, because a drop leaves no public trace and nobody tallies them the way they tally a vote. Quote the two with that difference in mind; they no longer have the same reach.
 
 ### How the last five names were recovered
 
@@ -570,7 +599,7 @@ Two indexing behaviours are worth knowing next time, both discovered here:
 1. **How many System 1 crowdfunds were there really?** Answerable by anyone with access to `#crowdfund-projects-legacy` or `#crowdfund-votes`, or by a moderator with the audit log.
 2. **#7 — the last unnamed crowdfund.** System 1, announced without a name, and named nowhere in public chat or in the moderator's list. (#3 was the other one and is now closed — it was the **MCX Spear LT**, which the 2026-08-24 pass had guessed at as one of three candidates in flight that month.) #7 is *"a new weapon done by none other [Modder B]"* (msg `1316621603978874991`) and is **absent from Modder B's own list of open buy-ins six days later** (*"There are still three projects available for buy ins, price ghillie, shadow company heavy and the latest gzw assortment"*, msg `1318754880512327691`), so it may have collapsed early — Modder B describes a crowdfund doing exactly that on 2024-12-19: *"the entire crowdfund for that has fallen short, had over 15 ppl vote yes and only a 4 ppl paid"* (msg `1319125305558040587`, said of the Shadow Company Heavy project). A member who was buying in that December could settle it in a sentence.
 3. **Did the March 2025 leak cause the system change?** §2 flags this as inferred. A moderator could confirm or kill it in one sentence.
-4. ~~**Full public/supporters split across all 57.**~~ **Closed 2026-08-30.** Destination is known for **50 of 61** (as of 2026-10-13) and turnout for **40**, and the answer is roughly two thirds public. The route was not access — the role was declined on 08-25 — but **asking a moderator for the numbers rather than for the channels**, which is the distinction [`../meta/crowdfund-asks.md`](../meta/crowdfund-asks.md) was written around and is now the method's best evidence. What is still a sample of 11 is the **delivery** table.
+4. ~~**Full public/supporters split across all 57.**~~ **Closed 2026-08-30.** Destination is known for **53 of 65** (as of 2026-11-29) and turnout for **40**, and the answer is roughly two thirds public. The route was not access — the role was declined on 08-25 — but **asking a moderator for the numbers rather than for the channels**, which is the distinction [`../meta/crowdfund-asks.md`](../meta/crowdfund-asks.md) was written around and is now the method's best evidence. What is still a sample of 11 is the **delivery** table.
 5. **Is the role list readable another way?** The role name *is* the crowdfund name, so a single read of the guild's role list would have answered this whole session's question in one call — and would answer the System 1 question too, if those roles still exist. The Discord client caches **every** guild role, including ones the account does not hold; the bridge already reads that store to resolve role mentions but exposes no endpoint for the snapshot. One caution before anyone builds it: at least one crowdfund role has been deleted. #39's (`1466647776396836874`) renders unresolved in a message that mentions it, which is consistent with a moderator's *"when the CF ends we just delete the Unconfirmed role"* (msg `1459296798244868298`) going further than the unconfirmed half.
 
 ---

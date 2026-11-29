@@ -369,7 +369,7 @@ the same day.
 | **1 — Community tutorial absorption** | idle since 2026-08-09; its open test **answered 2026-09-16** at ATK's repack layer | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
 | **2A — Cloth→mesh rebind** | **⭐ UNBLOCKED on paper 2026-09-18** — was parked since 2026-07-09 | The wrap is **decoded** (`clothmap.py`) and vanilla ships a rebind (Kropotkine's trench coat on Blake's cage). Next: an encoder, validated against vanilla without the game. STEP 1 (does a modified cloth load?) still gates shipping. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
 | **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE — as of 2026-08-14**; read side complete 2026-09-16 | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
-| **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-09-22** with #59–#61 | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
+| **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
 | **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **staged 2026-09-23** | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
 | **5 — Runtime / photo mode** | **opened 2026-10-13**; offline prep done, in-game recon next | The first work inside the running game: "unchain" vanilla photo mode as a Cheat Engine table, then a DLL with free camera, time control and character posing. No forge is touched. [`docs/15`](../docs/15-runtime-and-photo-mode.md) |
 
@@ -776,10 +776,16 @@ modder to ask about which of their own crowdfunds. Neither list asks anyone to g
 a file, which is why they survive the refusal in lead 4. Read it before opening any conversation
 about this in the server.
 
-**Panel and repo are in sync as of 2026-10-13.** That pass re-read the board (the same eight posts,
-no new crowdfund in three weeks), recorded Pastaslov's public release and Flash Point's vote, and
-fixed a NUL byte in the panel's `index.html` that had put `�b0` after every dashed pill in place of
-`°`. **Running `refresh.py` on SylDesk** needs `--port 38788` and `BRIDGE_TOKEN` set from the
+**Panel and repo are in sync as of 2026-11-29 — but the panel's catalogue commit is on a local
+branch.** That pass found half the board turned over in seven weeks. It added four crowdfunds: #62
+Crewmen (Modder A), #63 Hold My Bear (Modder P), #64 Quartermaster (Modder B) and #65 Diehard
+(Modder O). It also recorded four removals. Dealer's Choice, Flash Point and JSOC went to supporters
+by their creators' own threads, and Spiritus Invictus voted with no release yet. And it folded the
+catalogue's "Modder F" into Modder A: one account had been given two letters. The panel commit is
+`22f887b` on branch `refresh-2026-11-29` in `H:\Github Repositories\t1-crowdfunds`, **unpushed**,
+because pushing the public panel is the maintainer's call. Until it is merged and pushed, the live
+site still shows the 10-13 data. The 10-13 pass before it fixed a NUL byte in `index.html` that had put
+`�b0` after every dashed pill in place of `°`. **Running `refresh.py` on SylDesk** needs `--port 38788` and `BRIDGE_TOKEN` set from the
 sidecar's own `%APPDATA%\vesktop-claude-bridge\token`. The script's Python sees a different
 `%APPDATA%`, so it reads a stale config pointing at port 8788 and a token the sidecar rejects (401). That is the case
 the script's `token()` comment warns about.
@@ -878,15 +884,28 @@ two drifted apart this time.** Update both in the same session, or write the deb
    **Proven 2026-09-22:** Rangers Lead The Way, GWOT Classics and Pastaslov came down between reads,
    and their last counts survive only because the script had run on 08-30 and 09-10. Posts are
    removed as projects close — the first removals actually observed — so the window is real and
-   finite. A weekly run is the whole fix.
+   finite. A weekly run is the whole fix. **Cost of not having one, 2026-11-29:** four posts
+   came down inside a seven-week gap. Their counts are stuck at the 10-13 read, while the posts that
+   stayed grew by 23 to 91 each over the same weeks.
 8. **Re-run the forward oracle when new forwards appear.** Discord's search index covers forwarded
    message snapshots, so a deleted post's verbatim text survives in whoever forwarded it. Method and
    the six known forwards are in §7. It named nothing new this time; it is the only route to a
    deleted post's exact wording if one is ever needed.
-9. **Four unread tallies.** ~~Pastaslov's destination~~ closed 2026-10-13: public, from its
-   creator's own `#mod-releases` posts of 10-02. #51, #53 and #54 all have destinations from release
-   threads but no vote figures, and #56 Flash Point's vote was run on 2026-10-11 with nothing
-   readable yet. The A9 shape (ask for the numbers, four lines) is the route.
+9. **Seven unread tallies.** #51, #53, #54, #55, #56 and #60 all have destinations from their
+   creators' release threads but no vote figures. #59 Spiritus Invictus voted around 2026-11-28 and
+   has no release yet; watch for its release thread, which would make the destination 54 of 65. The
+   A9 shape (ask for the numbers, seven lines) is the route.
+10. **Small catalogue debts, panel side, noticed 2026-11-29 and not fixed.** Three era-1 creators are
+    still raw account ids on the panel (#13/#20, #14, #17/#24). Each maps to one KB letter, so no
+    other F/A-style split is hiding there, but an author-scoped search would turn each into a handle.
+    #5 Price Ghillie is Modder B in §4 here and creatorless on the panel; one of the two is wrong.
+11. **A lead, not yet read: `#shadow-company-2026`.** It is readable from this account. Modder B posts
+    Shadow Company "Sentinel" remaster builds there to a `@Shadow Killer` role, *"For my day 1's"*,
+    ahead of a public release (msgs `1567085911345209414`, `1570376370541039628`). It is not a
+    crowdfund post and had no `@everyone`, so it is not in the catalogue. But Shadow Company was an
+    era-1 crowdfund subject (#4, #10, #12). If `Shadow Killer` is an era-1 backers' role, it
+    contradicts §1's "System 1 had no per-project roles". Check what the role is before writing
+    anything.
 
 ### Don't repeat
 
@@ -907,6 +926,14 @@ two drifted apart this time.** Update both in the same session, or write the deb
 - **A panel-only edit is a fork.** The 2026-09-10 refresh added two crowdfunds to the panel's
   `data/crowdfunds.json` and this repo did not hear about it for twelve days. Every catalogue change
   lands in both places in the same session, or is written down here as a debt.
+- **Bind a creator by account or by role, never by display name.** By 2026-11 Modder P and Modder
+  O were both posting under display names unlike the ones the panel credits. The binding that held
+  was who posted the *previous* crowdfund's release thread. The same trap ran the other way
+  for months. An announcement's mention that the client never resolved left #9 and #11's creator as a
+  raw id. A resolved handle gave #38 a second letter, and "Modder F" and Modder A were one person.
+  When a panel creator is a bare id, run an author-scoped search on it before assigning a letter.
+- **A member's removal forecast is not a removal date.** On 2026-11-28 a member put Spiritus
+  Invictus *"6 or 7 days away"* from coming down; it was gone within a day and a half.
 
 ---
 

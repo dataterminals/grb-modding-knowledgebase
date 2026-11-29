@@ -6613,3 +6613,98 @@ and after every forge read.
 - What is the name of type `#3683486083`?
 - Which mod (if any) overrides `PhotoModeDescription` in `DataPC_extra_patch_01`?
 - What is the `Animation` binary format? This is needed only for the data-side pose route.
+
+---
+
+## Entry — 2026-11-29 — Crowdfund registry: half the board turns over, three closures go to supporters, and Modder F was Modder A
+
+### What I did
+The hub put up a catch-up pass, seven weeks after the 10-13 read. I read the board and
+`#announcements` through the bridge and searched for release threads and vote chatter since 10-10.
+I added the four new crowdfunds to the panel's `data/crowdfunds.json` by hand and ran its
+`tools/refresh.py` (`--port 38788`, `BRIDGE_TOKEN` from the sidecar's own token file). Then I updated
+this repo (`reference/crowdfund-history.md` status, §1, §3, §4, §5 and §7; `meta/crowdfund-asks.md`;
+lane 3 of `meta/next-session.md`) in the same session. The panel's changes are commit `22f887b` on a
+new local branch, `refresh-2026-11-29`, in the panel repo. **Not pushed.**
+
+### VERIFIED (new)
+- **The board still holds eight posts, and four are new.** A `limit=50` read returned eight posts,
+  floor still CYBERSAMI `1493032233727033454`. `#announcements` since 10-10 is seven messages: four
+  crowdfund `@everyone`s, a photo contest and its winners, and a mod-posting rules change
+  (`1576558728474529803`). So nothing was announced and then removed between reads.
+  - **#62 Crewmen**, Modder A. Post `1564983163866841219`, 2026-10-28T12:44Z; announcement
+    `1564983762003951686`. 160th SOAR / SWCC kit.
+  - **#63 Hold My Bear**, Modder P. Post `1568660986469027915`, 2026-11-07T16:18Z; announcement
+    `1568662062010208326`. Eight Kalashnikov-family items. Another member takes the payments
+    because the creator has no PayPal (`1569140787357159615`), the first separate payment handler
+    this file has seen.
+  - **#64 Quartermaster**, Modder B. Post `1570372284751945879`, 2026-11-12T09:38Z; announcement
+    `1570372936039141487`. NATO / EU kit; Modder B's nineteenth.
+  - **#65 Diehard**, Modder O. Post `1571140947499032629`, 2026-11-14T12:33Z; announcement
+    `1571141655443283968`. The *Die Hard* guns; Modder O's sixth.
+- **Creators bound by account or by role, not by display name.** Crewmen's post mentions account
+  `506427314301566976`, and an author-scoped search on it returns the Tip of the Spear release
+  (`1495137338014044345`). Hold My Bear's and Diehard's posts credit display names that differ from
+  the panel's. Each was bound by who posted the creator's *previous* crowdfund's supporter release
+  (`1564771460705157160`, `1561575146890858557`), plus that account's own Diehard exclusive thread
+  (`1575797797868015677`). Members also name Modder P for Hold My Bear (`1571133177031032904`).
+- **"Modder F" is Modder A.** The panel held #9 and #11's creator as the raw id
+  `506427314301566976`. That is the same account as #38's handle, and the pseudonym pass had given
+  the two forms two letters. `meta/crowdfund-asks.md` already listed #9 and #11 under Modder A. The
+  label F is retired and left as a gap; the panel now credits all four by handle. The other raw-id
+  creators on the panel (#13/#20, #14, #17/#24) each map to one KB letter, so the split was a
+  one-off.
+- **Four posts came down:** Dealer's Choice, Flash Point, Spiritus Invictus and JSOC. Resolving the
+  Flash Point, Spiritus Invictus and JSOC post links returns the neighbouring posts with the target
+  missing. Dealer's Choice's post id was never recorded.
+- **Three of those went to supporters, each by the creator's own release thread.** Flash Point on
+  10-19T03:02Z (`1561575146890858557`). JSOC on 10-26: *"You guys picked to share it here amongst the
+  supporters"* (`1564390527980408923`). Dealer's Choice on 10-27 (`1564771460705157160`). **Destination
+  is now 53 of 65: 34 public / 17 supporters / 2 private.** System 2 is 17 / 15. The evidence grade
+  is 39 vote / 13 strong / 1 moderate.
+- **Spiritus Invictus voted with no release yet.** Members put the vote's close around
+  2026-11-28T02:00Z (`1576021871546077277`, `1576046434308849767`). The post was gone at the
+  11-29T11:56Z read. A member had forecast its removal as *"6 or 7 days away"* at 11-28T08:37Z
+  (`1576155050508816405`), which was wrong.
+- **Flash Point's removal timing.** A member asked *"why did they just delete flash point"* at
+  2026-10-18T04:37Z (`1561236809311191071`), seven days after the vote (`1558723499101659177`) and
+  22 hours before the release. Another kept the unconfirmed role *"until flash point was removed
+  from #crowdfund-projects entirely"* (`1561632966772269057`).
+- **Board read 2026-11-29T11:56Z, exact reactor lists, none truncated:** WMD 282, CYBERSAMI 268,
+  Heavy Metal 267, The Great Pasta Heist 241, Crewmen 206, Hold My Bear 159, Quartermaster 140,
+  Diehard 87. That is **868 distinct people and 1,650 sign-ups, with 64.7 % on exactly one post and 26
+  on all eight.** The four removed posts survive only at their 10-13 counts (JSOC 284, Spiritus
+  Invictus 276, Dealer's Choice 252, Flash Point 247), and those are floors.
+- **Channel pairs ahead of posts:** Crewmen 27 days, Diehard 17, Quartermaster 14, Hold My Bear 2.
+  Diehard's and Quartermaster's channels were created ten minutes apart on 10-28.
+- **Cadence:** no post for 36 days (09-22 → 10-28), the second-longest gap in System 2, then four
+  in seventeen days. System 2 is 41 crowdfunds in about 16 months, still 2.6 a month.
+
+### INFERRED (new, flagged in the docs)
+- **The vote closing takes a post down,** after a lag of one to seven days. Every removal whose
+  timing can be placed (Pastaslov, Flash Point, Spiritus Invictus) falls after the vote and before
+  the release. No staff statement says so, so ask A7 stays open.
+- **The post and the unconfirmed role may be removed in one step.** The only support is one member's
+  remark and the moderator's older *"when the CF ends we just delete the Unconfirmed role"*.
+- **A recent tilt toward supporters:** five of the last six destinations. That is a short run on
+  the weaker column, recorded as a trend to watch. Member remarks about resellers and Nexus are
+  quoted as context, not cause.
+- **Every survivor's fresh share rose** (WMD 22 → 37 %), but that follows from arithmetic, not from
+  the backers. Four posts holding 1,059 of the 10-13 sign-ups left, so their co-backers now count as
+  fresh on the survivors. This doesn't test the 10-13 erosion reading either way.
+
+### Questions answered / opened
+- ✅ Destinations for #55, #56 and #60.
+- ✅ A7 narrowed again: the vote closing fits every timed case.
+- 🆕 Seven unread tallies in the A9 shape (#51, #53–#56, #59, #60). #59 needs its release thread
+  first.
+- 🆕 `#shadow-company-2026`, a readable channel where Modder B posts remaster builds to a
+  `@Shadow Killer` role "for my day 1's". If that is an era-1 backers' role, it bears on §1's "System 1
+  had no per-project roles". Not yet read.
+- 🆕 Panel-side debts: three raw-id era-1 creators, and #5's creator disagrees between the two repos.
+
+### Method note
+**A seven-week gap between reads cost four final counts.** The 08-30 and 09-10 runs saved three
+closures' counts by luck. This time four posts came and went inside one gap, and the survivors'
+growth (23 to 91 each) shows how much the frozen floors may undercount. A weekly `refresh.py` run is
+still the whole fix, and still nobody's permission.
