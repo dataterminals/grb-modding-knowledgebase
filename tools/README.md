@@ -414,6 +414,19 @@ reproduces every matrix to the float; the Herzog and Layla hair rigs come back
 within 3 mm on the character-space frame (they were compiled against a
 different character, `--h` sets the lift).
 
+**`--append`** (2026-11-29) keeps every record the skeleton already has, byte for
+byte, and adds the generated ones after them. Without it the generated blob
+replaces the old one. That is how the poncho rig goes into
+`Addon_body_samFisher` without taking away the tops' own back motion:
+
+```
+python reflex3_write.py bones.data --generate rig.json --body Regular_Male_Body_Skl.data --append --out 1_-_Addon_body_samFisher.data
+  appended after the skeleton's own 22 record(s) (21,381 B kept verbatim): blob 21,381 -> 30,645 B
+```
+
+It refuses a donor blob that does not round-trip byte-exact. The worked example
+is [`../examples/poncho-rig/`](../examples/poncho-rig/README.md).
+
 **Splice** happens with `--out`: the new blob goes into the Skeleton resource,
 the resource and metadata lengths are fixed up, both container blocks are
 rebuilt with the game's own Oodle DLL, and the result is read back and compared
@@ -850,6 +863,22 @@ bones the *original* garment actually used. Without it the whole rig is in scope
 a character rig drives hair, straps and other garments, so a perfectly good coat gets
 reported as failing dozens of bones it was never meant to touch. Findings drop to
 warnings when no donor is given, because the tool genuinely cannot tell the difference.
+
+**Pass `--spec rig.json` for a chain you wrote yourself** (2026-11-29). No vanilla mesh
+is painted for a new chain, so `--donor` cannot scope it. `--spec` puts the bones the
+spec's records drive in scope instead, and with both flags the scope is the union:
+
+```
+python rebind_check.py --skeleton 1_-_Addon_body_samFisher.data --mesh Poncho.glb --spec rig.json
+[  ok  ] 24 of the 24 bones the spec drives carry weight from your mesh
+```
+
+⚠️ **Fixed 2026-11-29: the donor read assumed the Walker coat's layout.** It read the
+joints at vertex bytes 24/28 whatever the stride. On a stride-48 top (joints at 32) it
+read UV bytes as joints. The samFisher top came back as "87 of 87 bones weighted" with
+2 single-influence vertices, against the true 78 bones and 2,276. The offset is now
+parsed from `VertexFormat` with `rig_census.joint_offset`, and ATK decodes any format it
+cannot parse.
 
 ⚠️ **It checks files, not the game.** It cannot tell you whether a modified
 skeleton loads at all — that is still the open both-patch-forge question in

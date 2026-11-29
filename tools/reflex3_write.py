@@ -15,13 +15,16 @@ copy, never into the game. Four jobs:
                BONE is a bone name (CRC32 is taken), a hex hash, or `*` for all.
   generate     build a whole blob from a JSON spec of physics records, taking each
                bone's transforms from the skeleton the rig will live in and the
-               character-space frame from a body rig (--generate SPEC).
+               character-space frame from a body rig (--generate SPEC). With
+               --append the generated records go after the skeleton's own, which
+               are kept byte for byte; without it they replace them.
   splice       put the new blob back into a skeleton .data and rebuild the
                container so the game can load it (--out NEW.data). Same-size or not.
 
     python reflex3_write.py --selftest <GRB install>
     python reflex3_write.py BP_Hill_MEDIUMVEST.data --set-swing 9650dc43 1 -30 30 --out edited.data
     python reflex3_write.py Player_Kilt_Addon.data --generate poncho.json --body Regular_Male_Body_Skl.data --out rig.data
+    python reflex3_write.py Addon_body_samFisher.data --generate rig.json --body Regular_Male_Body_Skl.data --append --out rig.data
     python reflex3_write.py Player_Kilt_Addon.data --example-spec > spec.json
 
 Every write goes to --out (or stdout for --example-spec). The tool never touches
@@ -407,6 +410,9 @@ def main(argv):
     example = "--example-spec" in args
     if example:
         args.remove("--example-spec")
+    append = "--append" in args
+    if append:
+        args.remove("--append")
     edits = []
     while True:
         v = take("--set-swing", 4)
@@ -461,6 +467,16 @@ def main(argv):
         print(f"generated {len(new_blob):,} B, {len(spec['records'])} physics record(s):")
         for s in notes:
             print("   ", s)
+        if append:
+            # keep every record the skeleton already has, byte for byte, and add ours after them
+            if struct.unpack_from("<II", blob, 0) != (BLOB_MAGIC, BLOB_VERSION):
+                raise SystemExit("the skeleton's blob header is not the GRB one; refusing to append to it")
+            if len(blob) > 8 and not roundtrip_ok(blob):
+                raise SystemExit("the skeleton's own blob does not round-trip byte-exact; refusing to append to it")
+            kept = len(list(parse_blob(blob))) if len(blob) > 8 else 0
+            new_blob = blob + new_blob[8:]
+            print(f"appended after the skeleton's own {kept} record(s) ({len(blob):,} B kept verbatim): "
+                  f"blob {len(blob):,} -> {len(new_blob):,} B")
     else:
         if len(blob) <= 8:
             print("  this skeleton has no bone physics; use --generate to give it some"); return

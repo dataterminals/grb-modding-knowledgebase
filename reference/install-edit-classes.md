@@ -4,6 +4,13 @@
 the install keeps, plus a bone-by-bone comparison of every mod-touched skeleton with its vanilla
 namesake. Read-only; nothing was written or launched. Method and caveats are at the end.*
 
+> ⚠️ **SylG5's install, not SylDesk's (noted 2026-11-29).** On SylDesk the 2026-10-08 game update
+> reset the live patch forges. Its `DataPC_Resources_patch_01.forge` is 168.2 MB with 1,437 entries
+> (meshes, textures, mips) and **no `Skeleton` entries at all**, so none of the 124 *Sling
+> Positions* overrides below is live there. The proof that the game loads such overrides still
+> stands: it ran on SylG5. But on SylDesk a skeleton override would be the first one in that
+> forge. The SylDesk unpack folder for it (2,972 files) predates the update.
+
 > **Why this page exists.** No edit of *ours* has been confirmed to load in game since July. But
 > this install runs with about two hundred community mods repacked into its forges, and every one of
 > them is an edit the game has already accepted. Listing which resource types they touch turns "will
