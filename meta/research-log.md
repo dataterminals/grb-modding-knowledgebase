@@ -6613,3 +6613,264 @@ and after every forge read.
 - What is the name of type `#3683486083`?
 - Which mod (if any) overrides `PhotoModeDescription` in `DataPC_extra_patch_01`?
 - What is the `Animation` binary format? This is needed only for the data-side pose route.
+
+---
+
+## Entry — 2026-11-29 — The mapping encoder: a rebind written from geometry, checked against Ubisoft's own
+
+**Trigger:** lane 2A's next step from the 2026-09-18 callout: write the encoder (render mesh +
+donor cage → mapping block + body sections) and validate it by re-encoding vanilla before any
+launch. A work session started from the FTC hub. **Read-only towards both installs.** GRB was read
+only through already-extracted small files under the SylDesk `Extracted\` tree (cloths from
+`DataPC*.forge\`, meshes from `DataPC_Resources*.forge\`, ≈ 50 MB in all) and ATK 1.3.1's mesh
+reader. No forge was opened, nothing was written outside the session scratchpad, ATK's GUI was not
+run, nothing was repacked or launched. New tool: [`../tools/clothbind.py`](../tools/clothbind.py).
+
+### VERIFIED — what ATK's rebind code actually does (decompiled, `ilspycmd -t`)
+- **`SoftBody` holds no binding logic.** `ComputeBarycentric` and `ClosestPointOnTriangle` are static
+  helpers (Ericson's closest point; a standard barycentric solve returning `(1−u−v, u, v)`), and
+  `ToMesh` / `ToMeshNext` / `ToMeshOld` only build a preview `Mesh` of the **cage** (`MaxDistance`
+  painted into `Color1`). `GetSimulationBones` returns an empty list.
+- **The generator is `Cloth.FromMeshSet` → `GenerateVisualMapping`.** Per visible vertex it takes the
+  50 nearest cage vertices, picks the first combination of three whose triangle area exceeds
+  0.001, and computes weights as **unsigned area ratios** after a flat projection
+  (`computeTriBarycentricCoords`, method 1). It then drops the height (`Offset = 0`) and sets
+  `UseVisualSkinning` when all three cage vertices carry flag 1. `RecomputeBarycentric` re-solves
+  weights on stored triangles the same way.
+- **`Cloth.iterateOnTriangle` is GRB's model, but nothing calls it.** It is a damped fixed-point
+  inversion of *point = surface point + h × interpolated vertex normal*.
+- **So ATK's generator cannot be ported as is.** Unsigned area ratios never go negative, and shipped
+  GRB mappings are full of negative weights and non-zero heights. The encoder keeps ATK's idea (pick
+  a cage triangle, invert along the interpolated normals) and solves it exactly.
+
+### VERIFIED — the rules a mapping encoder needs, measured on vanilla
+Corpus for everything below: every GRB-layout cloth body under `Extracted\`, **60 distinct cloth
+resources, 114 bodies (LODs), 669,179 bound render vertices**. That is smaller than the 2026-09-18
+sweep (81 / 156), which read a larger extracted tree.
+- **The record's three cage vertices are a cage triangle in index-buffer order:** 114/114 bodies,
+  no rotations, no permutations.
+- **The triangle is the cage triangle nearest the vertex** (Euclidean closest point). Ties on a
+  shared edge or vertex go to the **lowest triangle index**. That rule matches Ubisoft's choice
+  better than the highest index or "most interior" (Walker LOD0 98.90 / 95.11 / 97.56 %, Blake LOD0
+  99.42 / 96.61 / 98.17 %), and better than any wider tie tolerance. Ubisoft's remaining picks are
+  ties they broke the other way or near-ties a few µm apart, which reads like float32 noise in
+  their distance code. *(That last part is inferred.)*
+- **Direction points sit 1 m from the position:** `|Q − P|` decoded from the shipped normal,
+  tangent and binormal records has a median of 1.00–1.02 m.
+- **Quantization headers: `max == f32(min + 254.5 × scale)` in all 1,452 headers.** The stored max
+  is derived, not measured, and byte 254 decodes to `min + 254 × scale`. The encoder uses
+  `min = data min` and `scale = (max − min) / 254`, which gives the same header shape.
+- **The table pads with `0x0000`** (33 of 33 bodies with an odd render count).
+- **⭐ The binormal's sign is `T × N`'s, not the mesh's.** Decoded, the shipped binormal lies on
+  `T × N`'s side (from the mesh's own normal and tangent) in **all 114 LODs, 99.92 % of vertices**.
+  The mesh's stored binormal does so on only 56.7 %, because its sign carries UV handedness. That is
+  the "anti-parallel binormal in 32 cloths" from 2026-09-18 (39 LODs in this corpus): the mesh
+  disagreeing with `T × N`, not the mapping disagreeing with itself.
+  - **Its direction stays the stored binormal's:** Walker LOD0's shipped binormal is 1.60° from it
+    and 2.81° from `T × N`.
+  - **So Ubisoft keeps the stored binormal and flips it onto `T × N`'s side**, dropping handedness
+    without re-orthogonalising. Encoding it that way (`--binormal signed`, the default) comes closest
+    to their bytes: median 1.98 / 0.85 / 1.33 quantization steps from theirs on Walker LOD0, Blake LOD0
+    and kilt LOD1, against 3.02 / 1.08 / 2.34 for `T × N`. *(The rule is inferred from those
+    measurements.)*
+- **The decode family for directions is right.** On Walker and Blake, `Q = Σ w′x + h′·N̂_P`
+  against `P` (clothmap's rule), the same against the surface point `Σ w x`, and with `N̂_P`
+  un-normalised all decode within 0.1° of each other (3.8° median to the mesh normal on Walker
+  LOD0). Putting `h′` along the vertex normals at `w′`, or along the flat face normal, decodes 10–40°
+  worse.
+
+### VERIFIED — six more sections decoded: each mapping group carries its own records
+§4389–4393, "not decoded" since 2026-08-09, and §4414 (one of the 22 ATK-unmodelled sections):
+
+| section | holds | checked |
+| --- | --- | --- |
+| §4389 / §4390 | position `(u,v)` (AoSoA-4) / `h` bytes of this group's records | 114/114 render groups, byte for byte |
+| §4391 / §4392 | normal `(u,v)` / `h` bytes | 114/114 |
+| §4393 | `u16` cage-triangle index per record | 114/114 |
+| §4414 | `u32` render-vertex index per record (the table's inverse) | 86/86 bodies with an unbound vertex; absent in all 28 others |
+
+- **The LOD↔LOD mappings' records are in their own groups.** Decoded with that group's
+  §4376/§4377 headers and §4393 triangles, each flag-0 group rebuilds the **other LOD's cage** from
+  this one to a **median 0.25 mm** (135 groups; worst median 1.07 mm, `FTciv_Dress`). That
+  closes "where the LOD↔LOD mappings' own records live" and "why only tangent and binormal get SIMD
+  copies" from 2026-09-18. Position and normal live in every group; tangent and binormal exist only
+  for the render mapping.
+- **§4374's last byte is `1` in 112 of 114 render groups.** It is `0` on `Cloth_Puri` and
+  `Tpri_Harmony_Vest`, which differ in no other way found. Its second `i32` is still unknown: it is
+  not unique positions, faces, edges, distinct records or bone counts, and Bodark keeps Blake's
+  2,530 despite a different vertex count.
+
+### VERIFIED — one field outside the body: the VisualMesh handle
+- Each LOD tail, after the mapping block, holds **the render mesh's own ID** as
+  `u8 0 | u64 ID | i16 LODIndex | i16 4 | i16 4 | bool | bool`. The field order matches ATK's
+  `VisualMesh`, `LODIndex`, `NbVertexPerBone…` ×2 and two `…HasSameSimulationMesh` bools; the names
+  are ATK's, inferred to apply. Blake's cloth carries Blake's mesh `0x131AC0908AB`; **Ubisoft's Bodark
+  rebind carries Kropotkine's `0x1DE8F05F305`.** Walker carries `0x18D7D8D754D` at tail +388.
+- **What else Ubisoft changed in their rebind.** A section-by-section diff of Blake LOD0 against
+  Bodark, outside the mapping, finds:
+  - the body name's ID suffix;
+  - §4356 `MeshMappingsCount` 3 → 1 (the LOD groups dropped, since Bodark ships one LOD) and one §4395
+    slot;
+  - §4414;
+  - in the tail, the mesh ID, the LOD-neighbour bytes (Blake `01 ff ff 02 ff`, Bodark `00 ff ff ff ff`)
+    and the second bool. Both of those fit dropping LOD1.
+
+  The cage arrays are byte-identical, and nothing in the tail is render-sized. Bodark's 10 KB tail is
+  cage-sized: 744 = 186 × 4 bone indices, then weights.
+- The pattern `… i16 lod, 4, 4` is unique in 104 of 114 tails. In the other 10, a writer has to
+  confirm the donor mesh's ID: the mesh's own ID is among the candidates in 114/114.
+
+### VERIFIED — the encoder, re-encoding the whole GRB corpus from its own meshes
+`clothbind.py check` keeps each body's shipped bound set (to compare like with like), encodes every
+vertex, writes the result into the resource, and decodes it again with `clothmap.py`. All
+**114 LODs** (60 cloths, 669,179 records), with the final encoder:
+
+| | ours | shipped |
+| --- | --- | --- |
+| written, then re-read by `clothmap` (layout OK, 11/11 block↔body checks) | 114 / 114 | — |
+| table, §4414, section order, section sizes, payload length identical to shipped | 114 / 114 each | — |
+| triangle = Ubisoft's §4393 | **98.8 %** median per LOD (98.6 % of all records); ≥ 98 % in 98 LODs, min 83.4 % (Hunter straps). Where we differ, theirs is ≤ 65 µm farther | — |
+| position vs the mesh, median of per-LOD medians | **0.332 mm** (lower than shipped in 109/114) | 0.443 mm |
+| position p99 / max, median over LODs | 0.76 / 1.34 mm | 1.23 / 3.92 mm |
+| position max, worst LOD | 37.6 mm (lower than shipped in 93/114) | 105.8 mm |
+| normal / tangent / binormal, median of per-LOD medians | **0.46° / 0.47° / 0.35°** (lower in 114/114 each) | 3.77° / 3.10° / 2.72° |
+| the same, worst LOD | 2.29° / 2.30° / 1.77° | 62.6° / 40.4° / 22.3° |
+
+- **Bytes.** Quantized with **Ubisoft's** header, our values give the same byte (median over LODs)
+  for position `u` 67 %, `v` 51 %, `h` 87 %; normal 27 / 26 / 14 %; tangent 34 / 29 / 23 %; binormal
+  28 / 24 / 20 %. With our own headers fewer match, since the ranges differ (position `h`: 70 % exact,
+  100 % within one step).
+- **Where ours is worse.** In five LODs our median is higher, every one by under 0.08 mm: Hunter
+  straps LOD0 (0.052 vs 0.035 mm), kilt LOD0 (0.471 vs 0.391, two copies), LabCoat LOD0 (0.546 vs
+  0.513) and ArcturusWarrior hoodie LOD0 (0.469 vs 0.437).
+- **Solver.** 877 records in 42 LODs have no exact root and take the least-squares point. The range
+  guard fires in 16 LODs: 2 position, 143 normal, 88 tangent and 43 binormal records clamped.
+- **§4393 differs from shipped in every LOD** only because the ~1 % of tie-broken triangles differ.
+  Its length and placement are identical.
+- **A same-mesh `bind` keeps the resource length.** Walker LOD0 comes out at 133,337 B and kilt LOD1
+  at 436,221 B, both equal to the donor. So a re-encode can ride a same-size `.data` writer, once
+  one works again (below). A first version of `bind` lost 14 bytes on Walker: it built §4386 from a
+  numeric mesh name. It now keeps the donor's §4386 when the mesh is the donor's own (same
+  VisualMesh ID) or has no usable name.
+
+### VERIFIED — Ubisoft's own rebind, regenerated from the donor
+`clothbind.py bind`, with **Blake's** cloth as donor and Kropotkine's mesh with Ubisoft's bound set
+as per-vertex flags, compared with the Bodark cloth Ubisoft shipped:
+- **Identical:** the table (2,243 of 5,198 bound), §4414, the cage arrays, the VisualMesh ID
+  (`0x131AC0908AB` → `0x1DE8F05F305`, as theirs).
+- **Triangles:** 99.38 % of records (and of §4393) agree.
+- **Geometry against Kropotkine's mesh:** ours 0.233 mm median, 0.61 p99, 0.73 max, with directions
+  at 0.53° / 0.78° / 0.35° (binormal against the stored binormal, sign-corrected, as everywhere in this entry). Ubisoft's:
+  0.417 / 1.20 / 13.25 mm and 4.44° / 5.25° / 2.34°.
+- **Different by choice:** §4386's ID suffix (Ubisoft minted a new asset ID, `0x1DE8F05F3C9`; we keep
+  the donor body's), the body name, and the LOD groups and LOD1, which Ubisoft dropped and `bind`
+  leaves alone.
+
+### VERIFIED — two encoder bugs the corpus found, fixed before the final run
+- **The position equation can have several roots.** `P = X(u,v) + h·N(u,v)` is quadratic. On
+  `Cloth_FTP_Kilt` LOD1, one vertex 11.6 cm from its triangle has only a far exact root (u = −7.5).
+  That one record stretched the shared `(u,v)` range 5×, and the LOD decoded at 2.16 mm median
+  against Ubisoft's 0.58. Ubisoft's value for that vertex is an **inexact near point** (18.3 mm off)
+  sitting exactly at their header's extremes. The fix: Newton from three starts, keep the most
+  interior root, and a range guard. The guard clamps the far 0.2 % tail of a `(u,v)` range
+  (re-solving `h`), but **only when the full span exceeds 5 × the [0.2 %, 99.8 %] core span**.
+  Kilt LOD1 then decodes at 0.391 mm median, its one clamped vertex at 27.75 mm.
+  - **The trigger is tuned, not guessed.** On the 28 vanilla LODs an unconditional guard changes,
+    trigger 5 keeps every gain and none of the losses. Triggers of 2–3 also clamp lone vertices that
+    cost the others little: `FTciv_Dress` LOD0's max goes from 1.59 to 88 mm, kilt LOD0's from 1.92
+    to 16 mm.
+  - **The guard fixes directions far more than positions.** Without it, a few far direction points
+    stretch the normal and tangent ranges on ghillie LODs until the steps are useless. Normal
+    medians run 47.3° (`ArcturusGhost_Ghillie` LOD0), 48.8° (`SnowWoods_GhillieA` LOD0) and 18.2°
+    (`SC-Cobra_Ghillie_Arms` LOD0). With it they are 1.38°, 1.45° and 1.54°.
+- **Some vertices have no exact solution at all.** Eight vertices on Blake LOD1 lie 4 cm off a
+  triangle whose vertex normals splay ~56° from its face. They now take the least-squares best
+  point (8.77 → 2.56 mm max).
+
+### VERIFIED — the bound set is an authoring choice
+Neither distance nor paint reproduces which render vertices vanilla leaves "skinned only".
+- **Distance:** LOD0s have unbound vertices lying *on* the cage (0.0 mm), while bound ones reach
+  21–42 mm. Every threshold from 1 to 4 cm misses or adds vertices (Walker LOD0 at 3 cm: 0 missed,
+  126 extra; Blake LOD0: 0 / 436).
+- **Paint:** none of the six bare paint arrays (all-three-zero on the vertex's triangle) separates
+  them.
+- Blake LOD1 alone separates cleanly, at 6.0–6.1 cm. Walker LOD1 binds all 956 vertices, up to
+  33 cm away.
+
+So `bind` takes the choice as an option: `near:D` (default 3 cm), `all`, `mesh` (a flag per vertex
+in `--mesh-json`) or `donor`.
+
+### VERIFIED — Wildlands' mappings regenerated from geometry, the plastic poncho included
+The FTC hub gave a go for a targeted read, and this session made it. One index scan per GRW forge
+(names only), then 33 small entries (cloths and their LOD0 meshes) copied to the session
+scratchpad: read-only, nothing written to `D:`. `clothbind.py check --grw-mesh` regenerates each
+float `SoftBodyVertexMapping` list (the same triangle rule and solver, weights rotated to Wildlands'
+`(1−u−v, u, v)`) and compares it with the shipped one. Wildlands stores floats, so there is no
+quantization: ours rebuilds every mesh exactly, except where no exact root exists.
+
+| cloth → mesh | verts | triangle = Ubisoft's, untied vertices | ties: theirs among ours | rebuilt position, shipped median (max) |
+| --- | ---: | --- | --- | --- |
+| **plastic poncho on the ghillie top's cage** | 858 | **99.64 %** of 831 | 27 of 27 | 0.415 mm (8.04) |
+| El Yayo poncho | 525 | 98.29 % of 293 | 96 % of 232 | 0.124 mm (3.40) |
+| diablada cape, male | 798 | 99.47 % of 755 | 43 of 43 | 0.305 mm (2.73) |
+| diablada cape, female | 798 | 99.59 % of 740 | 58 of 58 | 0.271 mm (2.19) |
+| diablada plates, male | 2,155 | 97.48 % of 1,901 | 96 % of 254 | 1.230 mm (60.9) |
+| diablada plates, female | 1,995 | 89.67 % overall | — | 1.827 mm (97.3) |
+| Carter Reeds coat | 4,211 | 97.41 % of 3,711 | 92 % of 500 | 0.445 mm (24.1) |
+| ghillie top B | 2,680 | — (its render mesh *is* its cage) | 2,153 of 2,153 at 0.1 mm | 0.052 mm (0.09) |
+| diablada skirt | 563 | — (335 vertices on cage vertices) | 563 of 563 at 0.1 mm | 0.034 mm (0.80) |
+
+- **Ours rebuilds every one of these meshes to 0.000 mm median.** The exception is the Carter coat's
+  vertices with no exact root (max 19.4 mm, least-squares; shipped max 24.1).
+- **Ubisoft's floats are not exact inverses either.** On the same triangle, their weights differ from
+  ours by a median of 0.003–0.024 and their heights by 0.02–0.45 mm. That is why their own mapping
+  rebuilds the meshes at 0.03–1.8 mm rather than zero.
+- **Where triangles disagree, it is a tie.** On the ghillie top and the skirt, render vertices sit on
+  cage vertices within mesh quantization, so every adjacent triangle gives the same point. Ubisoft's
+  pick is among those in 100 % of cases at a 0.1 mm tolerance. Wildlands breaks such ties by no rule
+  tried: lowest index, highest index and "most interior" each match 28–88 %. GRB's ties go to the
+  lowest index.
+- **`UseVisualSkinning` is not regenerated.** It is on for 85–2,906 vertices per cloth, and no rule
+  for it was looked for here. ATK's generator sets it when all three cage vertices carry flag 1.
+- One Wildlands entry name has a space where its siblings have an underscore:
+  `Cloth_civ_f diablada_plates` (ID 582780868154), against `Cloth_civ_h_diablada_plates`. A script
+  that splits filenames on whitespace will lose it.
+
+### Found on the way — `clothwrap.py`'s `.data` writer aborts on every input
+`clothwrap.py … --gravity 0,0,-10 --oodle … --out <scratch>` stops with
+`resource length changed (133337 != 133336); edits must be same-size` on a same-size edit.
+`write_data` compares the resource *with* its 1-byte FileHeader (what `load_resource_payload`
+returns since 2026-10-08) against the container's payload length. Nothing was written, and this
+session did not fix it. Any cloth `.data` this repo writes needs that writer, and a rebind also
+needs it for a length change.
+
+### INFERRED
+- **Ubisoft's mappings were computed from inputs that differ from the shipped meshes.** Decoded,
+  their normals sit 3.8–4.7° from the mesh's (median) and 2–3.4° off orthogonal to their own
+  tangents, against 0.3° in the mesh. They are not pulled toward the cage normal or seam-averaged.
+  Our encoding, from the same mesh, decodes to 0.3–0.5°. An earlier mesh state or a lower-precision
+  pipeline would explain it; neither is shown. **This is why their bytes cannot be matched:** with
+  their own header, our position bytes equal theirs 51–87 % of the time (median over LODs), and the
+  direction bytes only 14–34 %.
+- **Ubisoft clamps far outliers** (the kilt vertex), much as the range guard does.
+
+### NOT verified / open
+- **Nothing was loaded by the game.** Lane 2 STEP 1, whether GRB accepts a cloth we wrote, still
+  gates everything. A `bind` output is a `.Cloth` and has never been in a `.data`.
+- §4374's second `i32` and last byte. `bind` keeps the donor's values.
+- Whether the game reads §4386, the body name's ID suffix or the LOD groups when a cloth is
+  rebound. Ubisoft re-IDs both names; `bind` keeps the donor's suffix.
+- Why the bound set is what it is (an authoring mask is the likely reading).
+- The 10 LOD tails with more than one VisualMesh-shaped candidate: which field the extra ones are.
+
+### Tooling
+- **New:** [`../tools/clothbind.py`](../tools/clothbind.py). `--selftest` has 15 checks on a
+  synthetic curved cage: exact inverse, root choice, header rule, read back by `clothmap`, 11/11
+  body checks, §4393/§4414, padding, section order, Wildlands floats. `check` re-encodes a shipped
+  mapping (GRB or Wildlands) and reports triangle and byte agreement and geometry. `bind` writes a
+  rebound `.Cloth`. Standard library; ATK only to read a GRB mesh.
+- [`../tools/motioncloth.py`](../tools/motioncloth.py): names for §4389–4393 and §4414.
+- [`../tools/clothmap.py`](../tools/clothmap.py): docstring points at the new sections; behaviour
+  unchanged.
+- [`../reference/cloth-section-types.md`](../reference/cloth-section-types.md): §4389–4393 and §4414
+  decoded, the VisualMesh handle, the header rule, the extended editing rule.

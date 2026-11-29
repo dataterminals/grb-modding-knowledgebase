@@ -170,11 +170,11 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 | **4379** | 333 | 12 B | **normal `(u,v)` quantization** *(2026-09-18)* |
 | **4380** | 333 | 12 B | **normal `h` quantization** *(2026-09-18)* |
 | **4386** | 183 | 41–43 B | **mapping target name** — `<Mesh>_VIS_0x…` for the render mapping, `Sim_<Mesh>_LOD<n>_0x…` for a LOD↔LOD one *(2026-09-18)* |
-| 4389 | 333 | varies (64, 80, 96, …) | multiple of 16; once per mapping group — *not decoded* |
-| 4390 | 333 | varies (32, 48, 64, …) | multiple of 16; once per mapping group — *not decoded* |
-| 4391 | 333 | varies (64, 80, 96, …) | multiple of 16; once per mapping group — *not decoded* |
-| 4392 | 333 | varies (32, 48, 64, …) | multiple of 16; once per mapping group — *not decoded* |
-| 4393 | 333 | varies (64, 80, 90, …) | once per mapping group — *not decoded* |
+| **4389** | 333 | varies (64, 80, 96, …) | **position `(u,v)` bytes** of this group's records, u8 AoSoA-4 *(2026-11-29)* |
+| **4390** | 333 | varies (32, 48, 64, …) | **position `h` bytes** *(2026-11-29)* |
+| **4391** | 333 | varies (64, 80, 96, …) | **normal `(u,v)` bytes**, AoSoA-4 *(2026-11-29)* |
+| **4392** | 333 | varies (32, 48, 64, …) | **normal `h` bytes** *(2026-11-29)* |
+| **4393** | 333 | varies (64, 80, 90, …) | **`u16` cage-triangle index per record**, not padded *(2026-11-29)* |
 | **4403** | 156 | 12 B | **tangent `(u,v)` quantization** `{scale, min, max}` — ~~counter for 4404~~ |
 | **4404** | 156 | varies | **tangent `(u,v)` bytes**, u8, AoSoA-4 — ~~4-byte elements~~ |
 | **4405** | 156 | 12 B | **tangent `h` quantization** — ~~counter for 4406~~ |
@@ -183,7 +183,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 | **4408** | 156 | = 4404 | **binormal `(u,v)` bytes**, AoSoA-4 — ~~second copy of the 4404 pair~~ |
 | **4409** | 156 | 12 B | **binormal `h` quantization** |
 | **4410** | 156 | = 4406 | **binormal `h` bytes** — ~~second copy of the 4406 pair~~ |
-| 4414 | 127 | varies (892, 1372, 2560, …) | large |
+| **4414** | 127 | varies (892, 1372, 2560, …) | **`u32` render-vertex index per record** — the table's inverse; present only when some render vertex is unbound *(2026-11-29)* |
 | 4445 | 79 | varies (48, 80, 112, …) | |
 | 4660 | 63 | varies (1, 216, 258, …) | |
 
@@ -237,12 +237,47 @@ each of these sections. Exactly one group per body is the render mapping (§4374
 `i32` is that LOD's vertex count in all 177, and their §4386, where present, names that LOD's `Sim_…` body.
 That is why `MeshMappingsCount` exceeds the §4395 enabled slots: §4395 enables render mappings only.
 
-**Still open:** §4374's second `i32`; §4389–4393 (also once per mapping group, not decoded); where the
-LOD↔LOD mappings' own records are; why only tangent and binormal get SIMD copies in the body.
+**Still open:** §4374's second `i32` and its last byte (`1` in 112 of 114 render groups; `0` on the Puri
+dress and the Harmony vest).
+
+### §4389–4393 and §4414 — DECODED (2026-11-29): each group's own records
+
+> **Verified on every GRB-layout body under the SylDesk `Extracted\` tree: 60 distinct cloth resources,
+> 114 bodies, 135 LOD↔LOD groups.** Tool: [`tools/clothbind.py`](../tools/clothbind.py). Provenance: the
+> 2026-11-29 entry in [`meta/research-log.md`](../meta/research-log.md).
+
+The five "not decoded" per-group sections are **that group's records**, so every mapping group is
+self-contained:
+
+| section | holds | verified |
+| --- | --- | --- |
+| §4389 | position `(u,v)` bytes, AoSoA-4, padded to 16 with byte 0 (the §4404 rule) | 114/114 render groups |
+| §4390 | position `h` bytes, padded the same way | 114/114 |
+| §4391 | normal `(u,v)` bytes, AoSoA-4 | 114/114 |
+| §4392 | normal `h` bytes | 114/114 |
+| §4393 | `u16` cage-triangle index per record (`3·t` into the index buffer), no padding | 114/114 |
+| §4414 | `u32` render-vertex index per record — the inverse of the block's table | 86/86 bodies with an unbound vertex; absent in all 28 where every vertex is bound |
+
+This answers three open questions at once:
+
+- **Where the LOD↔LOD records live.** In the flag-0 groups' own §4389–4393, with that group's §4376/§4377
+  headers. Each one maps the **other LOD's cage vertices** onto this LOD's cage triangles, and decoding
+  it rebuilds the other cage to a **median 0.25 mm** (135 groups; worst median 1.07 mm).
+- **Why only tangent and binormal get body-level copies.** Position and normal are in every group;
+  tangent and binormal exist only for the render mapping, so they sit at body level (§4403–4410).
+- **What §4414 is.** The per-record render index, written only when the table is not the identity.
 
 > ⚠️ **Editing rule that falls out of this:** a rebind changes the wrap block **and** §4374, §4376–4380,
-> §4386 and §4403–4410 together — they are the same numbers stored twice. Change one without the other and
-> the body disagrees with itself.
+> §4386, §4389–4393, §4403–4410 and §4414 together — they are the same numbers stored more than once.
+> Change one without the others and the body disagrees with itself. It also changes **one field
+> outside the body**: the LOD's VisualMesh handle, `u8 0 | u64 render-mesh ID`, followed by
+> `i16 LODIndex | i16 4 | i16 4 | bool | bool`, after the mapping block. Blake's cloth holds Blake's mesh
+> ID there and Ubisoft's Bodark rebind holds Kropotkine's. The pattern is unique in 104 of 114 LOD
+> tails; a writer should confirm the donor mesh's ID rather than take the first hit.
+
+**Quantization headers.** In all **1,452** headers in that corpus, `max == f32(min + 254.5 × scale)`
+exactly: the stored max is derived from min and scale, not measured, and the highest byte (254)
+decodes to `min + 254 × scale`.
 
 <details>
 <summary>The 2026-08-09 reading, superseded — kept for provenance</summary>

@@ -110,6 +110,17 @@ SECTION_NAMES.update({
     4409: "MeshMappingBinormalHQuant", 4410: "MeshMappingBinormalH",
 })
 
+# Six more, decoded 2026-11-29 (clothbind.py): each mapping group's own records, and
+# the render mapping's per-record render index. Verified on 114 bodies.
+SECTION_NAMES.update({
+    4389: "MeshMappingPositionUV",        # u8, AoSoA-4, per mapping group
+    4390: "MeshMappingPositionH",
+    4391: "MeshMappingNormalUV",          # u8, AoSoA-4
+    4392: "MeshMappingNormalH",
+    4393: "MeshMappingTriangleIndex",     # u16 cage triangle per record
+    4414: "MeshMappingRenderIndex",       # u32 render vertex per record (only if some unbound)
+})
+
 
 class Section:
     __slots__ = ("type", "payload")
