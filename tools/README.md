@@ -1046,6 +1046,50 @@ in-game gate in [`../meta/next-session.md`](../meta/next-session.md). READ-ONLY.
 
 ---
 
+## 🪡 `clothbind.py` — WRITE a cloth's mapping: put a garment's cloth on a new mesh
+
+The other half of `clothmap.py`. Give it a **donor cloth** (whose simulation cage, constraints and
+paint you want to keep) and a **render mesh**, and it computes the mapping from geometry and writes it
+back the way GRB stores it. That is the project's goal in one command: the coat's cloth, your poncho.
+
+```
+python clothbind.py --selftest
+python clothbind.py check 34224_-_TP_WalkerCoat_Cloth.data --mesh 87874_-_TP_Tacvest_Walker_Coat_LOD0.data --lod 0
+python clothbind.py bind  30291_-_IanBlake_TrenchCoat_Cloth.data --mesh MyPoncho_LOD0.data --lod 0 --out poncho.Cloth
+```
+
+**`check`** re-encodes a mapping Ubisoft shipped, from that garment's own mesh, and says how close it
+comes. Walker's coat, LOD0:
+```
+    triangle = Ubisoft's §4393: 98.90%   (ties on a shared edge/vertex: 76; ... theirs is farther by median 0.0 um, max 5.8 um)
+    rebuilt position vs the mesh, median / p99 / max mm:  ours 0.198 / 0.60 / 0.75   shipped 0.384 / 1.15 / 3.55
+    rebuilt directions, median degrees (ours / shipped):  normal 0.71 / 3.84   tangent 0.84 / 2.94   binormal ...
+    written and re-read by clothmap: layout OK, block<->body checks 11/11
+    same as shipped: 4393 NO, 4414 yes, table yes, section order yes, section sizes yes, payload length yes
+```
+It picks the same cage triangle as Ubisoft for ~99% of vertices (the rest are ties on a shared edge),
+writes a resource whose structure matches the shipped one field for field, and rebuilds the mesh
+**closer** than the shipped mapping does. The bytes themselves differ: Ubisoft's values are not an exact
+inverse of the mesh they shipped, so no encoder can reproduce them from that mesh. The research log
+has the numbers over the whole game.
+
+**`bind`** writes a decompressed `.Cloth` (what ATK's unpack writes for a cloth `.data`) with one LOD
+rebound. It rewrites the mapping block, every MotionBody section that repeats it, and the LOD's
+VisualMesh handle (the render mesh's ID). It changes nothing else, and it refuses to write a result that
+`clothmap` can't read back cleanly. Which render vertices the cloth drives is your choice:
+`--bind near:0.03` (within 3 cm of the cage, the default), `all`, `mesh` (a `bound` flag per vertex in
+`--mesh-json`), or `donor` (keep the donor's table; same vertex count only).
+
+The mesh comes from `--mesh` (a GRB mesh `.data`, read through ATK), `--grw-mesh` (Wildlands, read by
+`grw_mesh.py`) or `--mesh-json` (a plain vertex list in metres, for meshes straight out of Blender).
+
+⚠️ **Nothing this writes has been loaded by the game.** Whether GRB accepts a cloth we wrote is lane 2
+STEP 1 in [`../meta/next-session.md`](../meta/next-session.md), and it still needs a launch. `bind`
+writes a `.Cloth`, not a `.data`: putting it back into a container whose length changed is a separate
+step that isn't written yet. READ-ONLY on every input.
+
+---
+
 ## 🦙 `grw_mesh.py` — read a Ghost Recon Wildlands mesh, no ATK needed
 
 ATK can't open Wildlands at all, so this reads a Wildlands render mesh itself: positions, normals,

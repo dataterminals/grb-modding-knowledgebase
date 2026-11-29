@@ -58,6 +58,11 @@ Every pad byte in §4404-4410 (partial AoSoA block, 16-byte tail) is the section
 A body carries one §4374..4380 group per mesh mapping (= §4356 MeshMappingsCount);
 exactly one has the flag set and describes this block. The others point at another
 LOD's sim cage (their first i32 is that LOD's vertex count).
+
+Added 2026-11-29 (tools/clothbind.py, the encoder): each group also carries its own
+records - §4389/§4390 position (u,v) AoSoA-4 / h bytes, §4391/§4392 normal, §4393 the
+u16 cage triangle per record - and a body with an unbound vertex has §4414, the u32
+render vertex per record. The LOD<->LOD groups' records rebuild the other LOD's cage.
 """
 import sys, os, struct, math, re
 

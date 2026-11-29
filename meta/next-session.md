@@ -348,7 +348,44 @@ the same day.
 > - **Fixed on the way:** `rebind_check --donor` read joints at fixed bytes 24/28, which is wrong for
 >   any stride-48 donor.
 > - **Next, at the keyboard:** Hill → R1 → R2, in lane 2B step 2 below. Files staged in
->   `D:\GRB_Backups\2026-11-29_poncho-rig\`. See the 2026-11-29 research-log entry.
+>   `D:\GRB_Backups\2026-11-29_poncho-rig\`. See the 2026-11-29 (second) research-log entry.
+
+> **🪡 New (2026-11-29): the mapping ENCODER exists, and it reproduces Ubisoft's own rebind.**
+> [`tools/clothbind.py`](../tools/clothbind.py) is `clothmap.py` in reverse. It binds a render mesh
+> to a donor cloth's cage and writes the mapping block, every MotionBody section that repeats it,
+> and the LOD's VisualMesh handle. **Verified, offline, against vanilla:**
+>
+> - **Ubisoft's Bodark rebind, regenerated from Blake's cloth.** Given Kropotkine's mesh and Ubisoft's
+>   bound set, the table, §4414, the cage and the VisualMesh ID come out identical, and 99.38 % of
+>   triangles match. Ours rebuilds his mesh to 0.23 mm median (max 0.73), theirs to 0.42 (max 13.3).
+> - **The whole extracted GRB corpus re-encoded from its own meshes** (114 LODs): every result
+>   re-reads cleanly and matches the shipped structure field for field. The triangle matches Ubisoft's
+>   on 98.8 % of records (the rest are ties). Positions rebuild to 0.33 mm (median of medians)
+>   against the shipped 0.44, and directions to 0.35–0.47° against 2.7–3.8°. The bytes themselves can't
+>   match, because Ubisoft's values aren't an exact inverse of the mesh they shipped.
+> - **Wildlands regenerated too:** the plastic poncho on the ghillie top's cage gets 99.64 % of
+>   Ubisoft's triangles (untied vertices) and rebuilds exactly, and so do two capes, two plates, the
+>   El Yayo poncho, Carter Reeds' coat, the ghillie top and a skirt.
+> - **Decoded on the way:** §4389–4393 are each mapping group's own records (position, normal,
+>   triangle index), §4414 is the per-record render index, and the LOD↔LOD groups rebuild the other
+>   cage to 0.25 mm. The binormal's sign always follows `T × N` (114/114 LODs), so the mapping drops UV
+>   handedness. Each LOD tail holds the render mesh's ID, and a rebind changes it.
+>
+> **Not verified:** that GRB loads any of it (STEP 1 below, still the gate), and the bound set, which
+> is an authoring choice no rule recovers (`--bind near:0.03|all|mesh|donor`). **Not built:** putting
+> a `.Cloth` whose length changed back into a `.data`.
+>
+> ⚠️ **This blocks STEP 1 as written:** `clothwrap.py`'s `.data` writer aborts on *every* input
+> (`resource length changed (133337 != 133336)`, a 1-byte FileHeader mismatch since 2026-10-08), so
+> the kilt cloths STEP 1 says to rebuild can't be written today. **Next, in order:**
+>
+> 1. Fix that writer (same-size first, then variable length).
+> 2. Run STEP 1.
+> 3. As the first in-game test of the encoder itself, re-encode the kilt from its own mesh
+>    (`clothbind.py bind … --bind donor`). Same mesh, same counts, so the resource length is
+>    unchanged (as in all 114 corpus re-encodes) and the same-size writer can carry it.
+>
+> See the 2026-11-29 (third) research-log entry.
 
 > **📍 Where this leaves us — read this one if you read nothing else (2026-09-09).**
 >
@@ -391,7 +428,7 @@ the same day.
 | Lane | State | What it is |
 | --- | --- | --- |
 | **1 — Community tutorial absorption** | idle since 2026-08-09; its open test **answered 2026-09-16** at ATK's repack layer | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
-| **2A — Cloth→mesh rebind** | **⭐ UNBLOCKED on paper 2026-09-18** — was parked since 2026-07-09 | The wrap is **decoded** (`clothmap.py`) and vanilla ships a rebind (Kropotkine's trench coat on Blake's cage). Next: an encoder, validated against vanilla without the game. STEP 1 (does a modified cloth load?) still gates shipping. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
+| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18 | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. Next: a variable-length `.data` writer, then STEP 1 (does a cloth we wrote load?), which still gates shipping. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
 | **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE — as of 2026-08-14**; read side complete 2026-09-16 | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
 | **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **staged 2026-09-23** | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
@@ -535,6 +572,10 @@ has never been validly tested.
 > were reset by the 2026-10-08 update, so re-extract both patch forges fresh. Rebuild the two kilt
 > cloths with the fixed `clothwrap.py`. Then STEP 1 is a clean test for the first time. Also
 > retest a **one-forge** override: if it loads, the "complete override" requirement was never real.
+>
+> 🛑 **2026-11-29: `clothwrap.py` can't write a `.data` at the moment.** Its writer aborts on every
+> input with `resource length changed (133337 != 133336)`. It compares the resource including its
+> 1-byte FileHeader with the container's payload length. Fix that before rebuilding the kilt cloths.
 
 > ℹ️ **2026-09-20:** the eleven ghillie cloths modified on 2026-07-01 are *still live* in base
 > `DataPC.forge` on SylG5 (`Backups\DataPC.forge.pre-clothtest-20260701` holds the originals), and
