@@ -35,8 +35,9 @@ bone are derived, not authored: local bind twice, the parent's character-space f
 rest frame twice (equal to the local bind in 1,194 of 1,362 records). See the format page for how
 the character-space frame is computed.
 
-> **Verified:** the layout and every value below. **Inferred:** the field names marked \*, and
-> everything under *A poncho recipe*.
+> **Verified:** the layout and every value below. **Inferred:** the field names marked \*, the
+> swing-axis reading under *The frame*, and every design choice under *The poncho rig*. Template 8
+> and the poncho rig were added 2026-11-29.
 
 ---
 
@@ -121,39 +122,143 @@ Weapon parts that translate rather than swing: slide on X and Y (one on Z too), 
 2.5 mm, spring 20, slide damping 0.95–0.98, mass 0.4–0.8. Not a garment pattern; listed so the slide
 fields have a worked example.
 
+## Template 8 — a garment body on bones (`Addon_body_samFisher`, 22 records)
+
+*Read 2026-11-29 with `reflex3.py`, the top's LOD0 through ATK, and a per-bone weight tally.*
+
+The 2026-09-17 census put this rig at the top of the shortlist for a garment *body*: 22 constrained
+bones driving the torso of `Tpri_Top_SamFisher_LOD0`, with 0 weight on parents. **It has no type-21
+record at all.** It is seven identical three-bone units up the **back** of the torso, on the centre
+line, from 13 cm to 41 cm above `Hips` (the body rig's +x is forward, so the drivers' x of −0.13 to
+−0.19 m is the back surface):
+
+| unit bone | record | what it does | weight on the top |
+| --- | --- | --- | ---: |
+| driver (under `Spine` / `Spine1` / `Spine2`) | **type 19**, by-name targets | follows a weighted blend of the spine — e.g. `Hips` 0.60 + `Spine` 0.32 + `Spine1` 0.08 at the bottom, `Spine1` 0.12 + `Spine2` 0.88 near the top | 0 |
+| aim helper (child, zero offset) | **type 7** `LookAt` | aims the unit | 0 |
+| moving bone (child, zero offset) | **type 24**, target = the aim helper | a ball joint with its cone limit switched **off** | **5,105** over the seven |
+
+An eighth driver at 48 cm, under `Spine2` and blended `Spine2` 0.8 + `LeftShoulder` 0.1 + `RightShoulder` 0.1,
+carries no physics of its own, but its zero-offset child `49cb4d4c` holds **2,052** weight entries —
+a follow-only bone the census counts nowhere, because no record names it. A ninth driver at 56 cm
+has no record. The moving bones point **up** the spine (local X ≈ +z), not down a hem.
+
+Type 24 is the scarf's record too, so the two can be set side by side. samFisher's seven are 677 B
+each; the scarf's five open with the same layout:
+
+| | `TP_HunterScarf_A_Skeleton` (5) | `Addon_body_samFisher` (7) |
+| --- | --- | --- |
+| target | `Neck`, by name | the unit's own aim helper |
+| first vec4 | (θ, ≈0, 30–42°, 0), θ = 0, ±90°, ±130° around the neck | (0, 0, 0, 0) |
+| byte after the target | `01` | `00` |
+| three angle pairs | ±180° each | ±180° each |
+| trailing `u32` | 0 | 2 |
+
+*Inferred:* the vec4 is a cone (direction θ, then a min–max angle) behind a gate byte; the scarf
+keeps each bone inside a 30–42° cone around the neck, and samFisher leaves its cone open. No
+type-24 record in either rig contains the float 9.8 anywhere (verified), so *inferred*: whatever it
+simulates is not gravity swing.
+
+**Where the top's skin really goes** (37,901 weight entries on 78 bones, LOD0):
+
+| rig | weight entries |
+| --- | ---: |
+| `Regular_Male_Reflex_SklAdd` — the character's own helper rig | 16,276 (43 %) |
+| `addon_collar_samFisher` — 11 **type-20** records round the collar | 8,786 (23 %) |
+| `Addon_body_samFisher` — 7 moving bones + the follow bone | 7,157 (19 %) |
+| `Regular_Male_Body_Skl` — plain body bones | 4,157 (11 %) |
+| four bones in none of these | 1,525 (4 %) |
+
+So vanilla's soft torso is a **deformation rig**: bones that ride a smoothed blend of the spine and
+jiggle on unlimited ball joints, painted under a top that is mostly skinned through the
+character's corrective rig. It is not a hanging garment, and it has no chain deeper than one bone.
+
+> **Verified:** every count, blend weight, offset and byte above. **Inferred:** "deformation rig",
+> the cone reading of the vec4, and that type 24 carries no gravity term.
+
 ---
 
-## A poncho recipe
+## The poncho rig
 
-*Inferred throughout. Both halves can now be written — the bones with
-[`tools/skeleton_bones.py`](../tools/skeleton_bones.py), the physics with
-[`tools/reflex3_write.py`](../tools/reflex3_write.py), one JSON spec for both, each checked byte for byte
-against ATK's own writer (2026-09-21) — but nothing has been loaded in game.*
+*2026-11-29: a real spec, generated onto a real donor, checked by ATK. **Nothing has been loaded in
+game.** Files: [`examples/poncho-rig/`](../examples/poncho-rig/README.md).*
 
-1. **Anchor.** Hang the rig under `Spine2` (the trench coat, the scarf and every backpack do), with
-   one static anchor bone per panel at the shoulder line, named `T_…` by the vanilla grammar.
-2. **Panels.** Six strands — front left/right, side left/right, back left/right — of four or five
-   links each. A 50 cm drop at 10–12 cm per link keeps the chain in vanilla's range (hair 5 cm,
-   ponytail 8 cm, kilt 45 cm for a single bone).
-3. **Per link, copy template 1:** swing 1 (side-to-side) ±10° → ±25°, swing 2 (fore-aft)
-   one-sided *away* from the body opening from 0 … +25° to −5 … +40°, mass 0.4 → 0.1, `p3` 0.6,
-   gravity 9.8, factors 1.0, slide off. Mirror the fore-aft sign for the back panels so both swing
-   outward.
-4. **Record order** as vanilla writes it: root to tip along one strand, then the next strand. A
-   two-swing record is 386 bytes; the blob is the 8-byte header followed by the records, nothing
-   else — the kilt and every hair rig are exactly that.
-5. **Matrices:** the bone's local bind transform four times (positions 1, 2, 4, 5), and in position 3
-   the parent bone's frame in character space, computed from the body rig as the format page
-   describes.
-6. **Weight-paint the poncho mesh to the link bones** (four influences per vertex, 2026-09-01) and
-   run [`rebind_check.py`](../tools/rebind_check.py) against the rig before any launch.
+### What it borrows from samFisher, and what it changes
 
-**What this does not give you.** Collision: the limits are the only thing keeping a panel out of
-the body, so start conservative. Wind: the wind factor exists but nothing shows what feeds it. The
-meaning of `p3`. The write path exists: [`tools/skeleton_bones.py`](../tools/skeleton_bones.py)
-adds the bones (2026-09-21; ATK's reader accepts the result and ATK's writer re-serialises it byte
-for byte), then [`tools/reflex3_write.py`](../tools/reflex3_write.py) builds the blob from a spec (`--example-spec` prints the strand above as JSON), splices it into the
-skeleton's `.data`, and reads it back; regenerating the kilt and the Casper hair from their own
-fields reproduces every matrix to the float. What is left is the in-game test, and the install has
-already loaded every step of it except the blob itself
-([`install-edit-classes.md`](install-edit-classes.md)).
+The 2026-09-20 recipe was drafted without Template 8. Set against it:
+
+**Borrowed**
+
+1. **The donor itself.** The rig goes *into* `Addon_body_samFisher` (ClassID `1934180672076`): a
+   vanilla garment-body rig, rooted at `Reference`, already carrying `Spine2` at the body's bind
+   pose, and assigned by five vanilla tops (`TP_Top_SamFisherIcon`, `…_ForHeavyVest`,
+   `TP_Top_4thEchelon`, `…_NoBackBone`, `TP_Top_Echelon`). Overriding it by ID needs no build-table
+   edit, and no fake body bones are added.
+2. **Its records, untouched.** `reflex3_write.py --append` keeps samFisher's 22 records byte for
+   byte (21,381 B) and adds the poncho's after them, so the tops it serves keep their back motion.
+3. **Paint only what moves.** samFisher puts 0 weight on drivers and aim helpers. The poncho's
+   anchors take only the 8 cm yoke above the first pivot. Everything that should swing goes on the
+   links.
+4. **Skin the yoke like a top.** 54 % of the top's skin is on body and corrective bones, and only
+   19 % on samFisher's back rig. A real poncho mesh should take the shoulder yoke from a vanilla top
+   (`grbblend.py transfer-weights`) and paint only the hanging part onto the chain. The placeholder
+   does not do this; it is a test object.
+
+**Changed — kept from the hair, not from samFisher**
+
+1. **Type 21, not type 24.** Type 21 is the record with gravity, mass and one-sided limits. It is
+   fully decoded, and the generator has reproduced vanilla rigs from it to the float. samFisher's
+   type 24 has an open cone and no 9.8, and nothing can write type 19, 7 or 24 yet.
+2. **Chains, not single bones.** samFisher's depth is one. A hem needs four links.
+3. **The anchor is `Spine2` alone.** samFisher's drivers follow blends (`Spine2` 0.8 + shoulders
+   0.1/0.1 at the shoulder line). Writing a type-19 blend is the upgrade path. Until then the
+   poncho's yoke will not follow a shrug, and the side panels will not follow a raised arm.
+
+### The frame (inferred, and it replaces the old "mirror the sign" step)
+
+On all six four-link `Tsec_Herzog_Hair_Skeleton` strands, the root link's local **X** runs down the
+strand, local **+Y** points out of the head (2–25° from the outward direction, against a rough
+skull centre), and the strand's rest curvature bends about local **Z** (−0.76 to −1.00 of the bend
+axis). With swing 2 one-sided
+at `[0, +25°]`, the reading is: **swing 2 turns the link about Z, and its positive side tilts the
+link toward +Y, away from the body.** So every poncho strand is built with X down the panel, +Y out
+of the body and Z = X × Y. Then one set of limits serves all six strands, and no sign needs
+mirroring for the back panels. The kilt fits the same reading (X down, swing ±15° / ±5°).
+
+### The numbers ([`rig.json`](../examples/poncho-rig/rig.json), written by `make_spec.py`)
+
+| strand | anchor `T_Poncho_*` (body frame, m) | panel lean | links `RFX_Poncho_*_01…04` |
+| --- | --- | --- | --- |
+| FL / FR | (+0.14, ±0.10, 0.56) | 12° forward | first pivot 8 cm below the anchor, then 12 cm apart |
+| SL / SR | (−0.02, ±0.22, 0.58) | 35° outward, over the A-posed arm (~38°) | same |
+| BL / BR | (−0.19, ±0.10, 0.56) | 10° backward | same |
+
+Per link, template 1 exactly: ±10° / 0…+25°, mass 0.4 → ±15° / −1…+30°, 0.3 → ±20° / −3…+35°,
+0.2 → ±25° / −5…+40°, 0.1; `p3` 0.6, gravity 9.8, factors 1.0, slide off. 30 bones, 24 records,
+9,264 B of physics (the Hill backpack is 50,587 B). The hem sits about 0.55 m below the anchors,
+at hip height.
+
+### Built and checked (2026-11-29)
+
+```
+python examples/poncho-rig/make_spec.py <Addon_body_samFisher.data> > examples/poncho-rig/rig.json
+python tools/skeleton_bones.py <Addon_body_samFisher.data> --spec examples/poncho-rig/rig.json --out bones.data
+python tools/reflex3_write.py bones.data --generate examples/poncho-rig/rig.json --body <Regular_Male_Body_Skl.data> --append --out 1_-_Addon_body_samFisher.data
+```
+
+- **ATK's reader** accepts the bones-only file, the final file and a physics-only variant
+  (`Failed = False`, 62 bones, every parent and global position as specified, subtree counts
+  recomputed). **ATK's `Skeleton.Write` re-serialises all three byte for byte**, as it does vanilla
+  samFisher (25,220 B) and the kilt (957 B).
+- `reflex3.py` reads the spliced blob as 46 records with 0 errors. The first 21,381 B are
+  samFisher's blob exactly, and the 24 new records are the physics-only blob's body exactly.
+- The character-space frame `m2` is the same quantity for a `Reference`-rooted rig as for a
+  `Spine2`-rooted one. The formula regenerates the Spine2-rooted Hill backpack to 0.0001.
+- The build is deterministic: the same inputs give the same SHA-256.
+
+### What this still does not give you
+
+Collision (the limits are all there is), wind, the meaning of `p3`, a blended anchor. Above all: **a
+blob the game did not compile has never been loaded.** That is the Hill test, and it gates this
+rig's first launch. The order is in [`meta/next-session.md`](../meta/next-session.md), lane 2B
+step 2.

@@ -152,7 +152,7 @@ and it is exact for whatever follows a self-delimiting record.
 | 19 | 115 | yes | attachment-like: `u8 n \| n × { BoneInfo ; f32 weight (0.5) ; matrix }` then a matrix, `u8`, `u32`. Follows the physics record on every backpack |
 | 7 | 266 | scanned | `LookAt`: one target, then an up-node BoneInfo, axes and a quaternion, as in ATK's Mirage class |
 | 5 | 174 | yes, 167 | two weighted targets (50 + 50) and a 22-byte trailer; the character rigs |
-| 24 | 19 | yes, 15 | a **ball-joint physics** record — the **scarf** (five) and the **NVG straps** use it instead of type 21: one target, one limited angle pair, three unlimited `±π` pairs, a quaternion, a matrix; 677 bytes |
+| 24 | 19 | yes, 15 | a **ball-joint physics** record — the **scarf** (five) and the **NVG straps** use it instead of type 21: one target, one limited angle pair, three unlimited `±π` pairs, a quaternion, a matrix; 677 bytes. *2026-11-29:* `Addon_body_samFisher`'s seven have the first vec4 at zero and the gate byte after the target at `00` where the scarf's is `01`, so *(inferred)* their cone is off. No type-24 record in either rig contains the float 9.8 |
 | 20 | 48 | scanned | a bone pair and vectors; unread |
 | 8 | 1 | — | `BodyUp_Skeleton` only; head like type 6 |
 
@@ -601,15 +601,22 @@ bones, and those 22 have not been checked against the trench meshes.
 | `Nomad_Vest_511_PlateCarrier_Addon` | 41,699 B | 9 | `TP_NOMAD_LoadOut_LOD0` | 25,860, 0 on parents |
 | `addon_collar_samFisher` | 7,540 B | 11 | `Tpri_Top_SamFisher_LOD0` | 8,786 |
 | `Addon_Collar_PunkJacket` | 4,428 B | 5 | `TP_Top_Metal_PunkJacketB_D0_LOD0` | 5,376 |
-| **`Addon_body_samFisher`** | 21,381 B | **22** | `Tpri_Top_SamFisher_LOD0` — a **torso garment** | 5,105, **0 on parents** |
+| **`Addon_body_samFisher`** | 21,381 B | **22** record heads, **7** weighted (type 24) | `Tpri_Top_SamFisher_LOD0` — a **torso garment** (back deformation, 2026-11-29) | 5,105, **0 on parents** |
 | `ShoulderPads_Addon` | 7,387 B | 4 | `TP_Shoulder_OutcastC_B_LOD0` and 46 more | 3,627 |
 | `BP_Fixit_AllHazardsPrime_*` | 55,851 B | 33 | `TP_Backpack_Fixit_LOD0` | 30,213 |
 | `Hair_R6_Ash_Skel` | 12,113 B | 9 | `FTP_Hair_R6_Ash_LOD0` | 15,555 |
 
-> **`Addon_body_samFisher` is the closest vanilla has to a soft outer garment on bones** — 22
-> constrained bones painted into a torso mesh with nothing merely anchored. It is **not** a flowing
-> coat: every flowing garment in GRB checked so far (both trench coats, the kilt, the Golem cape) is
-> cloth. But it does retire the flat claim that Reflex3 only swings danglers.
+> ~~**`Addon_body_samFisher` is the closest vanilla has to a soft outer garment on bones** — 22
+> constrained bones painted into a torso mesh with nothing merely anchored.~~ **Corrected
+> 2026-11-29:** its 22 records are 8 type-19 blends, 7 type-7 `LookAt`s and 7 type-24 ball joints, and
+> **not one type 21**. Only the 7 type-24 bones carry weight (the 5,105), plus 2,052 entries on a
+> follow-only bone no record names. It is a **back-of-torso deformation rig**: seven units up the
+> spine, each a driver that follows a spine blend, an aim helper and an unlimited ball joint. There
+> are no chains and no gravity term. The collar rig beside it uses type 20. Full breakdown:
+> [`reflex3-chain-templates.md`](reflex3-chain-templates.md#template-8--a-garment-body-on-bones-addon_body_samfisher-22-records).
+> It is **not** a flowing coat: every flowing garment in GRB checked so far (both trench coats, the
+> kilt, the Golem cape) is cloth. It does still retire the flat claim that Reflex3 only swings
+> danglers, and it is the donor the poncho rig is generated into.
 >
 > `Vest_Generic_Addon` is the best-trodden path rather than the most dramatic one: 9 driven bones,
 > exercised from 174 rows across 197 meshes, 0 weight on parents anywhere.

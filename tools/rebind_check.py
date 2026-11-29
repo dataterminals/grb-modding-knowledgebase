@@ -14,9 +14,16 @@ from files alone, the question a rebind actually fails on:
                            --mesh MyPoncho.glb
     python rebind_check.py --skeleton Player_Kilt_Addon.data --mesh New.glb ^
                            --donor 87874_-_TP_Tacvest_Walker_Coat_LOD0.data
+    python rebind_check.py --skeleton 1_-_Addon_body_samFisher.data ^
+                           --mesh Poncho.glb --spec rig.json
 
 READ-ONLY. Reads a skeleton `.data`, a `.glb`, and optionally a donor mesh
-`.data`. Writes nothing, launches nothing, and never touches a forge.
+`.data` or a rig spec. Writes nothing, launches nothing, and never touches a forge.
+
+SCOPE. `--donor` scopes the physics check to the bones a vanilla garment weights
+(a rebind of that garment's own physics). `--spec` scopes it to the bones a
+reflex3_write.py spec's records drive (a NEW chain, which no vanilla mesh is
+painted for). Given both, the scope is their union.
 
 WHY THIS TOOL CAN EXIST HERE AND NOWHERE ELSE
 ATK reads GRB meshes and skeletons but **cannot parse Reflex3** - its parser
@@ -28,10 +35,12 @@ Reflex3 decode. See `reference/skeleton-reflex3-physics.md`.
 
 WHAT IT CHECKS
   1. Influences per vertex <= 4. GRB garment meshes are `Joint4` - four indices
-     then four weights at vertex bytes 24-31 (VERIFIED 2026-09-01 against ATK's
-     own reader; the KB previously said two-bone, which was reading the colour
-     channel). A JOINTS_1 set in the GLB means influences glTF will carry but
-     GRB's vertex format will not.
+     then four weights; at vertex bytes 24-31 on the stride-36 Walker coat
+     (VERIFIED 2026-09-01 against ATK's own reader; the KB previously said
+     two-bone, which was reading the colour channel), at 32-39 on a stride-48
+     top. The donor read parses the offset from `VertexFormat` (2026-11-29). A
+     JOINTS_1 set in the GLB means influences glTF will carry but GRB's vertex
+     format will not.
   2. Weight coverage. A vertex with no weight does not deform - it stays put
      while the garment moves around it.
   3. UV sets and vertex colours. The failure modes `docs/10-meshes-and-skeletons.md`
@@ -297,7 +306,7 @@ def check_mesh(glb, rep):
 
 
 def check_physics(skel_path, names, weighted_joints, rep, oodle_override=None,
-                  donor_bones=None):
+                  donor_bones=None, scope_label="the donor uses"):
     """The money check: do the weights reach the bones Reflex3 drives?
 
     `donor_bones` is the set of bone-name hashes the vanilla garment actually
@@ -377,8 +386,9 @@ def check_physics(skel_path, names, weighted_joints, rep, oodle_override=None,
         return
 
     if out_of_scope:
-        rep.add("INFO", f"{out_of_scope} driven bones ignored - the donor does not "
-                        f"use them either",
+        rep.add("INFO", f"{out_of_scope} driven bones ignored - the donor does not use them either"
+                        if scope_label == "the donor uses" else
+                        f"{out_of_scope} driven bones ignored - not among the bones {scope_label}",
                 "A character rig drives hair, straps and other garments' bones too.\n"
                 "Only the ones your donor actually weighted are your problem.")
 
@@ -386,7 +396,7 @@ def check_physics(skel_path, names, weighted_joints, rep, oodle_override=None,
     # unweighted driven bone may simply be one this garment never used - a WARN,
     # not a FAIL, because the tool genuinely cannot tell the difference.
     sev = "FAIL" if donor_bones else "WARN"
-    scope = "the donor uses" if donor_bones else "the rig drives"
+    scope = scope_label if donor_bones else "the rig drives"
 
     if live:
         top = ", ".join(f"{n}" for n, _w in sorted(live, key=lambda x: -x[1])[:8])
@@ -439,18 +449,35 @@ def check_donor(donor_path, rep):
                 "Falling back to whole-rig scope for the physics check.")
         return None
     vb = bytes(mesh.VertexBuffer)
-    stride = mesh.VertexStride
-    bone_hashes = [b.Name for b in mesh.Bones]
+    stride = int(mesh.VertexStride)
+    bone_hashes = [int(b.Name) for b in mesh.Bones]
+    # The joint block's offset is parsed from VertexFormat, never assumed: the
+    # Walker coat (stride 36) has it at 24, the samFisher top (stride 48) at 32.
+    # A fixed 24/28 read a stride-48 donor's UV bytes as joints (2026-11-29).
+    import rig_census
+    at, nj = rig_census.joint_offset(str(mesh.VertexFormat), stride) if stride else (None, 0)
     hist, used = {}, set()
-    for k in range(len(vb) // stride):
-        n = 0
-        for i in range(4):
-            if vb[k * stride + 28 + i] > 0:          # weight byte non-zero
-                n += 1
-                slot = vb[k * stride + 24 + i]       # bone index into mesh.Bones
-                if slot < len(bone_hashes):
-                    used.add(bone_hashes[slot])
-        hist[n] = hist.get(n, 0) + 1
+    if at is not None:
+        for k in range(len(vb) // stride):
+            n = 0
+            for i in range(nj):
+                if vb[k * stride + at + nj + i] > 0:     # weight byte non-zero
+                    n += 1
+                    slot = vb[k * stride + at + i]       # bone index into mesh.Bones
+                    if slot < len(bone_hashes):
+                        used.add(bone_hashes[slot])
+            hist[n] = hist.get(n, 0) + 1
+    else:                                                # a format we cannot parse: ATK decodes
+        for k in range(int(mesh.Vertices.Count)):
+            j = mesh.Vertices[k].Joints
+            idx, wts = list(j.Indices), list(j.Weights)
+            n = 0
+            for i in range(min(len(idx), len(wts))):
+                if wts[i]:
+                    n += 1
+                    if idx[i] < len(bone_hashes):
+                        used.add(bone_hashes[idx[i]])
+            hist[n] = hist.get(n, 0) + 1
     rep.add("INFO", f"Donor {os.path.basename(donor_path)}: "
                     f"{mesh.Vertices.Count} verts, {mesh.Faces.Count} tris, "
                     f"{mesh.Bones.Count} bones ({len(used)} actually weighted)",
@@ -466,7 +493,7 @@ def main(argv):
         pass
     args = {}
     rest = list(argv[1:])
-    for flag in ("--skeleton", "--mesh", "--donor", "--oodle"):
+    for flag in ("--skeleton", "--mesh", "--donor", "--oodle", "--spec"):
         if flag in rest:
             k = rest.index(flag)
             args[flag] = rest[k + 1]
@@ -485,9 +512,24 @@ def main(argv):
     names, weighted, _n = check_mesh(glb, rep)
     # Donor first: its bone usage scopes the physics check below.
     donor_bones = check_donor(args["--donor"], rep) if "--donor" in args else None
+    if "--spec" in args:
+        import json, zlib
+        spec = json.load(open(args["--spec"], encoding="utf-8"))
+        spec_bones = set()
+        for r in spec.get("records", []):
+            b = str(r["bone"])
+            spec_bones.add(int(b, 16) if b.lower().startswith("0x") or
+                           (len(b) == 8 and all(c in "0123456789abcdefABCDEF" for c in b))
+                           else zlib.crc32(b.encode("utf-8")) & 0xFFFFFFFF)
+        rep.add("INFO", f"Spec {os.path.basename(args['--spec'])}: {len(spec_bones)} bone(s) its "
+                        f"records drive are in scope")
+        donor_bones = (donor_bones or set()) | spec_bones
     if names:
+        label = {(True, False): "the donor uses", (False, True): "the spec drives",
+                 (True, True): "the donor or the spec uses"}.get(("--donor" in args, "--spec" in args),
+                                                                 "the donor uses")
         check_physics(args["--skeleton"], names, weighted, rep,
-                      args.get("--oodle"), donor_bones)
+                      args.get("--oodle"), donor_bones, label)
     rep.render()
 
     print("=" * 70)

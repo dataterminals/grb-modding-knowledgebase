@@ -326,6 +326,30 @@ the same day.
 > repoint that first field at `GRN_GhostRoom` and see where the game starts. See the 2026-10-09
 > entries.
 
+> **🧥 New (2026-11-29): the poncho rig exists as files, and samFisher was not what we thought.**
+> Lane 2B, on SylDesk, read-only on the game. Nothing was launched.
+>
+> - **The comparison the 2026-09-22 reconciliation asked for is done.** `Addon_body_samFisher` has
+>   **no type-21 record**. It is seven back-of-torso units: a type-19 driver that follows a blend of
+>   the spine, a type-7 aim helper and a type-24 ball joint with its cone off. Only the seven ball
+>   joints carry weight (the census's 5,105). It has no chains and no 9.8 anywhere. So it lends the
+>   poncho a **donor and a painting rule, not numbers**. The limits stay the hair's.
+>   [`reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md), Template 8 and *The
+>   poncho rig*.
+> - **The rig is generated.** Six four-link strands under `Spine2` (30 bones, 24 type-21 records)
+>   go into a copy of `Addon_body_samFisher` beside its own 22 records, which are kept byte for byte
+>   (`reflex3_write.py --append`, new). **ATK's reader accepts it, and ATK's writer re-emits it byte
+>   for byte**, as it does the vanilla rig. A placeholder poncho is weighted to the chain in Blender:
+>   `rebind_check --spec` passes 24 of 24 bones (new flag), and ATK's importer would write the
+>   donor top's own vertex format. [`examples/poncho-rig/`](../examples/poncho-rig/README.md).
+> - **⚠️ SylDesk's live patch forges are post-update vanilla** (2026-10-08). The Resources patch
+>   holds no skeletons, so the "124 rigs overridden by ID" proof is SylG5's install. The Resources
+>   unpack folder is stale.
+> - **Fixed on the way:** `rebind_check --donor` read joints at fixed bytes 24/28, which is wrong for
+>   any stride-48 donor.
+> - **Next, at the keyboard:** Hill → R1 → R2, in lane 2B step 2 below. Files staged in
+>   `D:\GRB_Backups\2026-11-29_poncho-rig\`. See the 2026-11-29 research-log entry.
+
 > **📍 Where this leaves us — read this one if you read nothing else (2026-09-09).**
 >
 > **What now works.** Export a real GRB garment to GLB, move weights in Blender, check the
@@ -401,6 +425,11 @@ weight-painting and cloth is not, **2B is now the shortest path to Sami's goal**
 > move a garment **body** with bones. `Addon_body_samFisher` drives `Tpri_Top_SamFisher_LOD0` with
 > **22** constrained bones, 5,105 weight entries on record-head bones and **zero** on parents. The
 > conclusion above rested on five rigs checked by hand; all 148 have now been checked.
+>
+> ⚠️ **Sharpened 2026-11-29:** of those 22 record heads only the **7 type-24 ball joints** carry the
+> weight, and none is a type-21 swing record. It is a back-of-torso deformation rig, not a hanging
+> garment. So *"a poncho on bones is a new, hand-authored chain rig"* stands. That rig now exists
+> as files: [`examples/poncho-rig/`](../examples/poncho-rig/README.md).
 
 ---
 
@@ -643,6 +672,78 @@ shape a player garment would copy.
      and the poncho rig is a generate away.** If it hangs or the pack is rigid, the runtime
      rejects or ignores non-compiled blobs and route B needs ATK's Mirage-style source records
      instead. Either answer moves the wall.
+
+     ⚠️ **On SylDesk (2026-11-29) use the vanilla-built file instead.** The 2026-10-08 update
+     reset the live patch forges there. The Resources patch (168.2 MB, 1,437 entries) carries **no
+     skeletons**, so *Sling Positions* is not live. The command above would bring that mod's two
+     moved bones in with the edit: two changes, not one. Use
+     `D:\GRB_Backups\2026-11-29_poncho-rig\H_hill\1_-_BP_wStraps_Hill_MEDIUMVEST.data` (20,474 B,
+     SHA-256 `bed13081…751f8c`). It is the same edit, made from the vanilla `DataPC.forge` copy
+     (`1950483585608`): 1 of 22 records changed, and ATK reads and re-writes it byte for byte. On
+     SylG5, where *Sling Positions* is live, the command above is still the right one-change test.
+   - **⭐ The poncho rig's first in-game tests — staged 2026-11-29, not run.** The rig is
+     [`examples/poncho-rig/`](../examples/poncho-rig/README.md): six four-link strands generated
+     into `Addon_body_samFisher` (ClassID `1934180672076`) beside its own 22 records. Run these in
+     order, one repack each, **after the Hill test**:
+
+     **0. Prepare once (SylDesk).**
+     - The unpack folder `Extracted\DataPC_Resources_patch_01.forge\` (2,972 files) dates from
+       before the 2026-10-08 update and carries old mod content. **Move it aside, don't delete it,
+       and re-extract the live forge with ATK.**
+     - **Back up the live `DataPC_Resources_patch_01.forge` yourself**: 176,390,144 B, 2026-10-08,
+       SHA-256 `8c295afd5db73d11902050362f9c49cd12dc2060604d1ec3bf3a418c224813bf` on 2026-11-29.
+       Copy it to `D:\GRB_Backups\2026-11-29_poncho-rig\live_backup\` and check the hash. Do **not**
+       count on `Backups\DataPC_Resources_patch_01.forge`: it is the 2025-10-20 copy, from before the
+       update, because ATK's backups never refresh.
+     - The rig lives in base `DataPC.forge` and `DataPC_TGT_WorldMap_Bootstrap_Split.forge`, as
+       identical copies, and in no patch forge. Overriding it from the Resources patch alone is the
+       *Sling Positions* precedent: the Hill rig is shadowed the same way.
+
+     **R1 — the rig alone.** Drop `D:\GRB_Backups\2026-11-29_poncho-rig\R1_rig\1_-_Addon_body_samFisher.data`
+     (6,595 B, SHA-256 `8144d384…697220c`) into the fresh `Extracted\DataPC_Resources_patch_01.forge\`.
+     Repack, launch, and wear a top that uses the rig: `TP_Top_SamFisherIcon` (Sam Fisher's top;
+     also `…_ForHeavyVest`), or `TP_Top_4thEchelon`, `TP_Top_4thEchelon_NoBackBone` or
+     `TP_Top_Echelon`. ATK sorts the folder by the number before `_-_` and keeps the first file
+     per ClassID. This ClassID has no other copy in that forge, so `1_-_` only follows the house
+     rule, and it is packed beside the folder's own `1_-_…`.
+     - **Pass:** the game reaches the world, and the top looks and moves exactly as it does in
+       vanilla. Sprint, crouch and aim. That shows a skeleton with 30 bones we wrote and 24 records
+       we generated loads, and samFisher's own records still run beside them. It does **not** show
+       the new records running: nothing is painted on them yet.
+     - **Hang at the splash or the load:** `taskkill /F /T`, restore the backup. That means a
+       generated blob, or a 62-bone rig that keeps its 32-bone donor's `SkeletonKey` /
+       `SkeletonHierarchyKey`, is refused. The holster mods only re-parented bones under unchanged
+       keys and never added any, so the second is the one new risk here that the Hill test does
+       not cover.
+
+     **R2 — rig plus placeholder.** First make the mesh file at the keyboard (ATK GUI, by policy).
+     Open `D:\GRB_Backups\2026-11-29_poncho-rig\R2_mesh\donor_1881031560047_-_Tpri_Top_SamFisher_LOD0.data`,
+     import `placeholder_poncho.glb` into its Mesh, and save it as `1_-_Tpri_Top_SamFisher_LOD0.data`.
+     Headless, `atk_bridge.py <that donor> --import placeholder_poncho.glb` already says
+     `MATCHES DONOR True`, stride 48, all 31 bone names resolved to the skeleton's hashes. Put it
+     beside the R1 file, repack, launch, and wear **`TP_Top_SamFisherIcon`** (only it and
+     `…_ForHeavyVest` use this mesh). Look close up: LOD1–4 are still the vanilla top.
+     - **Pass — the goal-shaped result:** six flat panels from the shoulders to the hips swing
+       outward when you sprint, stop or turn, and settle back under gravity. **That is a new mesh
+       moving like a garment, on a rig we wrote.**
+     - **Panels rigid**, riding the torso and never lagging: the generated records are not run.
+       Read it against the Hill result.
+     - **Panels collapse, stretch to the ground or vanish:** the mesh's bones were not found. Our
+       skeleton is not the one loaded (the shadow copies), or GRB minds the bone table shrinking
+       from 87 to 31.
+     - **Panels kick inward or jitter:** the frame reading is wrong (swing 2 about local Z, + =
+       out of the body; inferred from the hair). Swap the axes or the sign in `make_spec.py` and
+       regenerate.
+     - The torso under the placeholder may show a hole. The placeholder is a test object, not a
+       garment.
+
+     **How the Hill result changes this path.** *Sways:* a blob the game did not compile is read,
+     so run R1, then R2. If R1 then hangs, the added bones or the kept keys are what was refused.
+     *Hangs:* the runtime refuses a blob it did not compile. R1 and R2 would hang too, so **skip
+     them**. Find what the runtime checks first: a hash over the blob, the keys, or ATK's
+     Mirage-style source records. *Loads but the pack is rigid:* the values are ignored or cached
+     somewhere else. R1 is still a useful load test, but expect R2's panels to be rigid. Check that
+     the Hill entry really reached the forge before you blame the runtime.
    - **Then add one row component to a wearable garment's table**, pointing a `Skeleton` Handle at a
      physics-carrying rig and copying `TP_PANT_Kilt` (Index 10) or
      `Tsec_IanBlake_Trench_Mcloth_MISSION` (Index 4). Vanilla tables declare a same-typed column
@@ -663,7 +764,7 @@ shape a player garment would copy.
      | rig | driven bones | proven on | weights on driven |
      | --- | ---: | --- | ---: |
      | `Vest_Generic_Addon` | 9 | 197 meshes across **174 rows** | up to 41,944 |
-     | `Addon_body_samFisher` | 22 | `Tpri_Top_SamFisher_LOD0` (a torso garment) | 5,105, **0 on parents** |
+     | `Addon_body_samFisher` | 22 heads; **7** weighted, all type 24 (2026-11-29) | `Tpri_Top_SamFisher_LOD0` (a torso garment) | 5,105, **0 on parents** |
      | `addon_collar_samFisher` | 11 | same top | 8,786 |
      | `Addon_Collar_PunkJacket` | 5 | `TP_Top_Metal_PunkJacketB_D0_LOD0` | 5,376 |
 
@@ -719,8 +820,11 @@ shape a player garment would copy.
    is Base64 there) — [`reference/reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md).
    **Both halves have tools now (2026-09-21):** `skeleton_bones.py --spec rig.json` adds the bones,
    `reflex3_write.py --generate rig.json --body <body rig>` adds the physics; the kilt with a five-bone
-   test chain passes ATK's reader and ATK's writer re-serialises both files byte for byte. A poncho
-   rig is a spec away; only the launch is missing.
+   test chain passes ATK's reader and ATK's writer re-serialises both files byte for byte. ~~A poncho
+   rig is a spec away; only the launch is missing.~~ **2026-11-29: the spec exists and the rig is
+   generated** — [`examples/poncho-rig/`](../examples/poncho-rig/README.md), ATK-checked, with a
+   placeholder mesh that passes `rebind_check --spec`. Only the launches are missing: Hill, then R1
+   and R2 in step 2.
 
 **The pipeline, as of 2026-09-09:**
 

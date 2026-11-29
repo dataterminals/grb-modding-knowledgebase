@@ -6613,3 +6613,165 @@ and after every forge read.
 - What is the name of type `#3683486083`?
 - Which mod (if any) overrides `PhotoModeDescription` in `DataPC_extra_patch_01`?
 - What is the `Animation` binary format? This is needed only for the data-side pose route.
+
+---
+
+## Entry — 2026-11-29 — samFisher is a deformation rig, and the poncho rig is generated into it
+
+**Trigger:** the 2026-09-22 reconciliation asked for the inferred poncho recipe (2026-09-20) to be
+compared with `Addon_body_samFisher` before a rig was generated from nothing. The census
+(2026-09-17) had put that rig forward as vanilla's garment body on bones. The task, from the FTC hub:
+make the comparison, turn the recipe into a real spec, generate the rig, check it with ATK, and,
+time allowing, weight a placeholder mesh to it. **Read-only on the game.** SylDesk. Nothing was
+written to the install, repacked or launched. Containers were read straight out of the forges by
+offset, and every job ran under a 1.5–1.8 GB memory cap.
+
+### VERIFIED — what `Addon_body_samFisher` is
+
+- **No type-21 record.** Its 22 records are 8 × type 19, 7 × type 7 (`LookAt`) and 7 × type 24. It
+  is rooted at `Reference`, with 32 bones, and carries `Hips`, `Spine`, `Spine1` and `Spine2` at the
+  body rig's bind pose.
+- **Seven identical units up the back**, on the centre line. Their drivers sit at x −0.13 to −0.19
+  m (the body rig's +x is forward; its toes are at +x) and 13–41 cm above `Hips`. Each unit is:
+  - a driver bone under `Spine`, `Spine1` or `Spine2`, with a type-19 record blending two to four
+    by-name targets (bottom `Hips` 0.60 + `Spine` 0.32 + `Spine1` 0.08; top `Spine1` 0.12 +
+    `Spine2` 0.88);
+  - a zero-offset child with a type-7 `LookAt`;
+  - a zero-offset child with a type-24 record whose target is that `LookAt` bone.
+
+  The moving bones point **up** the spine.
+- **The weight goes on the type-24 bones only:** 1,492 + 651 + 458 + 1,071 + 416 + 592 + 425 = the
+  census's 5,105. Drivers and aim helpers carry 0. An eighth driver at 48 cm (`Spine2` 0.8 +
+  `LeftShoulder` 0.1 + `RightShoulder` 0.1) has no physics, but its zero-offset child `49cb4d4c`
+  carries **2,052** entries. No record names that bone, so the census counts it nowhere.
+- **Type 24 next to the scarf's.** In `TP_HunterScarf_A_Skeleton` the first vec4 is (θ, ≈0,
+  30–42°, 0), with θ = 0, ±90° and ±130° around the neck, the byte after the target is `01`, and the
+  target is `Neck` by name. In samFisher the vec4 is all zero, that byte is `00`, and the target is
+  the unit's own aim helper. Both have three ±180° pairs and an identity matrix; the trailing `u32`
+  is 0 in the scarf and 2 in samFisher. **No type-24 record in either rig contains the float 9.8.**
+- **Where `Tpri_Top_SamFisher_LOD0`'s skin goes:** 37,901 weight entries on 78 bones (11,978
+  vertices, stride 48, joints at byte 32, `Scale` 2.0). That splits as:
+  `Regular_Male_Reflex_SklAdd` 16,276 (43 %), `addon_collar_samFisher` 8,786 (23 %, all on its 11
+  **type-20** record heads), `Addon_body_samFisher` 7,157 (19 %), body bones 4,157 (11 %), and four
+  bones in none of these 1,525 (4 %).
+- **Five tops assign it**, in both the live patch copy of `TEAMMATE_Template` and the base copy:
+  `TP_Top_SamFisherIcon`, `TP_Top_SamFisherIcon_ForHeavyVest`, `TP_Top_4thEchelon`,
+  `TP_Top_4thEchelon_NoBackBone` and `TP_Top_Echelon`. Only the first two reference the
+  `Tpri_Tops_SamFisher` LODSelector.
+- **The body frame:** +x forward, +y left, +z up, `Hips` at 0 (from the body rig's toes and legs).
+  On all six four-link `Tsec_Herzog_Hair_Skeleton` strands, the root link's local X runs down the
+  strand. Local +Y is 2–25° from the outward direction (against a rough skull centre), and the rest
+  curvature bends about local Z (Z-component of the bend axis −0.76 to −1.00).
+
+### VERIFIED — the poncho rig, generated and judged by ATK
+
+- **The spec** ([`examples/poncho-rig/rig.json`](../examples/poncho-rig/rig.json), written by
+  `make_spec.py` from readable numbers): six strands FL/FR/SL/SR/BL/BR. Each has a static
+  `T_Poncho_*` anchor under `Spine2` at the shoulder line and four `RFX_Poncho_*_01…04` links: the
+  first 8 cm below the anchor, then 12 cm apart. The limits are template 1 exactly. That makes 30
+  bones and 24 records. None of the 30 CRC32s collides with the 458 bone hashes of the rigs in play
+  or `grb-bone-names.tsv`.
+- **Bones:** `skeleton_bones.py` takes samFisher from 32 bones to 62 and its payload from 25,232 B to
+  28,742 B. **Physics:** `reflex3_write.py --generate … --append` (new) keeps samFisher's 21,381 B
+  blob as an exact prefix and adds 9,264 B, giving 30,645 B and a 6,595 B container. A physics-only
+  variant (no `--append`) is built too.
+- **ATK's reader accepts all three files** (bones-only, append, physics-only): `Failed = False`, 62
+  bones, each new bone's parent and global position as specified, and subtree counts with
+  `Reference` 61 and `Spine2` 39. **ATK's `Skeleton.Write` re-serialises all three byte for byte**
+  (28,730 / 37,994 / 16,621 B, equal to `payload[12:]`), as it does vanilla samFisher (25,220 B)
+  and the kilt (957 B).
+- `reflex3.py` reads the spliced blob as 46 records: 0 errors, 46 of 46 BoneIDs resolving, and all
+  24 type-21 records delimiting themselves. Both variants round-trip byte-exact.
+- **`m2` for a `Reference`-rooted rig** is the same quantity as for a `Spine2`-rooted one (parent
+  global × W). The formula regenerates the Spine2-rooted Hill backpack to 0.0001 and the kilt to 0.
+  The generated frames sit at 0.964 m + the parent's height (anchors at 1.52–1.54 m).
+- **Deterministic:** a second build from the same inputs gives the same SHA-256 (`8144d384…`). The
+  `DataPC.forge` and `Bootstrap_Split` copies of samFisher and of the Hill rig are identical.
+- **The placeholder** (`placeholder_poncho.py` through `grbblend.py run`): 482 vertices, 352 faces
+  and 31 bones, with 0 unweighted vertices and at most two influences. **`rebind_check --spec`
+  (new): 24 of 24 chain bones present and weighted, PASS.** ATK's importer, headless, against the
+  samFisher top:
+  - all 31 bone names resolve to exactly the CRC32 hashes the skeleton carries;
+  - it would write `…_Joint4_Col4ub_Tex2s` at stride 48, the donor's own format
+    (`MATCHES DONOR True`);
+  - the bone table goes 87 → 31.
+- **GRB's mesh space, from the donor:** ATK's `Position` × `Scale` (2.0) = the top's
+  `LocalExtent`: x −0.53…+0.54, y −0.14…+0.20, z 1.04…1.67. That is the character frame `W`: x =
+  left, y = back, z = height above the ground, in metres. **ATK's importer takes GLB coordinates
+  raw, with no y-up turn.** The first placeholder, exported y-up, landed with height on y. Rebuilt
+  z-up in `W`, it lands at x ±0.55, y −0.26…+0.29, z 0.97…1.56.
+
+### VERIFIED — the SylDesk install, and a Hill file that suits it
+
+- Every live patch forge is dated 2026-10-08 05:35 (the update the 2026-10-09 note records).
+  `DataPC_Resources_patch_01.forge` is 176,390,144 B with 1,437 entries (1,323 meshes, 86
+  textures, 26 mips, 2 sidecars) and **no skeletons**. Its SHA-256 on 2026-11-29 was `8c295afd…`.
+  Its unpack folder has 2,972 files, including holster and weapon skeletons the live forge lacks.
+  `Backups\DataPC_Resources_patch_01.forge` is 164,757,504 B from 2025-10-20.
+- `Addon_body_samFisher` is in no patch forge, only in base `DataPC.forge` and
+  `DataPC_TGT_WorldMap_Bootstrap_Split.forge`.
+- From the vanilla `BP_wStraps_Hill_MEDIUMVEST` (`1950483585608`, base), the lane-2B edit
+  (`9650dc43` to ±30° / −10…+30°) changes 1 record of 22. ATK reads the result and re-writes it
+  byte for byte.
+
+### ⚠️ CORRECTIONS
+
+1. **2026-09-17 (second) / 2026-09-22:** *"22 constrained bones driving a torso garment … the nearest
+   vanilla analogue to a soft outer garment moved by a bone chain."* There are 22 record heads, of
+   which 7 are weighted, and there is no chain and no type 21. It is a back-of-torso deformation
+   rig. Fixed in [`skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md) and
+   [`next-session.md`](next-session.md). The census figure itself (5,105, 0 on parents) stands.
+2. **`tools/rebind_check.py --donor`** read joints at fixed bytes 24/28, which is the stride-36
+   Walker layout. On the stride-48 samFisher top it reported "87 of 87 bones weighted", with 2
+   single-influence vertices. The true values are 78 bones and 2,276 such vertices (histogram
+   {1: 2,276, 2: 486, 3: 2,211, 4: 7,005}). The offset is now parsed with
+   `rig_census.joint_offset`. Any `--donor` run on a stride-48 garment before today scoped its check
+   with a wrong bone set.
+3. **[`install-edit-classes.md`](../reference/install-edit-classes.md)** is SylG5's install. On
+   SylDesk none of the 124 *Sling Positions* skeleton overrides is live, and the next-session Hill
+   command, pointed at that mod's copy, would bring two moved bones in with the edit. Noted on both
+   pages; a vanilla-built Hill file is staged.
+
+### INFERRED
+
+- That type-24's leading vec4 is a gated cone (direction, min, max). That samFisher's is off. That
+  type 24 simulates something other than gravity swing.
+- **The swing-axis reading:** swing 2 turns a link about local Z, and + tilts it toward +Y, away
+  from the body. It is read from the hair's geometry and limits, not from the runtime. The poncho's
+  frames are built on it.
+- That the poncho's anchor positions and leans keep the panels out of the body in bind pose. They
+  were placed against body-rig joint positions and samFisher's back-surface bones, not a body mesh.
+- That ATK's writer will store the placeholder in the space its importer reads. Checked only up to
+  the in-memory import.
+
+### NOT verified / open
+
+- **Nothing has been loaded in game.** Not the Hill edit, not the rig, not the placeholder. The test
+  order (Hill → R1 rig alone → R2 rig + placeholder), what to look for, and how the Hill result
+  reroutes it are in [`next-session.md`](next-session.md), lane 2B step 2.
+- **A new risk for R1:** the rig grows from 32 to 62 bones under samFisher's unchanged
+  `SkeletonKey` / `SkeletonHierarchyKey`. The holster precedent only re-parented bones.
+- Whether GRB minds a mesh whose bone table shrinks from 87 to 31.
+- Type 19's encoding, needed for a blended anchor. Types 7 and 20.
+- The bone-name CRC32s were not checked against the whole skeleton corpus (about 10⁻⁴ odds of a hit).
+
+### Files
+
+- Staged on SylDesk outside the install and the repo, with `SHA256SUMS.txt`:
+  `D:\GRB_Backups\2026-11-29_poncho-rig\` (`R1_rig\`, `R2_mesh\`, `H_hill\`, `reference\`).
+- New: [`examples/poncho-rig/`](../examples/poncho-rig/README.md) (`make_spec.py`, `rig.json`,
+  `placeholder_poncho.py`, README).
+- Tools: `reflex3_write.py --append`; `rebind_check.py --spec` and the donor-offset fix. Both are
+  documented in [`tools/README.md`](../tools/README.md).
+- Docs: [`reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md) (Template 8; *A
+  poncho recipe* becomes *The poncho rig*), [`skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md),
+  [`install-edit-classes.md`](../reference/install-edit-classes.md), [`next-session.md`](next-session.md).
+
+### Method note
+
+**Read the exemplar's records, not its scorecard.** The census ranked samFisher on one join:
+weight on record-head bones. That join is sound, and it still hid what the rig is, because "record
+head" covered three different record types. Five minutes in `reflex3.py --raw` turned the closest
+vanilla poncho analogue into a donor and a painting rule, not a template. The same habit caught the
+placeholder lying sideways: the GLB passed every file check, and only the donor's own extents showed
+the space was wrong.
