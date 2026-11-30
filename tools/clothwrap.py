@@ -28,23 +28,36 @@ Input/output: a cloth **.data** (the entry ATK writes when you unpack a forge; p
 `--oodle <oo2core_7_win64.dll>`) or a decompressed **.Cloth**. When the input is a
 .data, the output is a drop-in .data (rebuilt as a proper Oodle-compressed
 .data — raw/uncompressed blocks parse in ATK but crash GRB at load) — put it back in your unpacked forge folder under the SAME filename
-and repack the forge in ATK. All edits are same-size, so everything else is
-byte-identical.
+and repack the forge in ATK. The edits here are same-size; --pack takes any length.
+Every other resource in the container is carried byte for byte.
 
+THE .data WRITER (fixed 2026-11-30; it aborted on every input from 2026-10-08 on with
+"resource length changed (N+1 != N)" - see write_data's comment). It rebuilds both
+container blocks, so the cloth resource may change length, and compresses with Mermaid
+SuperFast, the level that reproduces Ubisoft's blocks: an unchanged vanilla cloth .data
+comes back out IDENTICAL to the input file. `--selftest` proves that, plus a same-size
+edit and four resizes, each packed back to the input file byte for byte.
+
+  --pack REBOUND.Cloth          put a whole .Cloth (e.g. `clothbind.py bind` output, any
+                                length) into the input .data's container, in place of
+                                its Cloth resource.
+  --selftest A.data [B.data …]  the writer's acid test on vanilla cloth .data files.
   --diagnostic twist|collapse   mis-point the wrap (twist = shift cage indices;
                                 collapse = all -> cage vertex 0). Tests whether the
                                 wrap actually drives the visible mesh.
-  --gravity X,Y,Z               set the DEDICATED gravity vector (ClothPropertiesGravity,
-                                section 4398) on every LOD. NOTE: whether ANY gravity edit
+  --gravity X,Y,Z               set the cloth's gravity on every LOD, in all four places a
+                                body stores it: both ClothPropertiesGravity (4398) copies and
+                                the Gravity field of both ClothProperties (4357) copies, which
+                                all 108 vanilla bodies keep equal. (Until 2026-11-30 this edited
+                                only the first 4398 copy.) NOTE: whether ANY gravity edit
                                 affects GRB at runtime is UNRESOLVED - every param edit
                                 tested (gravity 4357 AND 4398, stiffness 4360, wind 4397,
                                 MaxDistance) showed no in-game effect, but all those nulls
                                 are confounded by the FORGE SHADOW (the cloth is duplicated
                                 across DataPC.forge and a WorldMap base forge; only the
-                                DataPC copy was edited). This edits 4398 (the dedicated
-                                field); do NOT treat gravity as a proven control until a
-                                shadow-free both-patch-forge override is tested in-game
-                                (see meta/next-session.md).
+                                DataPC copy was edited). Do NOT treat gravity as a proven
+                                control until a shadow-free both-patch-forge override is
+                                tested in-game (see meta/next-session.md).
 
 *** IN-GAME STATUS (2026-07-03): the wrap-as-render-driver hypothesis is NOT yet
     validated in-game (ghillie tests were inconclusive). Cloth-parameter effectiveness is
@@ -61,6 +74,8 @@ Usage:
   python clothwrap.py cloth.data --oodle oo2core_7_win64.dll                    # inspect
   python clothwrap.py cloth.data --oodle oo2core_7_win64.dll --gravity 0,0,10 --out g.data   # reverse gravity (4398)
   python clothwrap.py cloth.data --oodle oo2core_7_win64.dll --diagnostic collapse --out c.data
+  python clothwrap.py donor.data --oodle oo2core_7_win64.dll --pack rebound.Cloth --out r.data
+  python clothwrap.py --selftest a.data b.data --oodle oo2core_7_win64.dll
 """
 import sys, os, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -177,29 +192,37 @@ def diagnostic(payload, mode):
 
 
 def set_gravity(payload, gx, gy, gz):
-    """Return a modified payload with every ClothPropertiesGravity (section 4398,
-    a bare Vector3) set to (gx,gy,gz). 4398 is the DEDICATED gravity field (distinct from
-    the gravity inside ClothProperties, 4357). Whether EITHER is runtime-effective is
-    UNRESOLVED - the in-game nulls are confounded by the forge shadow (only the DataPC
-    copy was edited); test with a both-patch-forge override before trusting it. Same size.
-    (Tip: reverse gravity by negating the vanilla vector, e.g. (0,0,-10) -> (0,0,10),
-    for an unmissable hem-up vs hem-down tell on a loose garment.)"""
-    buf = payload; n = 0
-    for pkg in mc.locate_clothpackages(buf):
+    """Return a modified payload with the cloth's gravity set to (gx,gy,gz) EVERYWHERE it
+    is stored: every ClothPropertiesGravity (section 4398, a bare Vector3) and the Gravity
+    field of every ClothProperties (section 4357, Vector3 at offset 2 - ATK's
+    ClothProperties.Read: u8, bool, Vector3 Gravity, ...). Same size.
+
+    FIXED 2026-11-30: each body carries §4357 and §4398 TWICE, and in all 108 vanilla
+    bodies checked the four gravity vectors are equal. This used body.find(4398), which
+    edited only the FIRST §4398 and never §4357 - a state no vanilla cloth is in. It now
+    keeps them equal. Whether any of them is runtime-effective is UNRESOLVED - the in-game
+    nulls are confounded by the forge shadow and by this one-copy edit; Lane 2 STEP 1
+    (meta/next-session.md) is the test. (Tip: reverse gravity by negating the vanilla
+    vector, e.g. (0,0,-10) -> (0,0,10), for an unmissable hem-up vs hem-down tell.)"""
+    buf = payload; n98 = n57 = 0
+    for pkg in reversed(mc.locate_clothpackages(buf)):     # back to front: offsets stay valid
         changed = False
         for body in pkg.bodies:
-            s = body.find(4398)                       # ClothPropertiesGravity (dedicated)
-            if s and len(s.payload) >= 12:
-                pl = bytearray(s.payload)
-                struct.pack_into("<3f", pl, 0, gx, gy, gz)   # bare Vector3 @ offset 0
-                s.payload = bytes(pl); changed = True; n += 1
+            for s in body.sections:
+                if s.type == 4398 and len(s.payload) >= 12:       # ClothPropertiesGravity
+                    pl = bytearray(s.payload); struct.pack_into("<3f", pl, 0, gx, gy, gz)
+                    s.payload = bytes(pl); changed = True; n98 += 1
+                elif s.type == 4357 and len(s.payload) >= 14:     # ClothProperties.Gravity
+                    pl = bytearray(s.payload); struct.pack_into("<3f", pl, 2, gx, gy, gz)
+                    s.payload = bytes(pl); changed = True; n57 += 1
         if changed:
             nb = pkg.to_bytes()
             assert len(nb) == pkg.end - pkg.start, "gravity edit changed length"
             buf = buf[:pkg.start] + nb + buf[pkg.end:]
-    print(f"  gravity set to ({gx},{gy},{gz}) in {n} ClothPropertiesGravity (4398) section(s)")
-    if n == 0:
-        print("  (note: no section-4398 found in this cloth; nothing changed. 4357 not edited.)")
+    print(f"  gravity set to ({gx},{gy},{gz}) in {n98} ClothPropertiesGravity (4398) and "
+          f"{n57} ClothProperties (4357) section(s)")
+    if n98 + n57 == 0:
+        print("  (note: no section 4398 or 4357 found in this cloth; nothing changed.)")
     return buf
 
 
@@ -208,91 +231,230 @@ def set_gravity(payload, gx, gy, gz):
 # game crashes/hangs at load. So we re-compress each 32 KB chunk (Oodle Mermaid) with
 # per-block checksum = adler32(compressed, seed=0). See docs/02 + meta/research-log.md
 # (2026-07-02: "the real load-blocker was RAW vs Oodle-compressed .data").
+#
+# REWRITTEN 2026-11-30. From 2026-10-08 to 2026-11-30 this writer aborted on EVERY
+# input with "resource length changed (N+1 != N)": load_resource_payload had started
+# returning the resource WITH its 1-byte FileHeader (the byte data_inspect.walk()
+# learned to skip on 2026-09-16), and this writer still spliced from the FileHeader
+# and compared against the payload length alone. It now takes the resource exactly as
+# load_resource_payload returns it (FileHeader + payload, the bytes of a .Cloth file),
+# walks the container with data_inspect.walk(), and rebuilds BOTH blocks, so the
+# resource may change length: its frame's `len` and its metadata row's recordSize are
+# rewritten, every other resource is carried byte for byte.
+#
+# Compression level: Mermaid SuperFast (level 1). Measured 2026-11-30, it reproduces
+# Ubisoft's compressed blocks byte for byte (levels 2-9 do not), so an unmodified
+# vanilla cloth .data comes back out of this writer IDENTICAL to the input file. That
+# is the writer's acid test (--selftest). Until 2026-11-30 it used level 4 (Normal),
+# which GRB also loads (reflex3_write.py's level-4 container reached a live world on
+# 2026-10-10), but which never reproduces vanilla bytes.
 
-_DATA_MAGIC = 1154322941026740787
+import zlib, ctypes
+import data_inspect as di
+
+_DATA_MAGIC = di.MAGIC
 _BLK = 32768
+_MERMAID, _SUPERFAST = 9, 1          # OodleLZ compressor 9 = Mermaid, level 1 = SuperFast
+_CLOTH_TYPE = zlib.crc32(b"Cloth")
 
 
-def _split_cfds(raw, oodle):
-    """Return (cfd1_bytes_verbatim, files_content) from a compressed cloth .data."""
-    import ctypes
-    oo = ctypes.WinDLL(oodle); dec = oo.OodleLZ_Decompress; dec.restype = ctypes.c_longlong
-    dec.argtypes = [ctypes.c_char_p, ctypes.c_longlong, ctypes.c_char_p, ctypes.c_longlong,
-                    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_longlong,
-                    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_longlong, ctypes.c_int]
-    off = [0]
-    def rd(fmt):
-        v = struct.unpack_from("<" + fmt, raw, off[0]); off[0] += struct.calcsize("<" + fmt); return v
-    def read_cfd():
-        start = off[0]
-        rd("Q"); rd("h"); rd("B"); rd("H"); rd("H"); nb = rd("i")[0]
-        infos = [(rd("i")[0], rd("i")[0]) for _ in range(nb)]
-        out = bytearray()
-        for un, cn in infos:
-            rd("I"); blk = raw[off[0]:off[0] + cn]; off[0] += cn
-            if un == cn:
-                out += blk
-            else:
-                dst = ctypes.create_string_buffer(un)
-                dec(blk, cn, dst, un, 1, 0, 0, None, 0, None, None, None, 0, 3)
-                out += dst.raw[:un]
-        return start, off[0], bytes(out)
-    s1, e1, _meta = read_cfd()
-    s2, e2, files = read_cfd()
-    return raw[s1:e1], files
-
-
-def _build_compressed_cfd(files_content, oodle):
-    """Build a CompressedFileData block GRB can LOAD: each 32 KB chunk Oodle-Mermaid-
-    compressed via the game's oo2core DLL, per-block checksum = adler32(compressed,
-    seed=0). (zlib's default adler seed is 1 — GRB seeds 0; that detail matters.)"""
-    import zlib, ctypes
-    oo = ctypes.WinDLL(oodle)
+def _compressor(dll):
+    """chunk -> stored bytes: Oodle Mermaid SuperFast, or the chunk itself (stored raw,
+    uncomp == comp) unless compressing saves at least 10 %. Ubisoft's rule, measured
+    2026-11-30 on 2,378 blocks of 461 vanilla containers: every compressed block is
+    SuperFast's output byte for byte; the highest ratio they compressed is 0.89996 and
+    the lowest they left raw 0.90143."""
+    oo = ctypes.WinDLL(dll)
     comp = oo.OodleLZ_Compress
     comp.restype = ctypes.c_longlong
     comp.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_longlong, ctypes.c_char_p,
                      ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
                      ctypes.c_void_p, ctypes.c_longlong]
 
-    def _c(chunk):
+    def one(chunk):
         dst = ctypes.create_string_buffer(len(chunk) + 1024)
-        n = comp(9, chunk, len(chunk), dst, 4, None, None, None, None, 0)  # 9=Mermaid, 4=Normal
-        return chunk if (n <= 0 or n >= len(chunk)) else dst.raw[:n]        # store raw if no gain
+        n = comp(_MERMAID, chunk, len(chunk), dst, _SUPERFAST, None, None, None, None, 0)
+        return chunk if (n <= 0 or 10 * n >= 9 * len(chunk)) else dst.raw[:n]
+    return one
 
-    chunks = [files_content[i:i + _BLK] for i in range(0, len(files_content), _BLK)] or [b""]
-    stored = [(len(c), _c(c)) for c in chunks]
+
+def build_cfd(content, compress):
+    """One CompressedFileData block: 32 KB chunks, per-block adler32 seeded 0 (zlib's
+    default seed is 1 - GRB seeds 0; that detail matters)."""
+    chunks = [content[i:i + _BLK] for i in range(0, len(content), _BLK)] or [b""]
+    stored = [(len(c), compress(c)) for c in chunks]
     # ver=3, algo=3, then both u16 size fields = 32768, as in every Ubisoft container.
     # This wrote 0 in the first one until 2026-10-09, when a container with that 0
     # froze GRB at its splash and the same container with 32768 reached the menu.
     # Every cloth this tool wrote before then carried the 0 (see the research log).
-    hdr = struct.pack("<Q", _DATA_MAGIC) + struct.pack("<hBHH", 3, 3, _BLK, _BLK)
-    hdr += struct.pack("<i", len(stored))
-    for un, cc in stored:
-        hdr += struct.pack("<ii", un, len(cc))
-    body = bytearray()
-    for un, cc in stored:
-        body += struct.pack("<I", zlib.adler32(cc, 0) & 0xffffffff) + cc    # adler seed=0
-    return bytes(hdr) + bytes(body)
+    hdr = struct.pack("<QhBHHi", _DATA_MAGIC, 3, 3, _BLK, _BLK, len(stored))
+    hdr += b"".join(struct.pack("<ii", un, len(cc)) for un, cc in stored)
+    body = b"".join(struct.pack("<I", zlib.adler32(cc, 0) & 0xffffffff) + cc for _un, cc in stored)
+    return hdr + body
+
+
+def meta_rows(meta):
+    """The metadata table: u16 count | rows {u64 ClassID | i32 recordSize | u16 k | k x u16}.
+    -> ([(offset, class_id, record_size)], end of table). Bytes after `end` are ATK's
+    MetaData trailer when ATK wrote the container (never in vanilla)."""
+    n, o, rows = struct.unpack_from("<H", meta, 0)[0], 2, []
+    for _ in range(n):
+        cid, size, k = struct.unpack_from("<QiH", meta, o)
+        rows.append((o, cid, size))
+        o += 14 + 2 * k
+    return rows, o
+
+
+def _record(files, r):
+    """The resource's whole frame: TypeId | len | nameLen | name | FileHeader | payload."""
+    slen = struct.unpack_from("<i", files, r.offset + 8)[0]
+    return files[r.offset:r.offset + 12 + slen + len(r.header) + len(r.payload)]
+
+
+def cloth_index(res):
+    """Which resource load_resource_payload reads: the first `Cloth`, else the first."""
+    return next((i for i, r in enumerate(res) if r.type_id == _CLOTH_TYPE), 0)
+
+
+def _split_resource(resource):
+    """A .Cloth's bytes (FileHeader + payload) -> (header, payload)."""
+    hl = di.header_len(resource, 0)
+    if hl > len(resource):
+        raise SystemExit("the new resource is shorter than its own FileHeader")
+    return resource[:hl], resource[hl:]
+
+
+def rebuild_container(raw, new_resource, oodle_dll):
+    """Rebuild a cloth .data around `new_resource` (FileHeader + payload, any length).
+
+    Returns (container bytes, notes). The cloth resource's frame gets the new `len`,
+    its metadata row the new recordSize; every other resource and row is copied byte
+    for byte. Both blocks are recompressed (Mermaid SuperFast). Refuses anything it
+    does not fully understand: an incomplete walk, a table that disagrees with it."""
+    oodle = di.Oodle(oodle_dll)
+    meta, off1, _ = di.read_cfd(raw, 0, oodle)
+    files, off2, _ = di.read_cfd(raw, off1, oodle)
+    res, end = di.walk(files)
+    if end != len(files) or not res:
+        raise SystemExit("container walk is incomplete; refusing to rebuild it")
+    rows, tend = meta_rows(meta)
+    if len(rows) != len(res):
+        raise SystemExit(f"metadata table has {len(rows)} rows for {len(res)} resources; refusing")
+    for (_o, cid, size), r in zip(rows, res):
+        if cid != di.class_id(r) or size != len(_record(files, r)):
+            raise SystemExit("metadata table disagrees with the container walk; refusing")
+    notes = []
+    if tend != len(meta):
+        notes.append(f"dropped ATK's {len(meta) - tend}-byte MetaData trailer (not vanilla)")
+    if off2 != len(raw):
+        notes.append(f"dropped {len(raw) - off2} bytes after the files block (an ATK signature)")
+    k = cloth_index(res)
+    r = res[k]
+    header, payload = _split_resource(new_resource)
+    slen = struct.unpack_from("<i", files, r.offset + 8)[0]
+    name = files[r.offset + 12:r.offset + 12 + slen]
+    frames = [_record(files, q) for q in res]
+    frames[k] = struct.pack("<Iii", r.type_id, len(payload), len(name)) + name + header + payload
+    new_files = b"".join(frames)
+    new_meta = bytearray(meta[:tend])
+    struct.pack_into("<i", new_meta, rows[k][0] + 8, len(frames[k]))
+    new_meta = bytes(new_meta)
+    compress = _compressor(oodle_dll)
+    out = build_cfd(new_meta, compress) + build_cfd(new_files, compress)
+    # read it back before anyone keeps it
+    m2, o1, _ = di.read_cfd(out, 0, oodle)
+    f2, o2, _ = di.read_cfd(out, o1, oodle)
+    res2, end2 = di.walk(f2)
+    rows2, tend2 = meta_rows(m2)
+    ok = (m2 == new_meta and f2 == new_files and o2 == len(out) and end2 == len(f2)
+          and tend2 == len(m2) and len(res2) == len(res)
+          and res2[k].header + res2[k].payload == new_resource
+          and all(_record(f2, a) == _record(files, b) for i, (a, b) in enumerate(zip(res2, res)) if i != k)
+          and all(cid == di.class_id(q) and size == len(_record(f2, q)) for (_o, cid, size), q in zip(rows2, res2)))
+    if not ok:
+        raise SystemExit("round-trip check FAILED - not writing a bad .data")
+    d = len(payload) - len(r.payload)
+    notes.insert(0, f"{r.name}: {len(r.payload):,} -> {len(payload):,} B payload ({d:+,}); "
+                    f"container {len(raw):,} -> {len(out):,} B; "
+                    f"{len(res) - 1} other resource(s) carried byte for byte")
+    return out, notes
 
 
 def write_data(orig_data_path, new_resource, out_path, oodle):
-    """Rebuild `orig_data_path` (a compressed cloth .data) with `new_resource`
-    (same-length modified resource bytes) and write to out_path. Verifies it reads
-    back. Drop the result into your unpacked forge folder (same filename) and
-    repack the forge in ATK."""
-    raw = open(orig_data_path, "rb").read()
-    cfd1, files = _split_cfds(raw, oodle)
-    p = 0
-    struct.unpack_from("<I", files, p); p += 4
-    L = struct.unpack_from("<i", files, p)[0]; p += 4
-    sl = struct.unpack_from("<i", files, p)[0]; p += 4; p += sl
-    if len(new_resource) != L:
-        raise SystemExit(f"resource length changed ({len(new_resource)} != {L}); edits must be same-size")
-    new_files = files[:p] + new_resource + files[p + L:]
-    open(out_path, "wb").write(cfd1 + _build_compressed_cfd(new_files, oodle))
-    if mc.load_resource_payload(out_path, oodle) != new_resource:
+    """Rebuild `orig_data_path` (a compressed cloth .data) around `new_resource` - the
+    cloth resource as load_resource_payload returns it (FileHeader + payload, i.e. the
+    bytes of a .Cloth file), same length or not - and write `out_path`. The result is
+    re-read and checked before it is written. Drop it into your unpacked forge folder
+    and repack the forge in ATK."""
+    out, notes = rebuild_container(open(orig_data_path, "rb").read(), new_resource, oodle)
+    open(out_path, "wb").write(out)
+    if mc.load_resource_payload(out_path, oodle) != new_resource:     # and once more, as a reader would
+        os.remove(out_path)
         raise SystemExit("round-trip check FAILED - not writing a bad .data")
+    for n in notes:
+        print("  " + n)
     return out_path
+
+
+# ---- selftest: the writer's acid test, on real vanilla containers ----
+
+def _grow(resource, n):
+    """A length-changed copy of a cloth resource for the container test: n zero bytes
+    added at the end (n > 0), or the last -n bytes dropped. Container-level only -
+    nobody should load it."""
+    return resource + b"\0" * n if n >= 0 else resource[:n]
+
+
+def selftest(paths, oodle):
+    """Every case on every vanilla cloth .data given:
+      identity   rebuild with the resource unchanged  -> the INPUT FILE, byte for byte
+      same-size  gravity (4398) reversed: re-read, only the gravity floats differ;
+                 then the original packed back       -> the input file, byte for byte
+      resized    +1, +3, +32,769 and -5 bytes, each re-read, then the original packed
+                 back into the resized container     -> the input file, byte for byte
+    Returns True when every case on every file passes."""
+    import io, contextlib
+    fails, n_ok = [], 0
+    for p in paths:
+        raw = open(p, "rb").read()
+        name = os.path.basename(p)
+        try:
+            orig = mc.load_resource_payload(p, oodle)
+            out, _ = rebuild_container(raw, orig, oodle)
+            if out != raw:
+                fails.append(f"{name}: identity rebuild is not the input file"); continue
+            n_ok += 1
+            g = [s for pkg in mc.locate_clothpackages(orig) for b in pkg.bodies
+                 for s in b.sections if s.type in (4357, 4398)]
+            if any(s.type == 4398 for s in g):
+                gx, gy, gz = struct.unpack_from("<3f", next(s for s in g if s.type == 4398).payload, 0)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    edited = set_gravity(orig, gx, gy, -gz if gz else 10.0)
+                diff = sum(a != b for a, b in zip(edited, orig))
+                if len(edited) != len(orig) or not 0 < diff <= 12 * len(g):
+                    fails.append(f"{name}: gravity edit is not a clean same-size edit ({diff} B)"); continue
+                e_out, _ = rebuild_container(raw, edited, oodle)      # re-read inside
+                b_out, _ = rebuild_container(e_out, orig, oodle)
+                if b_out != raw:
+                    fails.append(f"{name}: same-size edit and back is not the input file"); continue
+                n_ok += 1
+            for d in (1, 3, _BLK + 1, -5):
+                big = _grow(orig, d)
+                g_out, _ = rebuild_container(raw, big, oodle)
+                f2 = di.read_container_bytes(g_out, di.Oodle(oodle))[1]
+                res2, _e = di.walk(f2)
+                if res2[cloth_index(res2)].header + res2[cloth_index(res2)].payload != big:
+                    fails.append(f"{name}: resized {d:+} does not read back"); break
+                s_out, _ = rebuild_container(g_out, orig, oodle)
+                if s_out != raw:
+                    fails.append(f"{name}: resized {d:+} and back is not the input file"); break
+                n_ok += 1
+        except SystemExit as e:
+            fails.append(f"{name}: {e}")
+    for f in fails:
+        print("  FAIL", f)
+    print(f"  {len(paths)} container(s), {n_ok} case(s) byte-exact, {len(fails)} failure(s)")
+    return not fails
 
 
 def _is_data(path):
@@ -317,18 +479,34 @@ def main(argv):
     grav = None
     if "--gravity" in argv:
         k = argv.index("--gravity"); grav = tuple(float(x) for x in argv[k + 1].split(",")); del argv[k:k + 2]
+    pack = None
+    if "--pack" in argv:
+        k = argv.index("--pack"); pack = argv[k + 1]; del argv[k:k + 2]
     args = argv[1:]
     if not args:
         print(__doc__); return
+    if args[0] == "--selftest":
+        paths = args[1:]
+        if not paths or not oodle:
+            raise SystemExit("--selftest needs --oodle <oo2core_7_win64.dll> and vanilla cloth .data files")
+        print("clothwrap .data writer self-test: rebuild every container, compare with the input file")
+        sys.exit(0 if selftest(paths, oodle) else 2)
     src = args[0]
     payload = mc.load_resource_payload(src, oodle)
 
-    if not mode and grav is None:
+    if not mode and grav is None and pack is None:
         print(inspect(payload)); return
 
     # apply the requested edit(s)
     tag = "edit"
     newp = payload
+    if pack is not None:
+        if not _is_data(src):
+            raise SystemExit("--pack needs the donor cloth's .data as the input (its container is rebuilt)")
+        newp = open(pack, "rb").read()          # a .Cloth: FileHeader + payload, as clothbind writes
+        if not mc.locate_clothpackages(newp):
+            raise SystemExit(f"{pack} holds no ClothPackage - is it a .Cloth resource?")
+        tag = "packed"
     if grav is not None:
         newp = set_gravity(newp, *grav); tag = "grav"
     if mode:
