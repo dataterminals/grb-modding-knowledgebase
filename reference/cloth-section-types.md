@@ -26,7 +26,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 | ---: | --- | --- |
 | 4353 | `ClothType` | |
 | 4354 | `ClothUserData` | holds `UserVerticesCount` (sizes several buffers) |
-| 4356 | `ClothDefinition` | **feature flags** (UseWind, UseTearing, UseClustering, …) + `sbyte MeshMappingsCount` at offset **24**. 40 B in all 156 GRB bodies; `MeshMappingsCount` ∈ {1, 2, 3} (see §4395 below). Also carries `UseMeshMappingTangentSpace` (**true in all 156**) and `UseMappingOnGPU`. |
+| 4356 | `ClothDefinition` | **feature flags** (UseWind, UseTearing, UseClustering, …) + `sbyte MeshMappingsCount` at offset **24**. 40 B in all 156 GRB bodies; `MeshMappingsCount` ∈ {1, 2, 3} (see §4395 below). Also carries `UseMeshMappingTangentSpace` (**true in all 156**) and `UseMappingOnGPU`. **2026-11-30:** `MeshMappingsCount` = the number of §4374 mapping groups in 108/108 bodies, and **no byte tracks §4414** (5 cloths have it in one LOD only, under identical §4356). Full byte map from ATK's `ClothDefinition.Read` in the 2026-11-30 research-log entry. |
 | 4357 | `ClothProperties` | **simulation tunables** (Gravity, Damping, Friction, …) |
 
 ## Constraints & solver
@@ -67,7 +67,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 | 4395 | `ClothPropertiesMeshMappings` | **`bool[64]` `MeshMappingsEnabled` — an enable bitmap, NOT a mapping table.** See below. |
 | 4396 | `ClothPropertiesLod` | LOD config |
 | 4397 | `ClothPropertiesWind` | wind response |
-| 4398 | `ClothPropertiesGravity` | `Vector3` gravity (default 0,0,−10) |
+| 4398 | `ClothPropertiesGravity` | `Vector3` gravity (default 0,0,−10). **Twice per body** (2026-11-30), and in all 108 bodies checked both copies equal §4357's `Gravity` (offset 2), itself twice per body: four copies to keep equal. |
 | 4399 | `ClothPropertiesAzimuthAnimation` | |
 | 4400 | `ClothPropertiesInclinationAnimation` | |
 | 4401 | `ClothPropertiesRadiusAnimation` | |
@@ -86,7 +86,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 >
 > Slots `2–63` are **never** used in vanilla. The engine therefore supports up to **64** mesh mappings per cloth body while shipped content uses 1–2.
 >
-> **The relationship to `MeshMappingsCount` (§4356) is deterministic but not an identity** — `MMC=1` and `MMC=2` both yield exactly one enabled slot. Why the count exceeds the enabled-slot total for `MMC∈{2,3}` is **unresolved**; a plausible-but-unverified reading is that the final declared slot is implicit/reserved.
+> **The relationship to `MeshMappingsCount` (§4356) is deterministic but not an identity** — `MMC=1` and `MMC=2` both yield exactly one enabled slot. ~~Why the count exceeds the enabled-slot total for `MMC∈{2,3}` is **unresolved**; a plausible-but-unverified reading is that the final declared slot is implicit/reserved.~~ **Answered 2026-11-30:** `MeshMappingsCount` counts the body's **§4374 mapping groups** (the render mapping plus each LOD↔LOD mapping) — 3↔3 ×27, 2↔2 ×77, 1↔1 ×4, 108/108 bodies. §4395's slots are a separate gate over them, whose rule stays as above.
 >
 > **§4395 occurs TWICE per `MotionBody`**, paired with the two `ClothProperties` (§4357) blocks, and **both copies are byte-identical** in every body examined. A tool that edits only the first copy will produce an inconsistent resource.
 >

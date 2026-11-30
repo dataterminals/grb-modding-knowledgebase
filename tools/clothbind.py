@@ -717,9 +717,9 @@ def encode_grw(cage, verts, tie_rule="first"):
 
 # ---------------------------------------------------------------- mesh inputs
 
-def verts_from_atk(path):
+def verts_from_atk(path, oodle=None):
     import atk_bridge as ab
-    mesh = ab.read_mesh(path)
+    mesh = ab.read_mesh(path, oodle_dll=oodle)
     sc = float(mesh.Scale)
     out = []
     for v in mesh.Vertices:
@@ -1121,7 +1121,7 @@ def main(argv):
     json_path = _opt(args, "--mesh-json")
     grw_path = _opt(args, "--grw-mesh")
     if mesh_path:
-        mesh = verts_from_atk(mesh_path)
+        mesh = verts_from_atk(mesh_path, oodle)
     elif json_path:
         mesh = verts_from_json(json_path)
     elif grw_path:

@@ -372,20 +372,35 @@ the same day.
 >   handedness. Each LOD tail holds the render mesh's ID, and a rebind changes it.
 >
 > **Not verified:** that GRB loads any of it (STEP 1 below, still the gate), and the bound set, which
-> is an authoring choice no rule recovers (`--bind near:0.03|all|mesh|donor`). **Not built:** putting
-> a `.Cloth` whose length changed back into a `.data`.
+> is an authoring choice no rule recovers (`--bind near:0.03|all|mesh|donor`). ~~**Not built:**
+> putting a `.Cloth` whose length changed back into a `.data`.~~ **Built 2026-11-30:**
+> `clothwrap.py --pack`.
 >
-> ⚠️ **This blocks STEP 1 as written:** `clothwrap.py`'s `.data` writer aborts on *every* input
-> (`resource length changed (133337 != 133336)`, a 1-byte FileHeader mismatch since 2026-10-08), so
-> the kilt cloths STEP 1 says to rebuild can't be written today. **Next, in order:**
->
-> 1. Fix that writer (same-size first, then variable length).
-> 2. Run STEP 1.
-> 3. As the first in-game test of the encoder itself, re-encode the kilt from its own mesh
->    (`clothbind.py bind … --bind donor`). Same mesh, same counts, so the resource length is
->    unchanged (as in all 114 corpus re-encodes) and the same-size writer can carry it.
+> ~~⚠️ **This blocks STEP 1 as written:** `clothwrap.py`'s `.data` writer aborts on *every* input~~
+> **✅ Unblocked 2026-11-30 — see the 🧪 callout below.** All three steps of the old list are done
+> or staged: the writer is fixed, STEP 1 is rebuilt, and the kilt re-encode is staged as E1.
 >
 > See the 2026-11-29 (third) research-log entry.
+
+> **🧪 New (2026-11-30): lane 2A unblocked. STEP 1 and the encoder's first in-game test are staged,
+> not run.** Files: `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk). Its `README.md` has the keyboard
+> steps, and STEP 1 below has the summary. See the 2026-11-30 research-log entry.
+>
+> - **The `.data` writer is fixed and byte-exact on vanilla.** It now rebuilds both container blocks,
+>   so a cloth can change length, and it compresses the way Ubisoft does: Mermaid SuperFast, a block
+>   kept raw unless it shrinks by 10 %. An unchanged vanilla cloth `.data` comes back **identical to
+>   the input file**. `clothwrap.py --selftest` passes 361 of 361 cases on 61 vanilla containers.
+>   `--pack` puts a `clothbind` `.Cloth` into its donor's container.
+> - **Parked lead 8 is answered: no §4356 flag tracks §4414.** `MeshMappingsCount` equals the §4374
+>   group count in 108 of 108 bodies, and `bind` now refuses a body where it doesn't.
+> - **`--gravity` had edited one of four copies** (§4357 and §4398 sit twice per body). Fixed.
+> - **New for the overrides:**
+>   - The kilt cloths are in **neither** live patch forge, so the overrides are new entries, and each
+>     patch forge needs their prefetch records (staged).
+>   - The two base copies differ in two header bytes, so each family gets its own build, as
+>     Ubisoft's Bodark override does.
+>   - SylDesk's `Extracted\…Bootstrap_Split_patch_01.forge\` is stale and still holds July's broken
+>     `90001`/`90002` cloths: move it aside and re-extract before any repack.
 
 > **📍 Where this leaves us — read this one if you read nothing else (2026-09-09).**
 >
@@ -428,7 +443,7 @@ the same day.
 | Lane | State | What it is |
 | --- | --- | --- |
 | **1 — Community tutorial absorption** | idle since 2026-08-09; its open test **answered 2026-09-16** at ATK's repack layer | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
-| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18 | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. Next: a variable-length `.data` writer, then STEP 1 (does a cloth we wrote load?), which still gates shipping. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
+| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18; **STEP 1 + E1 staged 2026-11-30** | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. The `.data` writer takes any length and is byte-exact on vanilla (2026-11-30). Next: **the launches**, STEP 1 (does a cloth we wrote load?), then E1 (does our encoder's mapping drive the mesh?), staged in `D:\GRB_Backups\2026-11-30_lane2a\`. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
 | **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE — as of 2026-08-14**; read side complete 2026-09-16 | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
 | **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **staged 2026-09-23** | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
@@ -557,6 +572,42 @@ side quest; don't let it become the objective again.
 Can a modified cloth take effect *at all*? Everything in route (A) depends on the answer, and it
 has never been validly tested.
 
+> **✅ 2026-11-30: rebuilt with the fixed writer and staged on SylDesk, NOT run.** Everything is in
+> `D:\GRB_Backups\2026-11-30_lane2a\`. Its `README.md` has the exact keyboard steps, the hashes and
+> what to look for, and `SHA256SUMS.txt` covers every file. In short:
+>
+> 0. **Prepare.**
+>    - Back up the live `DataPC_patch_01.forge` (831,782,912 B, SHA-256 `754F960E…8D75`) and
+>      `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` (42,663,936 B, `FDC8EF01…84CC`).
+>    - Move three `0_-_Game Bootstrap Settings.data.*.ignored` leftovers out of
+>      `Extracted\DataPC_patch_01.forge\`. That folder is otherwise in sync.
+>    - **Rename the stale `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` and
+>      re-extract it.** It is from 2025-10-23 and still holds July's broken `90001`/`90002` cloths.
+> 1. **S1a — both forges.** Put each family's two `1_-_Cloth_*.data` (gravity `(0,0,+10)` in all 8
+>    places per cloth) and its `.PrefetchInfo` into its unpack folder. Repack both, hash-check that
+>    the entries landed, launch, and wear the Tactical Kilt (male or female; both cloths are
+>    overridden). Outcomes as below.
+> 2. **S1b — one forge, only if S1a's hem rode up:** restore the Bootstrap patch alone and launch.
+>    The hem still riding up means a one-forge override is enough. Back to normal means the game
+>    reads the Bootstrap copy. A hang means July's rule stands.
+> 3. **E1 — the encoder:** the same placement, with the kilt's LOD0 and LOD1 **re-encoded from their
+>    own meshes**. It should look and move exactly like vanilla, which is meaningful only after S1a's
+>    hem rode up.
+> 4. **C0 — only if S1a hangs:** the vanilla cloths as the same new entries with the same prefetch
+>    records. This separates "override path refused" from "edit refused".
+>
+> **Changed from July's staging, and why:**
+> - **The kilt cloths are new entries in both patch forges.** The 2026-10-08 update left them out of
+>   both, so each patch forge gets their prefetch records, copied from its own base forge. A world-cell
+>   override without its record crashed on 2026-10-10.
+> - **Each family gets its own build.** July put one identical file into both folders. The DataPC and
+>   Bootstrap_Split base copies differ in two header bytes, and Ubisoft's Bodark override keeps each
+>   family's own.
+> - **Gravity is reversed in all four copies per body.** July's tool edited the first §4398 of two
+>   and neither §4357.
+>
+> The callouts below are kept for provenance; their blockers are resolved.
+
 > **You are on the desktop now — which is where this is staged.** A **complete** Bodark-pattern
 > override sits in `Extracted\DataPC_patch_01.forge\` **and**
 > `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` (the gentle gravity-reversed kilt
@@ -573,9 +624,10 @@ has never been validly tested.
 > cloths with the fixed `clothwrap.py`. Then STEP 1 is a clean test for the first time. Also
 > retest a **one-forge** override: if it loads, the "complete override" requirement was never real.
 >
-> 🛑 **2026-11-29: `clothwrap.py` can't write a `.data` at the moment.** Its writer aborts on every
+> ~~🛑 **2026-11-29: `clothwrap.py` can't write a `.data` at the moment.** Its writer aborts on every
 > input with `resource length changed (133337 != 133336)`. It compares the resource including its
-> 1-byte FileHeader with the container's payload length. Fix that before rebuilding the kilt cloths.
+> 1-byte FileHeader with the container's payload length. Fix that before rebuilding the kilt cloths.~~
+> **Fixed 2026-11-30**, and the kilt cloths are rebuilt and staged (the ✅ callout above).
 
 > ℹ️ **2026-09-20:** the eleven ghillie cloths modified on 2026-07-01 are *still live* in base
 > `DataPC.forge` on SylG5 (`Backups\DataPC.forge.pre-clothtest-20260701` holds the originals), and
@@ -1233,6 +1285,11 @@ payoff.
    visible mesh visibly scrambles, the wrap **is** the render driver → the route-A encoder is worth
    building. This is the gate; it was never validly tested (ghillies were pinned/invalid, Walker
    isn't player-viewable).
+   ⚠️ *(2026-11-30, read from the code)* `--diagnostic` edits only the three cage-vertex indices in
+   the tail block's records. The body's §4393, which names each record's cage triangle, still names
+   the original one. If the runtime takes the triangle from §4393, a collapse built this way shows
+   nothing. E1 (STEP 1's staging) rewrites block and body consistently, so it is the cleaner test of
+   "the mapping drives the mesh". A collapse meant to be visible needs §4393 edited to match.
 4. ~~**Decode the wrap weight encoding** (the 6×u16 per-record) + the record↔render-vertex
    correspondence — the remaining blocker for a reskin encoder (only after lead 3 is green).~~
    **DONE 2026-09-18, without lead 3.** Twelve quantized bytes = `(u, v, h)` × (position, normal,
@@ -1322,9 +1379,14 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
 7. **Full shadow-surface map.** Re-run `forge_inspect.py` base-vs-base across ALL forges (incl. the
    WorldMap `_Split` bases the 06-30 ID study skipped) to learn whether the shadow extends beyond
    `Cloth` to meshes/definitions. Cheap; de-risks every future override.
-8. **§4356 `ClothDefinition` flag↔section agreement** is an untested failure mode — a flag that
+8. ~~**§4356 `ClothDefinition` flag↔section agreement** is an untested failure mode — a flag that
    disagrees with the sections present likely breaks load; load-bearing for any rebind that
-   adds/removes sections.
+   adds/removes sections.~~ **ANSWERED 2026-11-30 (offline, 108 vanilla bodies).** No §4356 byte
+   tracks §4414. Five cloths carry it in one LOD and not the other under byte-identical §4356. The
+   agreement that does hold: `MeshMappingsCount` (byte 24) = the number of §4374 mapping groups,
+   108 of 108. `clothbind.py bind` never changes the group count and refuses to write a body where
+   the two disagree. Whether the *runtime* minds a disagreement is still untested; no vanilla body
+   has one.
 9. **Reconcile the raw-block contradiction:** on 2026-07-01 raw-block `.data` staged into
    `DataPC.forge` and the game *booted*, yet 07-02 proved raw blocks hang. Either the 07-01 edit
    never loaded (shadowed) or raw tolerance is contextual — bears on trusting any "edit confirmed
