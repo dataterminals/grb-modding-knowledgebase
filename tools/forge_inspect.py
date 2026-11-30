@@ -186,7 +186,13 @@ def folder_sync(path, folder):
     a packable file named `<N>_-_<entry name>.data` with the entry's exact bytes,
     and no packable file may be left over. Streams: one entry and one file in
     memory at a time. This is a byte check, not a replay of ATK's
-    ForgeFile.Serialize; see docs/06 and meta/research-log.md 2026-11-30."""
+    ForgeFile.Serialize, and it is the stricter of the two. Any top-level file
+    outside ATK's IgnoredExtensions counts, while the forge repack packs only a
+    whitelist (.data .metafile .prefetchinfo .193 .4090 .4088 .rawmip
+    .deletedfilesmanifest .prefetchingmanifest, read by lane 2A, 2026-11-30).
+    So a stray .txt makes this say NOT IN SYNC though a repack would skip it.
+    Subfolders (ATK's nested Extracted\\) are not read. See meta/research-log.md
+    2026-11-30."""
     import os, hashlib
     shown = folder
     folder = os.path.abspath(folder)

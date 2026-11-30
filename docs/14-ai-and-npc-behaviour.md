@@ -33,8 +33,9 @@ That single 13.9 MB entry decompresses to ~57 MB and holds **61,426 named record
 > **Verified (2026-09-16).** `python tools/db_inspect.py <DBContainerEntry…data>` on the base
 > container of this install reports: 61,426 records — 23,914 `DB*`-named, 37,512 other —
 > spanning **1,012 distinct DB types** over 830 type ids, and the walk ends exactly on the last
-> byte of the block, agreeing with the container's own metadata index. This install's patch copy
-> holds 61,446.
+> byte of the block, agreeing with the container's own metadata index. The modded, pre-update
+> patch copy measured then held 61,446. **SylDesk's post-2026-10-08-update vanilla patch holds
+> 61,462** (2026-11-30): against base, 105 changed, 36 added, none removed.
 
 The records are simply this container's **resources**, framed like any other `.data`'s. The layer
 stayed invisible to earlier passes of this knowledgebase because, until 2026-09-16,
@@ -316,7 +317,7 @@ python tools/db_inspect.py "<install>/Extracted/DataPC.forge/5_-_DBContainerEntr
 > **Staged 2026-09-23 — every step short of the repack is verified.** `SC_TGT_Rifleman_Marks1`
 > (the MK1 rifleman behind `TGT_Fighter` and its five variants) with its cheat handle @75 repointed
 > from `NoCheat` to `Miter_Omniscience`: 5 bytes of 463 change, type-checked. The unpack folder on
-> this install is in sync with the live forge (all 61,446 records reproduced), and a copy of it with
+> SylG5 was in sync with its live forge (all 61,446 records reproduced), and a copy of it with
 > the edit dropped in predicts exactly one changed record on repack. No installed mod touches any
 > soldier config, so the edit is the only change. Steps: `meta/next-session.md`, lane 4.
 >
@@ -361,6 +362,7 @@ answered on 2026-09-16 — see §8. "What does `DBAICheatConfig` grant?" was ans
 > | base `DataPC.forge` | 61,426 | 13,908,748 B | all Oodle-compressed (ratio 0.24) |
 > | **pristine** `DataPC_patch_01.forge` (Sept 2023 backup, pre-modding) | **61,452** | 13,911,655 B | all Oodle-compressed (ratio 0.27) |
 > | **live, modded** `DataPC_patch_01.forge` | **61,446** | 57,688,741 B | **all raw/uncompressed** (ratio 1.00) |
+> | **post-update vanilla** `DataPC_patch_01.forge` (SylDesk, 2026-10-08 update; read 2026-11-30) | **61,462** | 13,908,044 B | compressed (Oodle, as shipped) |
 >
 > Matched by ClassID against base, the live patch container reproduces **61,030 records
 > byte-for-byte**, changes 390, adds 26 and drops 6. Ubisoft's own untouched 2023 patch container

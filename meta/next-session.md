@@ -395,7 +395,8 @@ the same day.
 > and is staged with checksums in `D:\GRB_Backups\2026-11-30_lane4-omniscience\`. `--compare` predicts
 > exactly one changed record. New checks for the run: `forge_inspect.py --folder` (is ATK's forge
 > folder still the forge?) and `db_patch.py --compare` with a folder on one side (what a container
-> repack will do, before running it). Steps in lane 4 step 2. **Also answered, offline:** what the
+> repack will do, before running it). Steps in lane 4 step 2. They start and end on a clean folder,
+> because lane 2A's STEP 1 repacks the same forge from it. **Also answered, offline:** what the
 > MK1/2/3 tier changes in the data (lane 4 item 3). See the 2026-11-30 research-log entry.
 
 > **📍 Where this leaves us — read this one if you read nothing else (2026-09-09).**
@@ -1158,29 +1159,43 @@ changed. It is a second track in its own right, not a detour from lane 2.
    The 2026-09-23 SylG5 steps are retired. That install was modded and pre-update, and its folder,
    backups and record count (61,446) don't carry over. Restage on SylG5 before running it there.
 
-   **Steps — SylDesk, GRB and ATK closed, from the repo root:**
+   **Steps — SylDesk, GRB and ATK closed, from the repo root.** Lane 2A's STEP 1 repacks the same
+   forge from the same `$X` folder, and the two tests may run in either order. So this one **starts
+   from a clean folder and leaves one**. Clean means `forge_inspect.py --folder` says `$X` is in sync
+   with the live forge, and the forge is the vanilla `754F960E…`. Step 1 checks it, and so does
+   step 9, after the undo.
 
    ```powershell
    $G  = "H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
    $X  = "$G\Extracted\DataPC_patch_01.forge"                       # ATK's forge-level unpack folder
    $DB = "$X\Extracted\1_-_DBContainerEntry_0X104634F921.data"      # the DB folder step 3 creates
    $ST = "D:\GRB_Backups\2026-11-30_lane4-omniscience"              # staged edit, checksums, proof
-   # 1. still as staged?
-   (Get-FileHash "$G\DataPC_patch_01.forge").Hash                    # 754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75
+   $PK = "D:\GRB_Backups\2026-10-09_pre-startworld\from-unpack-folder"   # where the .ignored leftovers go
+   # 1. clean start?
    python tools\forge_inspect.py "$G\DataPC_patch_01.forge" --folder $X    # IN SYNC, 2,409 entries
-   # 2. back up the live forge YOURSELF
-   New-Item -ItemType Directory -Force "$ST\backup" | Out-Null
+   (Get-FileHash "$G\DataPC_patch_01.forge").Hash                    # 754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75
+   (Get-FileHash "$X\1_-_DBContainerEntry_0X104634F921.data").Hash   # D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624
+   # 2. back up the live forge YOURSELF, and move the start-world leftovers out of $X
+   New-Item -ItemType Directory -Force "$ST\backup", $PK | Out-Null
    Copy-Item "$G\DataPC_patch_01.forge" "$ST\backup\"
    (Get-FileHash "$ST\backup\DataPC_patch_01.forge").Hash            # the same 754F960E...
-   (Get-FileHash "$X\1_-_DBContainerEntry_0X104634F921.data").Hash   # D0C9A3A7...C624 = $ST\vanilla's copy
+   Move-Item "$X\0_-_Game Bootstrap Settings.data.*.ignored" "$PK\"  # silent if lane 2A already moved them
    ```
-   1. **Still as staged?** A different forge hash means something has written the forge since
-      2026-11-30: stop and restage. `NOT IN SYNC` means the forge folder has drifted. Rename `$X`
-      aside, unpack `DataPC_patch_01.forge` fresh in ATK (as on 2026-10-09), and re-run the check.
+   1. **Clean start?** All three must hold. `NOT IN SYNC` means the forge folder has drifted. Rename
+      `$X` aside, unpack `DataPC_patch_01.forge` fresh in ATK (as on 2026-10-09), and re-run the
+      check. A forge hash other than `754F960E…` means another test is still in the forge, maybe lane
+      2A's. Run that test's undo first, so this launch tests one change. A different DB `.data` hash
+      means the database itself moved since 2026-11-30: stop and restage. If `$DB` already exists
+      from an earlier try, rename it aside, because step 3 needs a fresh one.
    2. **Why back up by hand:** ATK's own `Backups\DataPC_patch_01.forge` is from 2025-10-20
       (831,750,144 B), *before* the 2026-10-08 update. With `AddDateToBackups` off, ATK never
       refreshes it, so restoring it would roll the update back. The DB `.data` needs no copy of
-      its own: `$ST\vanilla\` already holds it, hash-checked.
+      its own: `$ST\vanilla\` already holds it, hash-checked. **The three
+      `0_-_Game Bootstrap Settings.data.*.ignored` files** (32 MB each) are parked copies from the
+      2026-10-09 start-world tests. They are byte-identical to `control_`, `control-fixed_` and
+      `ghost-fixed_2048_Game Bootstrap Settings.data` in `D:\GRB_Backups\2026-10-09_pre-startworld\`
+      (hashes checked 2026-11-30). ATK's forge repack shouldn't take them (lane 2A read its extension
+      whitelist), but a folder that holds only real entries leaves nothing to chance.
    3. **The fresh unpack, in ATK:** in `Extracted\DataPC_patch_01.forge\`, unpack
       `1_-_DBContainerEntry_0X104634F921.data`. Expect ~61,462 files in `$DB`, starting with
       `0_-_DBContainerEntry_0X104634F921.DBContainerEntry`, with the rifleman at
@@ -1219,12 +1234,24 @@ changed. It is a second track in its own right, not a detour from lane 2.
       built-in control: same site, same moment, one unit type changed. If every unit reacts, or none
       does, note which units and how far. *(What omniscience does in play is inferred from docs/14
       §9. Telling an MK1 rifleman apart in play is untested; use the class shown when tagged.)*
-   8. **Undo** (GRB closed): `Copy-Item "$ST\backup\DataPC_patch_01.forge" $G`;
-      `Copy-Item "$ST\vanilla\1_-_DBContainerEntry_0X104634F921.data" $X`;
-      `Remove-Item "$DB\1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig"`. Then the forge hash is
-      `754F960E…` again, and `forge_inspect.py … --folder $X` says IN SYNC. Or undo through ATK:
-      delete the edit from `$DB` and repeat 5–6, and step 5's compare should show **changed 0**.
-      **Never restore ATK's `Backups\DataPC_patch_01.forge`** (pre-update).
+   8. **Undo, always, when the test is done** (GRB closed). It's a test, not a mod, and lane 2A's
+      test expects a vanilla forge:
+
+      ```powershell
+      Copy-Item "$ST\backup\DataPC_patch_01.forge" $G
+      Copy-Item "$ST\vanilla\1_-_DBContainerEntry_0X104634F921.data" $X
+      Remove-Item "$DB\1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig"
+      ```
+
+      Undo by copying back, not through ATK. Deleting the edit and repacking also restores the
+      records, but ATK writes its own layout, so the forge no longer hashes to `754F960E…`, and lane
+      2A's first step would stop on it. **Never restore ATK's `Backups\DataPC_patch_01.forge`**
+      (pre-update). `$DB` can stay: it is under `$X\Extracted\`, which neither ATK's forge repack
+      nor `--folder` reads, and step 3's `--sync` re-checks it next time.
+   9. **Clean end, the same checks as step 1:**
+      `python tools\forge_inspect.py "$G\DataPC_patch_01.forge" --folder $X` → **IN SYNC, 2,409**.
+      `(Get-FileHash "$G\DataPC_patch_01.forge").Hash` → **`754F960E…8D75`**. The folder is then as
+      lane 2A's step 1 expects it, with the `.ignored` leftovers parked in `$PK`.
 
    Whatever happens, it answers something: **it works** → every behaviour slot in a soldier config
    is a tested lever (docs/14 §10 lists all 45); **no visible change but compare says it landed** →

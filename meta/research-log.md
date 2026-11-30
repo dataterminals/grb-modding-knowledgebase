@@ -7239,11 +7239,27 @@ Nothing was repacked or launched.
 - **Nothing has been repacked or launched.** The steps are next-session lane 4 step 2, for SylDesk.
 - That ATK's real unpack of the container matches the mimic in more than what its repack reads
   (extensions for 334 records were inferred). `--sync` after the real unpack settles it, and is step 3.
-- `forge_inspect.py --folder` ran against a 10-entry forge with planted faults and caught all four
-  (flipped byte, missing file, stray `.data`, `.ignored` skipped). It has **not yet** run as a tool
-  against the live forge. The same check, run by hand-written code in this session's read window, is
-  what found 2,409 of 2,409.
 - What the engine reads the tier int for (accuracy, damage, perception) is outside the data.
+
+### VERIFIED — the new folder check, and the shared folder (second window, same day)
+- **`forge_inspect.py --folder` against a 10-entry forge with planted faults** (on `D:`) caught all
+  four: a flipped byte, a missing file, a stray `.data`, and an `.ignored` file it rightly skipped.
+- **Against the live forge** (a second read window agreed with the hub; GRB check first, 2 GB
+  cap): `DataPC_patch_01.forge` ↔ `Extracted\DataPC_patch_01.forge\` → **IN SYNC, 2,409 of 2,409,
+  exit 0**, 28 MB peak. It agrees with the hand-written check of the first window.
+- **The three `0_-_Game Bootstrap Settings.data.*.ignored` files** in that folder (32,298,687–688 B,
+  2026-10-09) are byte-identical to `control_`, `control-fixed_` and
+  `ghost-fixed_2048_Game Bootstrap Settings.data` in `D:\GRB_Backups\2026-10-09_pre-startworld\`.
+  Lane 2A read ATK 1.3.1's `ForgeFile.Serialize` the same day and found the forge repack packs only
+  top-level files with whitelisted extensions, so they are never packed. Lane 4's steps move them to
+  `…\2026-10-09_pre-startworld\from-unpack-folder\` anyway, at the hub's request. The move is silent
+  if they are already gone.
+- **Lane 2A's STEP 1 repacks the same forge from the same folder.** Lane 4's steps now start and end
+  on the same three checks: `--folder` IN SYNC, forge `754F960E…`, and the DB `.data` `D0C9A3A7…`
+  (start only). The undo is a byte copy-back, not an ATK repack, so the forge hash returns exactly.
+- `--folder` is stricter than ATK: it counts any top-level file outside `IgnoredExtensions`, while
+  ATK's forge repack takes only the whitelist. A stray non-whitelisted file makes it report NOT IN
+  SYNC although a repack would skip that file. Stated in its docstring.
 
 ### Tooling
 - [`../tools/db_patch.py`](../tools/db_patch.py): `--compare` takes an unpack folder on either side,
