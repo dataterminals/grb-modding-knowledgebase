@@ -7632,3 +7632,127 @@ reader and one writer. Testing the writer **against Ubisoft's own files** found 
 rule. Comparing the two base copies before building found the family bytes. Reading table 145
 before staging found the missing records. None of the three shows up when you check a tool only
 against itself.
+
+---
+
+## Entry — 2026-11-30 (fourth) — A reader audit: what a stranger was told after the log had moved on
+
+**Trigger:** the FTC hub's card, at the maintainer's request: audit the whole reader-facing KB as a
+stranger would meet it — correct, current, clear — fix what is wrong on a branch, and bring back what
+needs the maintainer's judgement. Done with subagents, as asked: nine read-only auditors, one per area
+(root + docs 01–07; authoring docs; cloth; skeleton/Reflex3; AI DB + runtime + items; general
+reference + crowdfunds; `tools/README.md` in two halves with the tools' docstrings and argument
+parsing; `meta/next-session.md`). Each got a shared brief with a ledger of 30 known corrections and
+their log entries. Every finding was cross-checked by this session against the log or the code before
+anything changed; the fixes are this session's. **Read-only towards both installs**: no forge was
+read, nothing was repacked or launched. Scope: `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/`,
+`reference/`, `examples/`, `tools/README.md` and the tools' docstrings and help text,
+`meta/next-session.md` and `meta/project-goal.md`. No earlier entry of this log was edited.
+
+### What was checked
+- Every reader-facing claim against the latest entries (2026-11-29 to this one's siblings), and the
+  30 known supersessions (two-bone → four-influence; trench coat = cloth; LiteRagdoll withdrawn; the
+  2026-09-16 walker; 61,462 records; the fixed writer; samFisher; LOD4; `Buil`; the copy-once
+  `Backups\`; the raw-block and single-patch-hang results; and so on).
+- Verified/inferred labels; every relative link and `#anchor` (a checker over all 743 relative
+  links); every tool a page names; every command line against the tool's own argument handling.
+- Numbers repeated across pages; machine attribution of every "this install" claim; undefined
+  jargon and navigation; pseudonymity; back-up-first wording on every forge-touching procedure.
+
+### VERIFIED — found on the way (new)
+- **One anchor was broken on GitHub:** `next-session.md` linked `docs/16`'s emoji heading without
+  the heading's invisible U+FE0F. All other 742 relative links resolve.
+- **The Releases `.exe` builds predate the fixes:** tags `data-inspector-v1.0` (2026-06-30),
+  `forge-inspector-v1.0` (2026-06-30) and `cloth-inspector-v1.1` (2026-07-01). `data-inspector-v1.0`
+  does not contain `32ce9a7` (the 2026-09-16 walker fix), so it misreads every multi-resource
+  container. README now says so; rebuilding is the maintainer's call.
+- **Three documented commands fail as shown.** `skeleton_reflex.py <install folder>` starts its
+  Oodle search one folder *above* a folder argument (`data_inspect.find_oodle` takes the dirname
+  first), so the README's first command printed "no Oodle DLL found" (read from the code; an
+  auditor confirmed it on a mock folder). `data_inspect.py *.data` is not expanded by cmd or
+  PowerShell. `tbf_patch.py … --shift -5005.068,…` and `grw_cell.py`'s docstring `--anchor -4651.07,…`
+  are read by argparse as flags; the `=` form works. The docs now show working forms; the code was
+  not changed.
+- **The panel commit is pushed.** `22f887b` (2026-11-29) is on `t1-crowdfunds`' `main` and
+  `origin/main`, and `main` matches origin (read 2026-11-30, `git branch -a --contains`). The
+  2026-11-29 hand-over and `next-session.md` called it unpushed.
+- `examples/poncho-rig/README.md`'s rebuild could not work as written: `make_spec.py` has no
+  `--oodle`, the one-liner imported `tools` from the current folder, and Windows PowerShell 5.1's `>`
+  writes UTF-16 while `skeleton_bones.py` and `reflex3_write.py` read the spec as UTF-8.
+- `reference/community-tutorials.md` gave spncryn's thread as `1323432648311570573`; every other page
+  and the 2026-11-30 entry give `1328500299387900066`. The first number has no provenance here
+  (possibly the channel's ID); the page now uses the second.
+
+### ⚠️ CORRECTIONS (to pages, each against its source)
+1. **`WI_` / `WG_` were the wrong way round** in `docs/08`, the glossary and the USP case study
+   (inferred 2026-06-30 as item/inventory vs gameplay/world). Field reports already absorbed in
+   `reference/weapon-attachments.md` (2026-10-06, 2026-11-30): `WI_` is the in-world weapon, `WG_`
+   the gunsmith model. Corrected and labelled field-reported. The "three forges" layer names that
+   rest on the old reading are left for the maintainer (below).
+2. **Pseudonymity.** `next-session.md` mapped Modder S and Modder R to real handles;
+   `crowdfund-history.md` carried Modder O's display name and a short form, a nickname for Modder B
+   in a quote, a handle fragment beside Modder L's debut, and a nickname for Modder N in a quoted
+   title. All
+   redacted to the labels. Practitioners in the tutorial pages keep their public handles.
+3. **`docs/11` and `reference/cloth-section-types.md`** still described the July binding model in
+   places ("fails to bind and is dropped", "the rebind isn't solved", "worth building an encoder").
+   Now: the mapping is decoded (2026-09-18) and encoded (2026-11-29), nothing written has been loaded
+   (STEP 1, E1 staged). The gravity nulls carry three confounds (forge shadow 2026-07-03, header bug
+   2026-10-09 fourth, single-copy edits 2026-11-30 third). §4395 does **not** "enable render
+   mappings only": 27 bodies enable two slots and every body has one render mapping (2026-09-18 and
+   the page's own table). Cloth containers hold three resources, not one (2026-09-16).
+4. **The raw-block rule** ("a raw `.data` crashes GRB", 2026-07-02, presented as verified in docs 02,
+   04, 07, 11, mod-anatomy and clothwrap's docstring) is kept as history and narrowed everywhere:
+   suspect since 2026-10-09 (fourth), contradicted for the DB container (2026-09-16), and vanilla
+   stores blocks raw below a 10 % saving (2026-11-30 third). The "single-patch override hangs" rule
+   gets the same caveat in docs 06, 07, the glossary, forge-inventory, mod-anatomy and the case study.
+5. **ATK's `Backups\`** was called "your safety net" (CLAUDE.md, docs 04, 07) or "the pristine
+   original" (docs/14, tools README). It is copy-once, so it holds the oldest state: the 2023
+   originals on SylG5, a 2025-10-20 pre-update copy on SylDesk (2026-09-23; 2026-11-29 second).
+   Back-up-first callouts added to the procedures that lacked one (docs 09, 10, 11, 12, 16;
+   buildtable-xml, hex-item-swaps, weapon-attachments, mod-anatomy, skeleton-reflex3-physics, tools).
+6. **Machine and version.** Many "this install" / "live" numbers were SylG5's modded, pre-update
+   install (61,446 records, a raw 57.7 MB container, 124 Sling Positions overrides, the 2026-09-16
+   Fear the Radio reads, 1.63 GB / 36.9 GB forges) or SylDesk's pre-update one (the 2026-06-30
+   forge sizes). Each now names its machine; SylDesk's post-update figures sit beside them.
+7. **Numbers:** six hair strands, not seven (6×4 + 2×2 = 28, `reflex3-chain-templates`); 19–62 KB
+   blobs and 63 new-ID rigs (`install-edit-classes`, its own table); `DBDroid*` 23 types / 266 (the
+   page gave 19/186, which is `DBAutonomousElement*`); the sound-detection runs are 10 ×8, 25 ×7,
+   100 ×7 (2026-09-16); 777 of 1,012 fixed-size types (`db_inspect.py`); 98.8 % triangle agreement
+   (`clothbind.py` said 99.4–99.9 %); Snake Eater's public count 59 (2026-08-30); System 1 is 23
+   distinct crowdfunds; Flash Point was Modder O's fifth; the backpack container is
+   `26_-_TP_BackPacks_Bivouac` (2026-08-09 listing); 27 forges, not ~25.
+8. **The `0X…` suffix** in `DBContainerEntry_0X104634F921` is the entry's own ID, not an unresolved
+   name hash (`resource-types`, `hex-item-swaps`): the kilt's `Cloth_0X193A6210EB9` is ClassID
+   `1733659004601` = `0x193A6210EB9`.
+9. **Up axis and UV counts** (`docs/10`, `docs/13`, Blender README): ATK's importer takes GLB
+   coordinates raw and GRB mesh space is z-up (2026-11-29 second), while the add-on exports +Y Up and
+   the whole scene; "up to 5 UV sets" is ATK's padded GLB, a GRB mesh keeps at most 4 (2026-09-09).
+   The Blender README's `Col4ub` callout gained its 2026-09-09 correction.
+
+### INFERRED
+- **ATK's "820,037-name dictionary" is most likely 820,037 hash entries over the same 276,087 names.**
+  The 2026-08-14 (fifth) entry read in `HashedData.CheckStrings` that ATK keys every line under three
+  CRC32s (as written, lower- and upper-case); 276,087 × 3 = 828,261, and names whose cases coincide
+  collapse. The 2026-09-01 entry's "~3× what we extract … our extractor is getting well under half"
+  is therefore probably a misreading. Not verified: counting the dictionary's distinct *values* in a
+  live ATK would settle it. Pages now say "entries", labelled inferred.
+
+### Left alone, for the maintainer
+Recorded in the audit's report to the hub (a list with file:line and why), among them: whether to
+restructure `next-session.md` further (a *Start here* block was added; the 450 lines of dated
+callouts stay); the "three forges" layer names; `GRB-Installed-Mods.md` (unlinked, unattributed);
+rebuilding the Releases `.exe`s; Modder A's raw Discord id in `crowdfund-history`; two mentions of
+Modder O's display name in this log (lines 1384 and 1589, history, not edited); re-identification through crowdfund
+titles; and several unresolved number conflicts the files can't settle.
+
+### Code left as follow-ups (not changed here)
+`skeleton_reflex.py`'s folder Oodle search; `atk_bridge.summarize`'s fixed byte-28 influence count
+(stride-48 meshes, the same bug class as the 2026-11-29 `--donor` fix); `rebind_check --oodle` not
+reaching the donor read; `reflex3_write.py` still compressing at level 4; `--help` handling in the
+hand-rolled CLIs; Joint8 donors in `rebind_check`; the add-on's `bl_info` minimum version.
+
+### Files
+Nine commits on the audit branch, one per area: AI DB and runtime; skeleton and Reflex3; cloth; entry
+points, core docs and glossary; authoring and examples; reference and crowdfunds; tools; next-session;
+and this entry. Nothing outside the repo was written except the session's own scratch files.

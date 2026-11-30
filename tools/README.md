@@ -276,10 +276,11 @@ slings, scarves — and the **Bodark trench coat** — move via **Reflex3**, Anv
 per-bone secondary-motion system (swing/slide constraints with gravity and wind).
 This tool tells you which skeletons carry it and how much.
 
-**Why you care:** `.cloth` is welded to one specific mesh's vertices, so it can't
-be moved to a new garment. **Bone physics can** — you weight-paint the new mesh to
-the same bones. That makes Reflex3 the practical route for "put this coat's motion
-on my mesh." Full write-up:
+**Why you care:** `.cloth` is bound to one specific mesh's vertices, so moving it to a
+new garment means re-encoding that binding (`clothbind.py`, below; untested in game).
+**Bone physics needs no re-encoding** — you weight-paint the new mesh to the same bones.
+That makes Reflex3 the other route for "put this motion on my mesh" (no vanilla flowing
+coat moves on bones, though: a poncho on bones is a new chain rig). Full write-up:
 [`../reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md).
 
 ```
