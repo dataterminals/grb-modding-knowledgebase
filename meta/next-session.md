@@ -1,5 +1,28 @@
 # Next session
 
+> **🧭 Start here (2026-11-30).** The current map of the work is the lane table (*Six lanes*, after
+> the dated callouts below) and the latest research-log entries: 2026-11-29 (second) for lane 2B;
+> 2026-11-29 (third) and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30
+> for lane 1. Everything below is verified offline only: **nothing this repo's tools wrote for lanes
+> 2A, 2B or 4 has been loaded in game.** The staged keyboard tests, all on SylDesk, each need the
+> maintainer at the keyboard and their explicit yes:
+>
+> | Test | Staged in (SylDesk) | Forge it repacks | Steps |
+> | --- | --- | --- | --- |
+> | 2A STEP 1 (S1a, S1b), E1, control C0 | `D:\GRB_Backups\2026-11-30_lane2a\` | `DataPC_patch_01` + `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` | lane 2, STEP 1 |
+> | 4 — MK1 riflemen get `Miter_Omniscience` | `D:\GRB_Backups\2026-11-30_lane4-omniscience\` | `DataPC_patch_01` (DB container, then forge) | lane 4, step 2 |
+> | 2B — Hill → R1 → R2 | `D:\GRB_Backups\2026-11-29_poncho-rig\` | `DataPC_Resources_patch_01` | lane 2B, step 2 |
+> | 6 — Bolivia w8 → block9t | `D:\GRB_Backups\2026-10-10_bolivia-world\` | `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01` (+ `.tbf`) | lane 6 |
+>
+> **Never:** repack from `Extracted\DataPC_patch_01.forge.stale-2026-07-03\`; repack SylDesk's stale
+> `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` or
+> `Extracted\DataPC_Resources_patch_01.forge\` without moving them aside and re-extracting; restore from
+> ATK's `Backups\` (the oldest state — pre-update on SylDesk) or from the July
+> `D:\GRB_KnownGood_ForgeBackup_2026-07-02\` copies (pre-update and modded). Lanes 2A and 4 repack the
+> same forge from the same folder: run one test at a time, each starting and ending on
+> `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. SylDesk's MaungaNui patch still carries
+> lane 6's W7, so "vanilla" in the 2A and 4 steps means the forges those tests touch.
+
 *Rewritten 2026-08-09; lane 3 added 2026-08-24; refreshed 2026-09-09 to fold in the 2026-09-08
 round trip; **refreshed again 2026-09-16** — lane 4 (the gameplay/AI database) written down, lane
 2B's container blocker closed, and the claims a one-byte walker bug had propped up struck. The
@@ -8,11 +31,9 @@ round trip; **refreshed again 2026-09-16** — lane 4 (the gameplay/AI database)
 none of them gets lost again.*
 
 **Read [`project-goal.md`](project-goal.md) first** — Sami's north star, verbatim, and still the
-reason this repo exists. Then the two 2026-08-09 entries in [`research-log.md`](research-log.md)
-for the current state of lane 2 — and, for lane 3, the 2026-08-23 and 2026-08-24 entries.
-**For where the tooling and lane 2B actually stand, read the last 2026-09-16 entry, *"The container
-walker was one byte off"*.** It corrects entries from 2026-08-14, 2026-09-01, 2026-09-09 and earlier
-the same day.
+reason this repo exists. Then the lane table and the latest entries named in *Start here* above.
+*(Before 2026-11-29 this paragraph pointed at the 2026-08-09 and 2026-09-16 entries; the 2026-09-16
+entry "The container walker was one byte off" is still the one that corrects 2026-08-14 to 09-16.)*
 
 > **🖥️ Which machine are you on? (clarified 2026-09-10 — this is NOT path drift.)**
 > This project is worked from **two** computers, and they disagree about drive letters:
@@ -36,7 +57,7 @@ the same day.
 > **🧊 New (2026-08-31): Blender is scriptable from the command line, and there is now a bridge
 > for it** — [`tools/blender/`](../tools/blender/README.md). `doctor`, `selftest`, `inspect`,
 > `transfer-weights`, `run`. Blender 5.2.1 LTS lives at
-> `D:\SteamLibrary\steamapps\common\Blender`. **This is lane-2B tooling**: a scripted, checkable
+> `D:\SteamLibrary\steamapps\common\Blender` (SylG5; on SylDesk `G:\…`). **This is lane-2B tooling**: a scripted, checkable
 > weight transfer is the Blender-side half of the bone-physics route. ~~The selftest passes on
 > synthetic data; **no real GRB mesh has been through it yet** — that is the next cheap
 > experiment.~~ **SUPERSEDED 2026-09-08** — the Walker coat has since been through the whole
@@ -175,7 +196,8 @@ the same day.
 >    47 s over `TEAMMATE_Template` + `PLAYER_Template`. The 2026-09-16 evening conclusion rested on
 >    five rigs checked by hand; all 148 have now been checked, and it **softens**: no vanilla flowing
 >    *coat* moves on bones, but `Addon_body_samFisher` drives a **torso garment** with 22 constrained
->    bones and zero weight on parents. The shortlist is in lane 2B step 2 below.
+>    bones and zero weight on parents. *(2026-11-29: 22 record heads, 7 weighted, no chain, no type
+>    21 — a back-of-torso deformation rig; see the "Sharpened" note under the lane table.)* The shortlist is in lane 2B step 2 below.
 >    ⚠️ It also generalises the trench trap: three more rigs are assigned to garments that carry
 >    **no** weight on their driven bones. **Assignment ≠ motion; weight painting is the real
 >    assignment.**
@@ -200,8 +222,8 @@ the same day.
 > - **⭐ Kropotkine's trench coat is Blake's cloth, rebound.** The cage is byte-identical, and the
 >   mapping is regenerated for Kropotkine's mesh. Ubisoft did Sami's operation in shipped content.
 >
-> **Next, still no launch:** write the encoder (new mesh + donor cage → mapping block + body sections),
-> then **validate it by re-encoding vanilla**: Walker, Blake and Bodark from their own meshes, compared
+> **Next, still no launch:** ~~write the encoder (new mesh + donor cage → mapping block + body sections),
+> then validate it by re-encoding vanilla~~ **Done 2026-11-29** (`clothbind.py`; see the 2026-11-29 callout): Walker, Blake and Bodark from their own meshes, compared
 > with the shipped bytes and geometry. Only then spend the launch — STEP 1 below is still the gate on
 > whether the game accepts a cloth we wrote.
 
@@ -220,13 +242,15 @@ the same day.
 > **Nothing was written or launched.**
 
 > **🧱 New (2026-09-20, second): the wall is one step wide.** A content-hash diff of the live forges
-> against the install's pristine copies shows what the game already loads from other people's mods:
+> against SylG5's pristine copies shows what the game already loads from other people's mods (SylG5's
+> install; on SylDesk the 2026-10-08 update reset the patch forges):
 > 37 resource types added or modified — among them **124 backpack rigs overridden by vanilla ID with
 > two bones moved and their 19–62 KB Reflex3 blobs intact** (*Sling Positions*), 65 weapon and
 > holster rigs as edited copies under new IDs, the three holster rigs with the holster bone
 > re-parented to `Hips`, twenty AI-database record types modified in place, and this repo's own
 > eleven July test cloths still live in base `DataPC.forge` with the game booting on them. **Zero
-> mods change a Reflex3 blob.** So for lane 2B everything is proven by proxy except one thing: a blob
+> installed mods change a Reflex3 blob** *(2026-10-07: a published `grbmod`, SCUBA CoD, ships an edited
+> blob; community evidence, untested here)*. So for lane 2B everything is proven by proxy except one thing: a blob
 > the game did not compile. The generator's first test should change one swing limit in one rig the
 > install already overrides, and nothing else. Also: the GRB Mod Manager writes containers *without*
 > ATK's trailer, so unsigned no longer means vanilla.
@@ -237,7 +261,7 @@ the same day.
 > generates a physics-only blob from a JSON spec (regenerating the kilt and Casper hair from their
 > own fields reproduces every matrix to the float), and splices the result into the skeleton's
 > `.data` with both container blocks rebuilt and verified. The game is never touched. The first
-> write test — one swing limit in the Hill backpack rig the install already overrides — is one
+> write test — one swing limit in the Hill backpack rig SylG5's install already overrides — is one
 > command in lane 2B step 2 below.
 
 > **🦴 New (2026-09-21): skeleton authoring works, judged by ATK itself.** `tools/skeleton_bones.py`
@@ -259,7 +283,8 @@ the same day.
 >   entry.
 > - **Compare the poncho recipe against `Addon_body_samFisher` before generating one from nothing.**
 >   It is the census's vanilla garment body on bones (22 constrained bones, 0 weight on parents), and
->   the 2026-09-20 recipe was drafted without it.
+>   the 2026-09-20 recipe was drafted without it. **DONE 2026-11-29:** no chain, no type 21; it gave
+>   the poncho a donor and a painting rule, not numbers.
 > - **The 2026-09-17 "nothing was loaded" is superseded** by 2026-09-20 (second): edited skeletons
 >   carrying physics blobs already load. What remains is a blob the game did not compile, and the
 >   first write test in lane 2B step 2 isolates exactly that.
@@ -269,9 +294,9 @@ the same day.
 > record's handles (`--record`), makes one type-checked repoint (`--repoint`) and diffs containers
 > after each repack (`--compare`). On SylG5 the DB unpack folder reproduces all 61,446 live records,
 > and with the edit in, a repack changes exactly one: MK1 riflemen get `Miter_Omniscience`. Steps in
-> lane 4 step 2. ⚠️ **Found on the way: ATK's automatic backups never refresh** (`AddDateToBackups`
-> off, the shipped default) — on a modded install `Backups\` holds the pristine originals, and
-> restoring them wipes every mod. Back up the live forge yourself, every time.
+> lane 4 step 2. *(Those SylG5 steps were retired 2026-11-30; step 2 now holds the SylDesk restage.)* ⚠️ **Found on the way: ATK's automatic backups never refresh** (`AddDateToBackups`
+> off, the shipped default) — `Backups\` holds the oldest copy ATK made (SylG5: the 2023 originals;
+> SylDesk: a 2025-10-20 pre-update copy), and restoring it wipes every mod. Back up the live forge yourself, every time.
 
 > **🔀 Reconciled again (2026-10-03): the 2026-09-21, 09-22 (crowdfund) and 09-23 callouts were a
 > second parallel line.** SylG5 wrote them from the 2026-09-20 state, without the SylDesk merge just
@@ -279,7 +304,8 @@ the same day.
 > date order. On the merged tree, `reflex3_write.py --selftest` is 204 of 204 byte-exact and every
 > tool compiles and imports. SylDesk's `reflex3.py` change is a refactor (`load_blob` split around
 > `blob_from_files`), and nothing the skeleton tool imports moved. **Not re-run:**
-> `skeleton_bones.py`'s ATK byte-for-byte check and `db_patch.py --sync`. **Now possible:**
+> `skeleton_bones.py`'s ATK byte-for-byte check and `db_patch.py --sync`. *(Both re-run since:
+> 2026-11-29 (second) and 2026-11-30 (second).)* **Now possible:**
 > `db_patch.py`'s private forge-entry reader can give way to `forge_inspect.forge_entries`, which
 > arrived with the merge.
 
@@ -302,7 +328,7 @@ the same day.
 > 452 mm. **⭐ Wildlands' plastic poncho runs on the ghillie top's cage, byte-identical, with a
 > mapping for the poncho's own mesh:** a vanilla poncho rebind. **Next:** the encoder (mesh + cage →
 > mapping), validated by regenerating these Wildlands mappings from geometry, and then GRB's
-> quantized form. See the 2026-10-08 (third) entry; the (second) entry compares the two worlds.
+> quantized form. **Done 2026-11-29** (`clothbind.py`). See the 2026-10-08 (third) entry; the (second) entry compares the two worlds.
 >
 > **🧱 2026-10-09 (later): THE WALL MOVED, and our own writer had been building it.** The first
 > in-game tests of the day froze GRB at its splash. A control proved why: `reflex3_write` and
@@ -316,15 +342,17 @@ the same day.
 > **🗺️ 2026-10-10: the start-world switch, tested.** Entry 0x800's first field set to
 > `GRN_GhostRoom` (header-fixed container): GRB's boot load stalls at **34 %**, before the main
 > menu. With `TGT_WorldMap` in the same field, it reaches the menu and loads Auroa. So the field
-> drives the boot world; the Ghost Room is a stub with nothing to load. Next for the map question:
+> drives the boot world; ~~the Ghost Room is a stub with nothing to load~~ *(corrected the same day:
+> it is a small real world, so "nothing to stream" doesn't explain the stall, and it is not the menu
+> scene; 2026-10-10 (third))*. Next for the map question:
 > a world that *can* load. See the 2026-10-10 entry.
 >
 > **🗺️ 2026-10-09: what loads `TGT_WorldMap`.** Entry **0x800** `Game Bootstrap Settings`
 > (`GameBootstrap`, in `DataPC` and its patch) names the start world in its first field and keeps a
 > name→World registry. Wildlands' 0x800 has the same shape, pointing at `GRN_WorldMap`. Both exes
 > also hardcode the IDs in one constructor. Cheapest in-game test, when the maintainer wants it:
-> repoint that first field at `GRN_GhostRoom` and see where the game starts. See the 2026-10-09
-> entries.
+> repoint that first field at `GRN_GhostRoom` and see where the game starts. **Done 2026-10-09/10**
+> (the note above). See the 2026-10-09 entries.
 
 > **🧥 New (2026-11-29): the poncho rig exists as files, and samFisher was not what we thought.**
 > Lane 2B, on SylDesk, read-only on the game. Nothing was launched.
@@ -342,7 +370,8 @@ the same day.
 >   for byte**, as it does the vanilla rig. A placeholder poncho is weighted to the chain in Blender:
 >   `rebind_check --spec` passes 24 of 24 bones (new flag), and ATK's importer would write the
 >   donor top's own vertex format. [`examples/poncho-rig/`](../examples/poncho-rig/README.md).
-> - **⚠️ SylDesk's live patch forges are post-update vanilla** (2026-10-08). The Resources patch
+> - **⚠️ SylDesk's live DataPC, Resources and Bootstrap patch forges are post-update vanilla**
+>   (2026-10-08); its MaungaNui patch still carries lane 6's W7. The Resources patch
 >   holds no skeletons, so the "124 rigs overridden by ID" proof is SylG5's install. The Resources
 >   unpack folder is stale.
 > - **Fixed on the way:** `rebind_check --donor` read joints at fixed bytes 24/28, which is wrong for
@@ -414,7 +443,7 @@ the same day.
 >   - SylDesk's `Extracted\…Bootstrap_Split_patch_01.forge\` is stale and still holds July's broken
 >     `90001`/`90002` cloths: move it aside and re-extract before any repack.
 
-> **📍 Where this leaves us — read this one if you read nothing else (2026-09-09).**
+> **📍 Where this left us (2026-09-09 — superseded; see *Start here* and the lane table).**
 >
 > **What now works.** Export a real GRB garment to GLB, move weights in Blender, check the
 > result against the rig's physics bones, import it back through ATK, and be told whether the
@@ -425,7 +454,8 @@ the same day.
 > modified skeleton has ever been confirmed to load in GRB** — that wall has not moved since
 > July, and every tool built since assumes past it. "ATK's own arithmetic says the bytes would
 > match" is a much weaker claim than "the game accepted it", and the gap between them is the
-> whole remaining risk.
+> whole remaining risk. **Moved since:** modded skeletons carrying physics blobs load (SylG5,
+> 2026-09-20 second), and a container rebuilt by our tools loaded into a world (2026-10-09/10).
 >
 > **What to do next.** ~~Lane 2B step 1: get an ATK XML export of `PLAYER_Template`.~~
 > **DONE 2026-09-09**, and the answer moved the target: a rig assignment is **not** an
@@ -444,7 +474,7 @@ the same day.
 > (FakeGun, ENVInfluence, Props, `Regular_Male_Reflex_SklAdd`, a default holster). **A garment's rig
 > is assigned from the garment's own build table:** the kilt from `TP_PANT_Kilt` (Index 10), the
 > scarf from eight mask/head tables, and Blake's flowing trench coat from
-> `Tsec_IanBlake_Trench_Mcloth_MISSION` (Index 4). Two installed mods, Bison Belt and Tactical Human
+> `Tsec_IanBlake_Trench_Mcloth_MISSION` (Index 4). Two mods installed on SylG5, Bison Belt and Tactical Human
 > Set, already assign rigs per item this way, in files that byte-match the live container. The next
 > step is lane 2B step 2 below, retargeted.
 
@@ -455,8 +485,8 @@ the same day.
 | Lane | State | What it is |
 | --- | --- | --- |
 | **1 — Community tutorial absorption** | **resumed 2026-11-30**: 13 threads absorbed (10 new), the forum inventoried (87 threads), spncryn's BuildTable tutorial found in `#help-with-mods` | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
-| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18; **STEP 1 + E1 staged 2026-11-30** | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. The `.data` writer takes any length and is byte-exact on vanilla (2026-11-30). Next: **the launches**, STEP 1 (does a cloth we wrote load?), then E1 (does our encoder's mapping drive the mesh?), staged in `D:\GRB_Backups\2026-11-30_lane2a\`. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
-| **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE — as of 2026-08-14**; read side complete 2026-09-16 | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
+| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18; **STEP 1 + E1 staged 2026-11-30** | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. The `.data` writer takes any length and is byte-exact on vanilla (2026-11-30). Next: **the launches**, STEP 1 (does a cloth we wrote load?), then E1 (does our encoder's mapping drive the mesh?), staged in `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk). ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
+| **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE** — read side 2026-09-16; writer 2026-09-20, bone authoring 2026-09-21; **poncho rig generated, Hill → R1 → R2 staged 2026-11-29 (SylDesk), not run** | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
 | **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **restaged for SylDesk 2026-11-30**, not yet run | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
 | **5 — Runtime / photo mode** | **opened 2026-10-13**; offline prep done, in-game recon next | The first work inside the running game: "unchain" vanilla photo mode as a Cheat Engine table, then a DLL with free camera, time control and character posing. No forge is touched. [`docs/15`](../docs/15-runtime-and-photo-mode.md) |
@@ -488,7 +518,7 @@ weight-painting and cloth is not, **2B is now the shortest path to Sami's goal**
 >
 > ⚠️ **Softened 2026-09-17 by the census** (below): no *flowing coat*, still true — but vanilla does
 > move a garment **body** with bones. `Addon_body_samFisher` drives `Tpri_Top_SamFisher_LOD0` with
-> **22** constrained bones, 5,105 weight entries on record-head bones and **zero** on parents. The
+> **22** record heads (7 weighted, see below), 5,105 weight entries on record-head bones and **zero** on parents. The
 > conclusion above rested on five rigs checked by hand; all 148 have now been checked.
 >
 > ⚠️ **Sharpened 2026-11-29:** of those 22 record heads only the **7 type-24 ball joints** carry the
@@ -528,7 +558,7 @@ Absorbed: spncryn's BuildTable tutorial (`#help-with-mods`, 684 messages), Teneb
 > repack paths (`DataFile.Serialize` for a container, `ForgeFile` for a forge) sort files by the
 > number before `_-_` and **silently skip any file whose ClassID was already packed**. So when a
 > vanilla copy and a mod copy of one resource share a folder, the **lower number wins** and the other
-> is dropped without a message. Measured on this install: 259 ClassIDs with more than one file in
+> is dropped without a message. Measured on SylG5's install: 259 ClassIDs with more than one file in
 > the live `TEAMMATE_Template` unpack folder, and the container holds the lowest-numbered copy in
 > **259 of 259**. Both field cases below fit it exactly — including *"the one that starts with 39 in
 > patch01 … overwriting your edited ones"*. Source and measurement: the 2026-09-16 entry *"The
@@ -575,9 +605,10 @@ only the embedded `ClassID` decides what the game replaces.
   container itself the header sits *between* the name and the counted payload.) Only resources
   carrying an object-block-allocator table — 17 `Animation`s in the DB container — have a longer
   header, putting the ClassID at 8 + 12N.
-- **ATK 1.3.4 is in the wild**; this KB's format facts were decompiled from **1.3.1**. Confirm
-  nothing relevant changed before treating 1.3.1 behaviour as current. *(Partly settled 2026-08-09:
-  the build installed on this machine — `E:\Anvil Toolkit\` — **is 1.3.1**, so KB facts match the
+- **ATK 1.3.4 is in the wild, and 1.3.5 (2026-07-13, full PrefetchingFileInfos) and 1.3.7 are out**
+  (community-reported, 2026-10-04 entry); this KB's format facts were decompiled from **1.3.1**.
+  Confirm nothing relevant changed before treating 1.3.1 behaviour as current. *(Partly settled
+  2026-08-09: the build installed on SylDesk — `E:\Anvil Toolkit\` — **is 1.3.1**, so KB facts match the
   tool actually in use. A 1.3.4 build still hasn't been examined.)*
 - **BuildTable unknowns:** ~~the `Type` code~~ (resolved 2026-09-16; Vector4 `0x0D0000` added
   2026-11-30). Whether `ForceBuilTableTOCOrder` (ATK's spelling) is ever populated. Resolve
@@ -649,13 +680,16 @@ has never been validly tested.
 >
 > The callouts below are kept for provenance; their blockers are resolved.
 
-> **You are on the desktop now — which is where this is staged.** A **complete** Bodark-pattern
+> ~~**You are on the desktop now — which is where this is staged.**~~ *(Superseded 2026-11-30: the
+> July staging is void — `0` header — and SylDesk's Bootstrap unpack folder still holds it. Follow
+> the ✅ steps above. This callout and the **Do:** line below are kept for provenance only; don't
+> follow them.)* A **complete** Bodark-pattern
 > override sits in `Extracted\DataPC_patch_01.forge\` **and**
 > `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` (the gentle gravity-reversed kilt
 > cloths `90001`/`90002`), with base `DataPC.forge` restored pristine. Earlier attempts patched
 > only **one** of the two forges holding the cloth, which is the suspected reason they hung.
 
-**Do:** repack **both** patch forges → launch → watch the kilt.
+~~**Do:** repack **both** patch forges → launch → watch the kilt.~~ *(superseded, see above)*
 
 > 🛑 **2026-10-09: DON'T run the staged files as they are.** They were written by `clothwrap.py`
 > before its container header was fixed, so they carry the `0` that froze GRB on 2026-10-09. July's
@@ -678,12 +712,15 @@ has never been validly tested.
 - **Loads + hem lifts** → a modified cloth CAN take effect → **route (A) is alive**; go do it.
 - **Loads + no change** → mechanism works, gravity genuinely inert → try MaxDistance next
   (stable), else lean to (B).
-- **Hangs even when complete** → a lone cloth override isn't tolerated → cloth-resource edits
-  can't ship → **(A) is likely dead → pivot to (B).**
+- **Hangs** → run C0 (the vanilla containers under the same drop-in names). C0 also hangs → the
+  override path is refused, not the edit. C0 loads → the edit itself is refused → cloth-resource
+  edits can't ship → **(A) is likely dead → pivot to (B).**
 
-> ⚠️ Killing a hung GRB needs `taskkill /F /T`. Restore `DataPC_patch_01.forge` from its
-> `.pre-coattest-backup` (or `D:\GRB_KnownGood_ForgeBackup_2026-07-02\`) to recover. Verify each
-> patch `Extracted\` is in-sync with its live forge before repacking (both were, 2026-07-03).
+> ⚠️ Killing a hung GRB needs `taskkill /F /T`. Recover from the copies made at the start of the
+> test (the staging README's restore block; `754F960E…8D75` / `FDC8EF01…84CC`). **Never** restore the
+> July `.pre-coattest-backup` or `D:\GRB_KnownGood_ForgeBackup_2026-07-02\` (pre-update, modded), or
+> ATK's `Backups\` (2025-10-20). Before repacking, check each folder with
+> `forge_inspect.py <forge> --folder <dir>`.
 
 ### STEP 2 — the real work, via (A) and/or (B)
 
@@ -691,8 +728,9 @@ has never been validly tested.
 [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md). The cloth is welded to the
 coat's vertices; a poncho needs its binding recomputed. ~~Blocked on cracking the wrap/binding
 encoding **and** on STEP 1.~~ **The encoding is cracked (2026-09-18)** — see the callout at the top and
-`tools/clothmap.py`. STEP 1 is now the only blocker between a written mapping and the game, and an
-encoder can be validated against vanilla before STEP 1 is run.
+`tools/clothmap.py`. STEP 1 is now the only blocker between a written mapping and the game. The
+encoder exists and is validated against vanilla (`clothbind.py`, 2026-11-29); E1 is its first
+in-game test.
 
 > ⛔ **2026-09-08 — one hoped-for shortcut is closed.** ATK cannot be talked into reading GRB
 > cloth by appending GRB to `SoftBody.SupportedGames`. The formats are unrelated and the gate is
@@ -702,7 +740,10 @@ encoder can be validated against vanilla before STEP 1 is run.
 > `ComputeBarycentric`, `ClosestPointOnTriangle`, `GetSimulationBones`, `ToMesh` and a
 > `SoftBodyVertexMapping` type — a complete cloth→mesh rebind implementation, for AC-family
 > formats. Something to **port**, not a switch to flip. It sharpens rather than replaces the
-> 2026-07-01 finding that "ATK already has the algorithm".
+> 2026-07-01 finding that "ATK already has the algorithm". *(Corrected 2026-11-29: these are
+> generic helpers, and `ToMesh*` only previews the cage. ATK's generator is `Cloth.FromMeshSet` →
+> `GenerateVisualMapping`, whose unsigned area ratios can't express GRB's negative weights and
+> heights; `clothbind.py` keeps the idea and solves it exactly.)*
 
 **(B) The `.skeleton` bone-physics path — ⭐ START HERE. As of 2026-08-14 this has a name, a
 format, and a vanilla exemplar.** Sami's key lead: GRB's `.skeleton` secondary-motion **transfers
@@ -794,14 +835,16 @@ shape a player garment would copy.
      with two bones moved and their 19–62 KB Reflex3 blobs intact. Modified skeletons carrying
      physics blobs load. The one untested step is a blob the game did not compile —
      [`reference/install-edit-classes.md`](../reference/install-edit-classes.md).
-   - **⭐ The first write test, ready to run (2026-09-20, third).** One swing limit in one rig the
-     install already overrides, nothing else:
+   - **⭐ The first write test, ready to run (2026-09-20, third).** One swing limit in one rig
+     SylG5's install already overrides, nothing else:
      ```
      python tools\reflex3_write.py "<install>\Extracted\GRBMods\Sling Positions - 1 - Front Sling - 2 - Side Sling-803-1-1-1718027730\Alternate Holsters - 1FrontSling 2SideSling\Resources\45229_-_BP_wStraps_Hill_MEDIUMVEST.data" --set-swing 9650dc43 1 -30 30 --set-swing 9650dc43 2 -10 30 --out 1_-_BP_wStraps_Hill_MEDIUMVEST.data
      ```
-     The pack body of the Hill backpack (mass 5, normally ±2°) gets ±30°. Drop the file as
+     The pack body of the Hill backpack (mass 5, normally ±2°) gets ±30°. **On SylDesk, do step 0
+     of the poncho-rig tests below first** (move the stale unpack folder aside, re-extract, back up,
+     and check `forge_inspect.py <forge> --folder <dir>` reports IN SYNC). Drop the file as
      `1_-_…` into `Extracted\DataPC_Resources_patch_01.forge\`, **back up the live Resources
-     patch forge** (36.9 GB, holds every texture mod), repack in ATK, launch, wear the Hill
+     patch forge** (SylG5: 36.9 GB, modded; SylDesk: 176,390,144 B vanilla), repack in ATK, launch, wear the Hill
      backpack with straps and sprint. **If the pack sways: a blob the game did not compile loads,
      and the poncho rig is a generate away.** If it hangs or the pack is rigid, the runtime
      rejects or ignores non-compiled blobs and route B needs ATK's Mirage-style source records
@@ -908,9 +951,9 @@ shape a player garment would copy.
      mean the mesh is painted for it. Check with `rebind_check.py` before any launch.
    - ⚠️ **Number the edited file below the vanilla copy** (`1_-_…`). Both of ATK's repack paths keep
      the lowest-numbered file per ClassID and silently drop the rest.
-   - ⚠️ **Back up the live `DataPC_patch_01.forge` (1.63 GB, modded) first.** On SylG5 the only
-     full copy found is the pristine 2023 one in `Backups\`; restoring that would wipe every
-     installed mod.
+   - ⚠️ **Back up the live `DataPC_patch_01.forge` yourself first.** SylG5: 1.63 GB, modded;
+     `Backups\` holds the 2023 original, so restoring it wipes every mod. SylDesk: 831,782,912 B,
+     vanilla; `Backups\` is the 2025-10-20 pre-update copy, so restoring it rolls the update back.
    - First end-to-end test of route 2B, and the first edit of ours that would be confirmed in game.
 3. ~~**Finish the constraint-blob decode.**~~ **DONE 2026-08-14.** The blob is readable —
    [`tools/reflex3.py`](../tools/reflex3.py) prints the driven bone, its parent, swing limits in
@@ -980,15 +1023,19 @@ when it would produce a wrong file** — `atk_bridge.py <donor.data> --import ne
 mismatch. Write-back *fidelity* was the 2026-09-08 blocker and is closed: the format and stride the
 file would receive match the donor exactly, for four garments.
 
-⚠️ **"Would match" is arithmetic, not evidence.** No bytes have been produced and nothing has been
-loaded. The final write into a `.data`/forge stays manual **by policy, not capability**.
+⚠️ **"Would match" is arithmetic, not evidence.** The mesh write-back is still unmade (R2 makes it
+in ATK's GUI), and nothing of ours has been loaded. The final write into a `.data`/forge stays
+manual **by policy, not capability**.
 
-> **Reading is done; writing is not.** Nothing has been written back to a skeleton yet, and any
-> skeleton edit inherits the forge-shadow and hang-on-load hazards from the cloth work.
+> ~~**Reading is done; writing is not.**~~ *(Superseded:)* the skeleton side writes now —
+> `reflex3_write.py` and `skeleton_bones.py`, ATK-checked byte for byte (2026-09-20/21, 2026-11-29).
+> Edited skeletons with physics blobs already load (SylG5 mods, 2026-09-20 second), and a container
+> our tools rebuilt loaded on 2026-10-09/10. What is untested is a blob the game didn't compile (the
+> Hill test).
 
-⚠️ Skeletons are **forge-shadowed** exactly like cloths (`Player_Kilt_Addon` sits in both
-`DataPC.forge` and `DataPC_TGT_WorldMap_Bootstrap_Split.forge`). Any override must patch **both**
-families, and "does a modified skeleton even load?" is as untested as STEP 1 is for cloth.
+⚠️ Skeletons are **forge-shadowed** like cloths (`Player_Kilt_Addon` sits in both
+`DataPC.forge` and `DataPC_TGT_WorldMap_Bootstrap_Split.forge`), but *Sling Positions* overrides
+them from the Resources patch alone, and that loads (SylG5).
 
 ---
 
@@ -1014,15 +1061,14 @@ modder to ask about which of their own crowdfunds. Neither list asks anyone to g
 a file, which is why they survive the refusal in lead 4. Read it before opening any conversation
 about this in the server.
 
-**Panel and repo are in sync as of 2026-11-29 — but the panel's catalogue commit is on a local
-branch.** That pass found half the board turned over in seven weeks. It added four crowdfunds: #62
+**Panel and repo are in sync as of 2026-11-29, and the panel commit is pushed** (`22f887b` is on the
+panel repo's `main` and `origin/main`, seen 2026-11-30). That pass found half the board turned over in seven weeks. It added four crowdfunds: #62
 Crewmen (Modder A), #63 Hold My Bear (Modder P), #64 Quartermaster (Modder B) and #65 Diehard
 (Modder O). It also recorded four removals. Dealer's Choice, Flash Point and JSOC went to supporters
 by their creators' own threads, and Spiritus Invictus voted with no release yet. And it folded the
 catalogue's "Modder F" into Modder A: one account had been given two letters. The panel commit is
-`22f887b` on branch `refresh-2026-11-29` in `H:\Github Repositories\t1-crowdfunds`, **unpushed**,
-because pushing the public panel is the maintainer's call. Until it is merged and pushed, the live
-site still shows the 10-13 data. The 10-13 pass before it fixed a NUL byte in `index.html` that had put
+`22f887b`, first made on branch `refresh-2026-11-29` in `H:\Github Repositories\t1-crowdfunds` and
+since merged and pushed by the maintainer (pushing the public panel is their call). The 10-13 pass before it fixed a NUL byte in `index.html` that had put
 `�b0` after every dashed pill in place of `°`. **Running `refresh.py` on SylDesk** needs `--port 38788` and `BRIDGE_TOKEN` set from the
 sidecar's own `%APPDATA%\vesktop-claude-bridge\token`. The script's Python sees a different
 `%APPDATA%`, so it reads a stale config pointing at port 8788 and a token the sidecar rejects (401). That is the case
@@ -1033,9 +1079,9 @@ Invictus, #60 JSOC and Rangers Lead The Way's destination on the panel without t
 the 09-22 pass — triggered by #61 The Great Pasta Heist going up — folded all of it back in. Both now
 carry #59–#61, destinations for Rangers Lead The Way and GWOT Classics (both → supporters, from their
 creators' own release threads), and a board read from 2026-09-23T03:31Z. Names go on the panel under
-real handles; this repo keeps the Modder A–S pseudonyms. **Modder S** is Mackle (Spiritus Invictus,
-their first); **Modder R** is SexyCouchPotato, co-creator of Step Brothers in Arms with Modder M — the
-first crowdfund with two creators. When they diverge again, the panel's `tools/refresh.py` re-pulls
+real handles; this repo keeps the Modder A–S pseudonyms. **Modder S** is new (Spiritus Invictus,
+their first); **Modder R** co-created Step Brothers in Arms with Modder M — the first crowdfund with
+two creators. When they diverge again, the panel's `tools/refresh.py` re-pulls
 sign-ups and the cohort block but **deliberately never touches the catalogue**, so names, creators,
 dates and outcomes are always a hand edit in both places — **and a panel-only edit is exactly how the
 two drifted apart this time.** Update both in the same session, or write the debt down here.
@@ -1200,7 +1246,7 @@ changed. It is a second track in its own right, not a detour from lane 2.
   `DBContainerEntry…data` wipes every other DB mod.
 - ⚠️ The morning's "50,098 records" was a prefix — the walker stopped at the first unnamed record.
   Every per-type count in `docs/14` held up in the full walk; the container totals did not.
-- **2026-09-20:** twenty `DB*` / `GR_*` record types are already modified in place by installed mods
+- **2026-09-20:** twenty `DB*` / `GR_*` record types are already modified in place by mods installed on SylG5
   and the game runs — radio call, sound detection, sensor shapes, spawn descriptors, player health
   among them. The one-handle repoint sits squarely inside precedent
   ([`reference/install-edit-classes.md`](../reference/install-edit-classes.md)).
@@ -1478,8 +1524,8 @@ payoff.
    did the project goal's exact operation — keep the cage, write a new mapping.
 3. **Wrap-collapse validation on the kilt.** Once STEP 1 proves an override loads, run
    `clothwrap.py --diagnostic collapse/twist` on the kilt via the same both-patch pattern. If the
-   visible mesh visibly scrambles, the wrap **is** the render driver → the route-A encoder is worth
-   building. This is the gate; it was never validly tested (ghillies were pinned/invalid, Walker
+   visible mesh visibly scrambles, the wrap **is** the render driver (E1, staged, tests this more
+   cleanly; the encoder was built 2026-11-29). This is the gate; it was never validly tested (ghillies were pinned/invalid, Walker
    isn't player-viewable).
    ⚠️ *(2026-11-30, read from the code)* `--diagnostic` edits only the three cage-vertex indices in
    the tail block's records. The body's §4393, which names each record's cage triangle, still names
@@ -1491,7 +1537,8 @@ payoff.
    **DONE 2026-09-18, without lead 3.** Twelve quantized bytes = `(u, v, h)` × (position, normal,
    tangent, binormal); the table in front of the records is the render-vertex map. Verified to a
    median 0.45 mm on 87 cloth LODs against their own meshes.
-4b. **⭐ Port ATK's `SoftBody` rebind maths** (new 2026-09-08). `ComputeBarycentric`,
+4b. ~~**⭐ Port ATK's `SoftBody` rebind maths** (new 2026-09-08).~~ **Closed 2026-11-29:** read in
+   source, not portable as is (see the STEP 2 note); the encoder is `tools/clothbind.py`. `ComputeBarycentric`,
    `ClosestPointOnTriangle`, `GetSimulationBones`, `ToMesh`/`ToMeshNext`/`ToMeshOld` and
    `SoftBodyVertexMapping` are a working cloth→mesh binding implementation sitting in ATK's
    source — for AC-family formats, readable by decompile. They cannot be *run* on GRB data (the
@@ -1584,7 +1631,9 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
    the two disagree. Whether the *runtime* minds a disagreement is still untested; no vanilla body
    has one.
 9. **Reconcile the raw-block contradiction:** on 2026-07-01 raw-block `.data` staged into
-   `DataPC.forge` and the game *booted*, yet 07-02 proved raw blocks hang. Either the 07-01 edit
+   `DataPC.forge` and the game *booted*, yet 07-02 proved raw blocks hang. *(2026-11-30: vanilla
+   containers hold raw blocks themselves, so raw blocks per se aren't refused; 07-02's result is
+   suspect since 2026-10-09 (fourth). Untested.)* Either the 07-01 edit
    never loaded (shadowed) or raw tolerance is contextual — bears on trusting any "edit confirmed
    in forge" check.
 10. **BuildTable side of binding:** ~~which property/node a BuildTable uses to reference a cloth~~
@@ -1613,7 +1662,7 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
   got written. *(Per container the median is 1 resource and the mean 9.5; the "about 2.5" once
   quoted here does not hold install-wide.)*
 - **Don't read an unsigned container as vanilla.** ATK's trailer marks what ATK wrote; the GRB Mod
-  Manager writes containers without it, and most of this install's mods went in that way. In
+  Manager writes containers without it, and most of SylG5's mods went in that way. In
   `DataPC_patch_01`, 2,140 of the 2,349 mod-changed resources sit in unsigned containers (2026-09-20).
 
 **On repacking (added 2026-09-23):**
@@ -1637,10 +1686,11 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
 - Don't conclude "params inert" without a shadow-free (confirmed-loaded) test. 44/56 cloths are
   duplicated across `DataPC.forge` **and** a WorldMap base forge — editing only the `DataPC` copy
   proves nothing.
-- After any repack, **hash-verify the live patch forges actually changed.** ATK may silently drop
-  never-before-seen IDs (`90001`/`90002` aren't in the original file table). If a forge's hash is
-  unchanged, the override didn't land; fallback = overwrite the existing kilt entry IDs
-  (`34800`/`34793`) instead of minting new ones.
+- After any repack, **check it landed:** `forge_inspect.py <forge> --folder <dir>` reports IN SYNC
+  against the folder you packed, and the forge hash changed. ATK packs every whitelisted top-level
+  file, new numbers included (2026-11-30, third; `90001`/`90002` are leading numbers, not IDs, and
+  `34793`/`34800` are positions in base `DataPC.forge`). The kilt cloths go in as new entries with
+  their prefetch records.
 
 **On the tutorial work:**
 
