@@ -226,7 +226,11 @@ Reads a whole `.forge` by its **index only** (no unpacking, no Oodle), so even t
    python forge_inspect.py  DataPC_patch_01.forge
    python forge_inspect.py  DataPC_patch_01.forge  DataPC.forge      # diff by ID
    python forge_inspect.py  DataPC_Resources.forge --csv out.csv     # dump every entry
+   python forge_inspect.py  DataPC_patch_01.forge --folder "<install>\Extracted\DataPC_patch_01.forge"
    ```
+   `--folder` is the check to run before an ATK forge repack. It confirms the unpack folder
+   still holds every entry byte for byte, with nothing extra, so a repack can't silently
+   revert anything. It reads payloads (streamed) and exits 1 when out of sync.
 
 ### Get / build the `.exe`
 - **Download** `ForgeInspector.exe` from
@@ -530,15 +534,20 @@ and repack to undo.
 
 ```
 python db_patch.py --compare <old .data> <new .data>
+python db_patch.py --compare "<install>\DataPC_patch_01.forge" <unpack folder>   # before the repack
 ```
 
 After the container repack you want one changed record; after the forge repack,
-the forge against the `.data` should be identical.
+the forge against the `.data` should be identical. Either side may also be an unpack
+folder, read as what ATK's container repack would pack from it, so the second line
+predicts the repack before you run it.
 
-Checked on this install: `--sync` replays ATK 1.3.1's `DataFile.Serialize`
+Checked on SylG5 (2026-09-23): `--sync` replays ATK 1.3.1's `DataFile.Serialize`
 selection and reproduces all 61,446 live records; on a copy of the folder with
 the edit dropped in it predicts exactly one changed record; `--compare` of base
-against live finds the 390 payload changes docs/14 §8 records.
+against live finds the 390 payload changes docs/14 §8 records. On SylDesk
+(2026-11-30, post-update vanilla, 61,462 records), the same edit compared against the
+vanilla container from an unpack folder: changed 1, 5 bytes at @75..@79.
 
 ⚠️ **ATK will not back up your modded forge for you.** With `AddDateToBackups`
 off (the default) it copies a forge or `.data` into `Backups\` only if no backup

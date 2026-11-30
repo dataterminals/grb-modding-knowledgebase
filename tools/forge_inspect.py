@@ -13,6 +13,11 @@ fast even on the 23 GB resources forge. Two uses:
     and how many are unique to each. This is a mod-conflict / merge checker.
         python forge_inspect.py modA_patch_01.forge modB_patch_01.forge
 
+  * Check ATK's unpack folder against the forge before repacking it: every entry
+    must be in the folder byte for byte, with nothing extra. This one reads
+    payloads, streamed one entry at a time; exit code 1 when out of sync.
+        python forge_inspect.py DataPC_patch_01.forge --folder <install>\\Extracted\\DataPC_patch_01.forge
+
 Why "real file ID": the number in an unpacked filename (`<N>_-_name.data`) is a
 positional index, NOT the ID. The true 64-bit ID is `ForgeEntry.ID` in the forge
 index (== the resource's embedded ClassID). See reference/resource-type-ids.md
@@ -169,6 +174,85 @@ def diff(path_a, path_b):
     return "\n".join(L) + "\n"
 
 
+# ATK 1.3.1's shipped IgnoredExtensions setting: files a repack skips.
+_IGNORED = {".dependency", ".bak", ".dds", ".obj", ".glb", ".xml", ".ignored"}
+
+
+def folder_sync(path, folder):
+    """Is ATK's unpack folder still the forge? Byte check, entry by entry.
+
+    ATK repacks a forge from its unpack folder, so a folder that has fallen
+    behind the forge silently reverts whatever it missed. Every entry must have
+    a packable file named `<N>_-_<entry name>.data` with the entry's exact bytes,
+    and no packable file may be left over. Streams: one entry and one file in
+    memory at a time. This is a byte check, not a replay of ATK's
+    ForgeFile.Serialize, and it is the stricter of the two. Any top-level file
+    outside ATK's IgnoredExtensions counts, while the forge repack packs only a
+    whitelist (.data .metafile .prefetchinfo .193 .4090 .4088 .rawmip
+    .deletedfilesmanifest .prefetchingmanifest, read by lane 2A, 2026-11-30).
+    So a stray .txt makes this say NOT IN SYNC though a repack would skip it.
+    Subfolders (ATK's nested Extracted\\) are not read. See meta/research-log.md
+    2026-11-30."""
+    import os, hashlib
+    shown = folder
+    folder = os.path.abspath(folder)
+    if os.name == "nt" and not folder.startswith("\\\\?\\"):
+        folder = "\\\\?\\" + folder              # entry names can push paths past MAX_PATH
+    by_stem = {}
+    for n in os.listdir(folder):
+        p = os.path.join(folder, n)
+        if not os.path.isfile(p) or os.path.splitext(n)[1].lower() in _IGNORED:
+            continue
+        by_stem.setdefault(os.path.splitext(n)[0].split("_-_", 1)[-1], []).append(n)
+
+    def sha(fh, n):
+        h = hashlib.sha256()
+        while n > 0:
+            b = fh.read(min(n, 8 << 20))
+            if not b:
+                break
+            h.update(b); n -= len(b)
+        return h.digest()
+
+    same, differ, missing, used, blamed = 0, [], [], set(), set()
+    with open(path, "rb") as f:
+        for fid, _ext, name, off, ln in forge_entries(path):
+            cands = by_stem.get(name, [])
+            if not cands:
+                missing.append(f"{fid} {name}")
+                continue
+            f.seek(off)
+            want = sha(f, ln)
+            hit = None
+            for n in cands:
+                if n in used:
+                    continue
+                p = os.path.join(folder, n)
+                if os.path.getsize(p) == ln:
+                    with open(p, "rb") as g:
+                        if sha(g, ln) == want:
+                            hit = n
+                            break
+            if hit:
+                used.add(hit); same += 1
+            else:
+                differ.append(f"{fid} {name} ({', '.join(cands)})")
+                blamed.update(cands)
+    extra = sorted(n for ns in by_stem.values() for n in ns if n not in used and n not in blamed)
+    total = same + len(differ) + len(missing)
+    L = ["=" * 66, f"FOLDER SYNC  {os.path.basename(path)}  <->  {shown}",
+         f"  entries {total:,} | byte-identical file {same:,} | file differs {len(differ)} | "
+         f"no file {len(missing)} | packable files left over {len(extra)}"]
+    for label, lst in (("differs", differ), ("no file", missing), ("left over", extra)):
+        for x in lst[:20]:
+            L.append(f"    {label}: {x}")
+    ok = same == total and not extra
+    L.append("IN SYNC - every entry is in the folder byte for byte, and nothing else would be packed"
+             if ok else
+             "NOT IN SYNC - a repack of this folder would change the entries above; unpack fresh")
+    return "\n".join(L) + "\n", ok
+
+
 def to_csv(path, csv_path):
     _, _, entries = parse_forge_index(path)
     with open(csv_path, "w", encoding="utf-8", newline="") as f:
@@ -186,6 +270,11 @@ def main(argv):
     csv_path = None
     if "--csv" in argv:
         k = argv.index("--csv"); csv_path = argv[k + 1]; del argv[k:k + 2]
+    if "--folder" in argv:
+        k = argv.index("--folder"); folder = argv[k + 1]; del argv[k:k + 2]
+        text, ok = folder_sync(argv[1], folder)
+        print(text)
+        sys.exit(0 if ok else 1)
     args = argv[1:]
     if len(args) == 1:
         print(summary(args[0]))

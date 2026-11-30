@@ -7,7 +7,8 @@ what an ATK repack of the DB container will change before and after you run it.
     python db_patch.py <unpack folder> --record SC_TGT_Rifleman_Marks1      # 2. what does this record point at?
     python db_patch.py <unpack folder> --record SC_TGT_Rifleman_Marks1 \\
         --repoint DBAICheatConfig_NoCheat=DBAICheatConfig_Miter_Omniscience --out DIR   # 3. make the edit
-    python db_patch.py --compare <old .data | forge> <new .data | forge>    # 4. what did the repack change?
+    python db_patch.py --compare <old .data | forge | folder> <new .data | forge | folder>
+                                                                            # 4. what will / did the repack change?
 
 The unpack folder is ATK's, e.g.
     <install>\\Extracted\\DataPC_patch_01.forge\\Extracted\\1_-_DBContainerEntry_0X104634F921.data\\
@@ -37,8 +38,11 @@ WHY EACH STEP EXISTS
     with the differing offsets. After the container repack, compare the old and
     new `.data`: one changed record, at most eight bytes, is a clean edit. After the forge
     repack, compare the forge with the `.data`: identical means it landed.
+    Either side may also be an unpack folder, read as the records ATK's container
+    repack would pack from it. So `--compare <forge> <folder>` with the edit dropped
+    in predicts the container repack before you run it.
 
-Verified 2026-09-23 on this install: --sync reproduces all 61,446 live records
+Verified 2026-09-23 on SylG5: --sync reproduces all 61,446 live records
 (bytes, names, types, headers and order) from a 61,820-file folder. See
 docs/14-ai-and-npc-behaviour.md §6 and meta/research-log.md.
 """
@@ -226,8 +230,16 @@ def repoint(folder, record, old, new, out, number):
     return 0
 
 
+def records(path, entry, oodle_dll):
+    """ClassID -> record for a container `.data`, a forge's container entry, or an
+    ATK unpack folder - for a folder, the records ATK's container repack would pack."""
+    if os.path.isdir(path):
+        return atk_selection(path)[0]
+    return by_cid(container(path, entry, oodle_dll))
+
+
 def compare(a, b, entry, oodle_dll):
-    ra, rb = by_cid(container(a, entry, oodle_dll)), by_cid(container(b, entry, oodle_dll))
+    ra, rb = records(a, entry, oodle_dll), records(b, entry, oodle_dll)
     added = [c for c in rb if c not in ra]
     removed = [c for c in ra if c not in rb]
     changed = [c for c in rb if c in ra and (ra[c].payload, ra[c].name, ra[c].type_id, ra[c].header)

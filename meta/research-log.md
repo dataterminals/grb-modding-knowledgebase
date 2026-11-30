@@ -7206,3 +7206,149 @@ I also inventoried `#mod-tutorials` (87 verified threads) and checked the three 
 
 ### Docs written this session
 New: `docs/16-gear-colour-camo-and-dirt.md`, `reference/weapon-attachments.md`. Extended: `reference/buildtable-xml.md` (spncryn's procedures, ATK compiler checks, disagreements, field notes), `reference/hex-item-swaps.md` (variants B and C; stale open question closed), `reference/skeleton-reflex3-physics.md` (sling field precedent), `reference/community-tutorials.md` (rebuilt: 13 absorbed, 87-thread inventory, method). Corrected: `docs/08`, `docs/10`, `glossary.md` (LOD4); `README.md` (docs 15 and 16 were missing from the table; weapon page).
+
+---
+
+## Entry — 2026-11-30 (second) — Lane 4's write test restaged for SylDesk, and what MK1/2/3 actually change in the data
+
+**Trigger:** the 2026-09-23 staging of lane 4's first write test (MK1 riflemen get
+`Miter_Omniscience`) was for SylG5's modded, pre-update install, and was never run. The maintainer is
+on SylDesk, whose patch forges the 2026-10-08 update reset. Restage it here, and, offline, take lane 4
+item 3 (what the tier int scales). **Read-only on the game:** one read window, agreed with the hub
+session, capped at 2 GB by a Job Object (peak 228 MB). No GRB process was running at any check. One
+14 MB copy left the install: the forge-level folder's DB `.data`, to
+`D:\GRB_Backups\2026-11-30_lane4-omniscience\vanilla\`. Everything after that ran on the copy.
+Nothing was repacked or launched.
+
+### VERIFIED — what SylDesk's install holds
+- **The live `DataPC_patch_01.forge` is the post-update vanilla file:** 831,782,912 B, dated
+  2026-10-08 05:35, SHA-256 `754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75`. It is
+  byte-identical to `D:\GRB_Backups\2026-10-09_pre-startworld\DataPC_patch_01.forge`. The 2026-10-09
+  start-world restores held.
+- **The forge-level unpack folder is not stale.** `Extracted\DataPC_patch_01.forge\` is the fresh
+  unpack of 2026-10-09. Hashed entry by entry against the live forge, all **2,409 of 2,409** entries
+  have a same-named, byte-identical file, and no other packable file is there (three parked
+  `0_-_Game Bootstrap Settings.data.*.ignored` files are skipped by ATK's `IgnoredExtensions`).
+  **The DB container inside it has never been unpacked**: there is no `Extracted\` under it, so
+  there is no DB folder to repack.
+- **The stale folder is the danger.** `Extracted\DataPC_patch_01.forge.stale-2026-07-03\` still holds
+  a DB unpack: 61,848 files, 403 of them sharing the number 1 (`1_-_` / `01_-_`: the record at
+  index 1 and the mod drop-ins). It lacks at least
+  `SNR_Victrix_Wolves_25thAnniversary`, which the live container has. (Some other records missing from
+  base, such as `TGT_Quartz_Costume_Cap_Anniversary`, are in it. They predate the update, and base
+  `DataPC.forge` simply lacks them.) Directory listing only.
+- **How ATK numbered that DB unpack.** 61,446 distinct numbers, 0 to 61,451 (six gaps). Only the
+  number 1 is shared. `0_-_` is the container's own `DBContainerEntry` record, and
+  `SC_TGT_Rifleman_Marks1` is `9638_-_`, which is also its index in today's live container. Read as
+  *numbered by position* (inferred from this one folder; ATK's unpack code wasn't read).
+- **The DB container** (`DBContainerEntry_0X104634F921`, id `0x104634f921`, 13,908,044 B stored, SHA-256
+  `D0C9A3A7…C624`): **61,462 records** live, 61,426 in base `DataPC.forge`. Base → live: **105
+  changed, all in the payload; 36 added; 0 removed.** The added ones are 25th-anniversary and Quartz
+  cosmetics, cinematic choice descriptors and three store offers. SylG5's 2026-09-23 figures (61,446
+  records; 390/26/6 against base) were a modded, pre-update install and don't carry over.
+- **The rifleman is where 2026-09-23 found it:** `SC_TGT_Rifleman_Marks1` `0x18bdbf04bae`, type
+  `0x2a1ff55d`, 463 B, identical to base. Its 45 slots resolve as on 2026-09-23, with @75 =
+  `DBAICheatConfig_NoCheat` `0x1bc67bf6bd2`. It is referenced by the same 25 records (`TGT_Fighter`
+  and its five variants among them). All 240 `DBSoldierConfig` records are identical to base. The
+  @75 census over the 237 `SC_TGT_*` configs repeats 2026-09-23's exactly (`NoCheat` 190,
+  `Miter_Omniscience` 16, …).
+- **Who shares `NoCheat 0x1bc67bf6bd2`:** 193 `DBSoldierConfig` and 127 `DBCivilianConfig`
+  (`0xbeee7a84` = CRC32 of the name) records, plus the container's index: the "320" of docs/14 §10.
+  Its twin `0x1bc67bf6b7f` has 3 other users (type `0x6b56bde2`). Both twins and `Miter_Omniscience` are identical to base.
+
+### VERIFIED — the staged edit
+- **An ATK-style unpack of the live container, made in scratch** (`<index>_-_<name>.<ext>`, FileHeader
+  + payload, with the extension ATK gave the same name in the stale folder, or the type's usual one):
+  `db_patch.py --sync` → **IN SYNC**, 61,462 records reproduced in bytes, names, types, headers and
+  order. So it stands in for the fresh unpack, and the unchanged tool ran on it.
+- `--record` / `--repoint DBAICheatConfig_NoCheat=DBAICheatConfig_Miter_Omniscience` wrote
+  `1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig` (464 B, SHA-256 `25851B6A…F540`). @75: `0x1bc67bf6bd2` →
+  `0x1b513a784f3`, 5 bytes: `d2 6b bf 67 bc` → `f3 84 a7 13 b5`.
+- **`--compare` of the vanilla container against that folder with the edit dropped in:** identical
+  61,461, **changed 1** (`SC_TGT_Rifleman_Marks1`, 5 bytes at @75..@79), added 0, removed 0.
+- Repointing back by ClassID (`…=0x1bc67bf6bd2`, needed because two records are named `NoCheat`)
+  reproduces the vanilla record **byte for byte**.
+- Staged in `D:\GRB_Backups\2026-11-30_lane4-omniscience\`: `edit\`, `vanilla\` (the DB `.data`),
+  `SHA256SUMS.txt` (`sha256sum -c` OK), `proof\` (every run above) and `README.txt`.
+
+### VERIFIED — what MK1/2/3 change in the data (lane 4 item 3, offline, on the copy)
+- **`DBNpcGeneralConfig` is six int32 at @13..@33.** @25 is 0/1/2 on every `_MK1/2/3` record of the
+  six tiered unit types (Rifleman, Heavy, Sniper, Rusher, RocketLauncher, DroneCarrier). It is 3 on
+  every VIP-named record, on `Walker` and on `VIP_SamFisher`, 4 on `Rifleman_Boss` and
+  `Rifleman_Wolves_Boss`, and 2 on `Miter`. Plain `Fighter`, `Officer`, `Caller_*` and the other
+  Wolves and Bodark records are 0. @33 is 2 on all 62 live records except the two `…Young…` civilians (0).
+- **Across the eight `SC_TGT_*` MK1/2/3 triples, tier changes only four slots:** @15 general (7
+  triples), @25 health (8), @45 loot (6) and @85 weapon usage (7), plus @315 spawned-item usage on the
+  drone carrier. The grenadier triple differs only at @25.
+- **The per-tier health and loot records carry no different values.** `DBAILootConfig_*_MK1` vs
+  `_MK3`: every byte after the ClassID is equal (both point at the same two `DBAmmoLoot` records).
+  `DBNpcHealth_Rifleman_MK1` vs `_MK3` differ at @0 (the ClassID) and @13, and the Heavy pair also at
+  @49. Those positions are embedded IDs, not values: the same pattern as below.
+- **The values live in `WeaponUsageData_*_Marks1/2/3`** (type `0xf7c92fe4`, reached through
+  `DBSoldierWeaponUsageConfig_*_Marks1/2/3` @85). Most differing bytes are sequential sub-object IDs
+  (`81c7, 82c7, …` vs `0ace, 0bce, …`). The rest are float32s:
+  - `ASR_Marks#_Reload`: @150 **100 → 115 → 130**, beside an unchanged 100 at @146; @1074/@1078
+    **4.2–5.0 → 4.4–5.2 → 5.0–5.8**, then an unchanged 4.0.
+  - `SNR_Marks#`: @129/@133 **4–6 → 3.5–5.5 → 3–5** (it falls), @137 **52 → 53 → 54**. 15, 300 and
+    100 beside them are unchanged.
+  - `MG_Marks#`: @150 **150 → 160 → 180**, beside an unchanged 120 at @146.
+  - `STG_Marks#`: only IDs in the window read.
+- **eSkreds drops scale too:** `DBLootableCurrency_eSkreds_NMEdrops_MK1/2/3` hold **15 / 20 / 30**
+  at @173. No record in the DB refers to them except the container's index record (record 0, which
+  lists every record).
+
+### INFERRED
+- That @25 is a rank rather than a pure tier: 0–2 for MK1–3, with 3 and 4 kept for VIPs and bosses.
+  From values and names only. @33 as an age class, from the two `Young` records only.
+- That the `WeaponUsageData` pairs are min–max ranges and the singles are thresholds. Plausible
+  readings include burst or reload timing in seconds (4–6) and engagement distances in metres
+  (100–180). **Field names are not known**; nothing here says which is which.
+- That the eSkreds drop is picked outside the DB by the tier. The loot slot can't do it (identical
+  across tiers), and nothing in the DB points at the tiered records. Code or another forge entry
+  does, possibly keyed on @25.
+- That an ATK container repack writes the container raw, so the forge's DB entry grows by ~44 MB. It
+  did on SylG5 (docs/14 §6 item 7), and that install played.
+- What `Miter_Omniscience` will look like in play: unchanged from 2026-09-23 (docs/14 §9).
+
+### NOT verified / open
+- **Nothing has been repacked or launched.** The steps are next-session lane 4 step 2, for SylDesk.
+- That ATK's real unpack of the container matches the mimic in more than what its repack reads
+  (extensions for 334 records were inferred). `--sync` after the real unpack settles it, and is step 3.
+- What the engine reads the tier int for (accuracy, damage, perception) is outside the data.
+
+### VERIFIED — the new folder check, and the shared folder (second window, same day)
+- **`forge_inspect.py --folder` against a 10-entry forge with planted faults** (on `D:`) caught all
+  four: a flipped byte, a missing file, a stray `.data`, and an `.ignored` file it rightly skipped.
+- **Against the live forge** (a second read window agreed with the hub; GRB check first, 2 GB
+  cap): `DataPC_patch_01.forge` ↔ `Extracted\DataPC_patch_01.forge\` → **IN SYNC, 2,409 of 2,409,
+  exit 0**, 28 MB peak. It agrees with the hand-written check of the first window.
+- **The three `0_-_Game Bootstrap Settings.data.*.ignored` files** in that folder (32,298,687–688 B,
+  2026-10-09) are byte-identical to `control_`, `control-fixed_` and
+  `ghost-fixed_2048_Game Bootstrap Settings.data` in `D:\GRB_Backups\2026-10-09_pre-startworld\`.
+  Lane 2A read ATK 1.3.1's `ForgeFile.Serialize` the same day and found the forge repack packs only
+  top-level files with whitelisted extensions, so they are never packed. Lane 4's steps move them to
+  `…\2026-10-09_pre-startworld\from-unpack-folder\` anyway, at the hub's request. The move is silent
+  if they are already gone.
+- **Lane 2A's STEP 1 repacks the same forge from the same folder.** Lane 4's steps now start and end
+  on the same three checks: `--folder` IN SYNC, forge `754F960E…`, and the DB `.data` `D0C9A3A7…`
+  (start only). The undo is a byte copy-back, not an ATK repack, so the forge hash returns exactly.
+- `--folder` is stricter than ATK: it counts any top-level file outside `IgnoredExtensions`, while
+  ATK's forge repack takes only the whitelist. A stray non-whitelisted file makes it report NOT IN
+  SYNC although a repack would skip that file. Stated in its docstring.
+
+### Tooling
+- [`../tools/db_patch.py`](../tools/db_patch.py): `--compare` takes an unpack folder on either side,
+  read as the records ATK's container repack would pack. `--compare <forge> <folder>` predicts a
+  repack before it runs. The docstring's "verified on this install" now says SylG5.
+- [`../tools/forge_inspect.py`](../tools/forge_inspect.py): `--folder <dir>` checks ATK's forge-level
+  unpack folder against the forge, entry by entry, by bytes. It streams one entry and one file at a
+  time, exits 1 when out of sync, and skips ATK's ignored extensions. It is a byte check, not a
+  replay of `ForgeFile.Serialize`.
+- [`next-session.md`](next-session.md): lane 4 step 2 rewritten for SylDesk (the SylG5 steps are
+  retired), item 3 answered in the data, a callout, and a line under "On repacking".
+
+### Method note
+**Check the folder before believing it is stale.** The brief said SylDesk's unpack folders were
+stale. The forge-level one turned out byte-perfect, and the real gap was one level down: a DB
+container that was never unpacked. Hashing the folder against the forge turned "redo everything in
+ATK" into one unpack and two commands.
