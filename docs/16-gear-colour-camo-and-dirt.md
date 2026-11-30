@@ -191,6 +191,7 @@ There is **no Blender step and no painting**. The before/after property panels i
 | Retro | — | "works for modded items, but not for vanilla items" |
 | Shadadi_ | headsets | need more than one LOD changed, because helmet and cap variants are separate resources |
 
+<a id="where-they-contradict-each-other"></a>
 ### ⚠️ Where they contradict each other
 
 These are recorded as findings, not resolved:

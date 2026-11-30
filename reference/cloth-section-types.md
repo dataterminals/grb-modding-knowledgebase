@@ -4,7 +4,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 
 > IDs are decimal as they appear in the source. Sections not listed fall through to `UnknownSection` (preserved verbatim by ATK). "sized by" means the section's length is computed from an earlier counter section rather than self-describing.
 
-> **⚠️ This map is complete for ATK, NOT for GRB (verified 2026-08-09).** `MotionSectionFactory.ReadSection` has **64** `case` entries, but a sweep of **156 cloth bodies across 81 GRB cloth resources** found **86 distinct section types in use — 22 of which ATK does not model at all.** Those 22 are real, populated GRB sections that fall through to `UnknownSection`; ATK preserves their bytes but cannot interpret them. Because this KB's section knowledge was transcribed *from ATK*, those 22 have been invisible to every earlier pass. See [Sections GRB uses that ATK does not model](#sections-grb-uses-that-atk-does-not-model) below. **✅ Confirmed 2026-09-18: 13 of the 22 carry the render↔sim mesh mapping** — quantization headers, SIMD copies of the wrap's tangent/binormal bytes, and a per-mapping header and target name. See [the decoded block](#the-44034410-block--decoded-2026-09-18-the-rendersim-mesh-mapping).
+> **⚠️ This map is complete for ATK, NOT for GRB (verified 2026-08-09).** `MotionSectionFactory.ReadSection` has **64** `case` entries, but a sweep of **156 cloth bodies across 81 GRB cloth resources** found **86 distinct section types in use — 22 of which ATK does not model at all.** Those 22 are real, populated GRB sections that fall through to `UnknownSection`; ATK preserves their bytes but cannot interpret them. Because this KB's section knowledge was transcribed *from ATK*, those 22 have been invisible to every earlier pass. See [Sections GRB uses that ATK does not model](#sections-grb-uses-that-atk-does-not-model) below. **✅ Confirmed 2026-09-18: 13 of the 22 carry the render↔sim mesh mapping** — quantization headers, SIMD copies of the wrap's tangent/binormal bytes, and a per-mapping header and target name. See [the decoded block](#the-44034410-block--decoded-2026-09-18-the-rendersim-mesh-mapping). **2026-11-29:** §4389–4393 and §4414 are that mapping's per-group records, so 20 of the 22 now have a known meaning; only §4445 and §4660 remain.
 
 ## Body (rigid) sections
 
@@ -90,7 +90,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 >
 > **§4395 occurs TWICE per `MotionBody`**, paired with the two `ClothProperties` (§4357) blocks, and **both copies are byte-identical** in every body examined. A tool that edits only the first copy will produce an inconsistent resource.
 >
-> ⚠️ **Consequence for the rebind goal: this section is not the rebind lever.** It is a gate, not a binding. Whatever the mappings *are*, their payload is stored elsewhere — see [Sections GRB uses that ATK does not model](#sections-grb-uses-that-atk-does-not-model).
+> ⚠️ **Consequence for the rebind goal: this section is not the rebind lever.** It is a gate, not a binding. Whatever the mappings *are*, their payload is stored elsewhere (it is: the §4374 groups and the per-LOD mapping block, decoded 2026-09-18) — see [Sections GRB uses that ATK does not model](#sections-grb-uses-that-atk-does-not-model).
 
 ## Presets & colliders
 
@@ -117,7 +117,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 
 ## Additional vertices (4561–4565) — small per-triangle point set
 
-⚠️ **Not the render↔sim binding.** An earlier version claimed these bound the render mesh to the sim mesh; that's wrong — the render mesh is a separate, much larger, skeleton-skinned mesh (Walker LOD0: 1816 verts vs 170 sim), and these sections describe only **`A` extra points** (62 on Walker LOD0) bound per sim **triangle** by barycentric coords. Role likely collision (ATK's class name is *"additional collision vertices"*); unconfirmed. The **format** below is byte-exact and stands. Stored as a CSR layout indexed **per sim triangle** (`N` = triangle count). Verified on Walker LOD0 (170 sim verts, 288 tris, `A`=62, `M`=64).
+⚠️ **Not the render↔sim binding.** An earlier version claimed these bound the render mesh to the sim mesh; that's wrong — the render mesh is a separate, much larger, skeleton-skinned mesh (Walker LOD0: 1816 verts vs 170 sim), and these sections describe only **`A` extra points** (62 on Walker LOD0) bound per sim **triangle** by barycentric coords. Role: collision — `UseAdditionalVerticesForCollision` (§4356 byte 18) is set exactly when these sections are present, 20 of 108 bodies (2026-11-30); ATK's class name is *"additional collision vertices"*); unconfirmed. The **format** below is byte-exact and stands. Stored as a CSR layout indexed **per sim triangle** (`N` = triangle count). Verified on Walker LOD0 (170 sim verts, 288 tris, `A`=62, `M`=64).
 
 | ID | Class | Notes |
 | ---: | --- | --- |
@@ -127,7 +127,7 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 | 4564 | `ClothAdditionalVerticesBarycentricCoordinatesParameters` | `SIMDF8` = `{Scale, Offset, Magic}`; `Scale` = per-LOD normalization (`maxStoredWeight/255`), `Magic = Scale·255` (Walker LOD0 0.524, LOD1 0.751 — not a fixed ½) |
 | 4565 | `ClothAdditionalVerticesBarycentricCoordinatesData` | `ushort[M]`, one per additional vert (tail padded `0xFFFF`); decode = split hi/lo bytes, `weight = byte·Scale + Offset` → two of the triangle's barycentric weights (fixed vertex slots, index-buffer order), third = `1−u−v`. Verified: stored ≤ Magic, reconstructed positions inside sim bbox. Open: the exact slot permutation (render mesh / in-game). |
 
-> Present only in some cloths (e.g. `TP_WalkerCoat_Cloth`); many GRB cloths omit 4561–4565 entirely. Triangle `t`'s 3 sim verts are `ClothMeshIndexBuffer(4371)[3t..3t+2]`. These points are **not** the render-mesh binding (the render mesh is separately skeleton-skinned); how the cloth drives the render mesh is an open question — see [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md).
+> Present only in some cloths (e.g. `TP_WalkerCoat_Cloth`); many GRB cloths omit 4561–4565 entirely. Triangle `t`'s 3 sim verts are `ClothMeshIndexBuffer(4371)[3t..3t+2]`. These points are **not** the render-mesh binding (the render mesh is separately skeleton-skinned); the cloth drives the render mesh through the mapping decoded below (2026-09-18); its runtime role is in-game unvalidated — see [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md).
 
 ## Editor metadata (authoring)
 
@@ -158,13 +158,13 @@ Complete `SectionTypeID → class` map **as modelled by ATK** — transcribed di
 
 > **Verified 2026-08-09** by sweeping every `*Cloth*.data` under the game's `Extracted\` tree: **205 files seen, 81 containing real `ClothPackage`s, 156 `MotionBody`s**. Those bodies use **86 distinct section types**; `MotionSectionFactory.ReadSection` handles **64**. The **22** below are populated in real GRB cloths and have **no ATK class** — they fall through to `UnknownSection`.
 >
-> This matters more than a gap in a table: everything this KB knows about cloth sections was transcribed from ATK, so **these 22 have never been looked at.** They are the natural place for the render↔sim mapping that §4395 merely *enables* and §4356 merely *counts*.
+> This matters more than a gap in a table: everything this KB knows about cloth sections was transcribed from ATK, so **these 22 have never been looked at** (as of 2026-08-09; 20 have since been decoded as the mapping — see below). They are the natural place for the render↔sim mapping that §4395 merely *enables* and §4356 merely *counts*.
 
 `V` = sim vertex count, `T` = sim triangle count for the body. "n" = occurrences across the 156-body corpus.
 
 | ID | n | Payload size | Shape |
 | ---: | ---: | --- | --- |
-| **4374** | 333 | 19 B | **mesh-mapping header** — one per mapping (= `MeshMappingsCount`). `i32 renderCount \| i32 ? \| u8 isRenderMapping \| i32 bound (0 = all) \| …` *(decoded 2026-09-18)* |
+| **4374** | 333 | 19 B | **mesh-mapping header** — one per mapping (= `MeshMappingsCount`). `i32 renderCount` (in a LOD↔LOD group: the other LOD's cage vertex count) `\| i32 ? \| u8 isRenderMapping \| i32 bound (0 = all) \| …` *(decoded 2026-09-18)* |
 | **4376** | 333 | 12 B | **position `(u,v)` quantization** `{scale, min, max}` *(2026-09-18)* |
 | **4377** | 333 | 12 B | **position `h` quantization** *(2026-09-18)* |
 | **4379** | 333 | 12 B | **normal `(u,v)` quantization** *(2026-09-18)* |
@@ -235,7 +235,7 @@ exactly the §4356 `MeshMappingsCount` distribution, and `6 + 2·123 + 3·27 = 3
 each of these sections. Exactly one group per body is the render mapping (§4374 byte 8 = `1`) and it is
 *not always the first* (group 1 in 16 bodies). The others map to **another LOD's sim cage** — their first
 `i32` is that LOD's vertex count in all 177, and their §4386, where present, names that LOD's `Sim_…` body.
-That is why `MeshMappingsCount` exceeds the §4395 enabled slots: §4395 enables render mappings only.
+§4395 enables fewer slots than there are groups (one slot for 1–2 groups, two for 3). Which groups those slots gate is not established.
 
 **Still open:** §4374's second `i32` and its last byte (`1` in 112 of 114 render groups; `0` on the Puri
 dress and the Harmony vest).
@@ -243,7 +243,8 @@ dress and the Harmony vest).
 ### §4389–4393 and §4414 — DECODED (2026-11-29): each group's own records
 
 > **Verified on every GRB-layout body under the SylDesk `Extracted\` tree: 60 distinct cloth resources,
-> 114 bodies, 135 LOD↔LOD groups.** Tool: [`tools/clothbind.py`](../tools/clothbind.py). Provenance: the
+> 114 bodies, 135 LOD↔LOD groups** (a smaller corpus than the 81 / 156 sweep above, which read a larger
+> extracted tree). Tool: [`tools/clothbind.py`](../tools/clothbind.py). Provenance: the
 > 2026-11-29 (third) entry in [`meta/research-log.md`](../meta/research-log.md).
 
 The five "not decoded" per-group sections are **that group's records**, so every mapping group is
@@ -267,10 +268,10 @@ This answers three open questions at once:
   tangent and binormal exist only for the render mapping, so they sit at body level (§4403–4410).
 - **What §4414 is.** The per-record render index, written only when the table is not the identity.
 
-> ⚠️ **Editing rule that falls out of this:** a rebind changes the wrap block **and** §4374, §4376–4380,
-> §4386, §4389–4393, §4403–4410 and §4414 together — they are the same numbers stored more than once.
+> ⚠️ **Editing rule that falls out of this:** a rebind changes the wrap block **and** §4374, §4376, §4377,
+> §4379, §4380, §4386, §4389–4393, §4403–4410 and §4414 together — they are the same numbers stored more than once.
 > Change one without the others and the body disagrees with itself. It also changes **one field
-> outside the body**: the LOD's VisualMesh handle, `u8 0 | u64 render-mesh ID`, followed by
+> outside the body**: the LOD's VisualMesh handle (field names from ATK's `VisualMesh`/`LODIndex`, inferred to apply), `u8 0 | u64 render-mesh ID`, followed by
 > `i16 LODIndex | i16 4 | i16 4 | bool | bool`, after the mapping block. Blake's cloth holds Blake's mesh
 > ID there and Ubisoft's Bodark rebind holds Kropotkine's. The pattern is unique in 104 of 114 LOD
 > tails; a writer should confirm the donor mesh's ID rather than take the first hit.
