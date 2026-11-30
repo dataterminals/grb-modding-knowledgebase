@@ -14,7 +14,7 @@ Localization resources sit in **`DataPC.forge`**. Find them with ATK's search ba
 local*us          ← English (US); substitute your language
 ```
 
-English (US) is spread across **seven** containers. Verified from a live `DataPC_patch_01.forge\Extracted` folder (ATK 1.3.4), with the leading numbers that install happened to have:
+English (US) is spread across **seven** containers. Verified from a screenshot of a user's live `DataPC_patch_01.forge\Extracted` folder (ATK 1.3.4, Discord msg `1517910027392909473`), with the leading numbers that install happened to have:
 
 ```
 29523_-_LocalizationPackage_English(US).data
@@ -43,7 +43,7 @@ English (US) is spread across **seven** containers. Verified from a live `DataPC
    <String ID="249162">CryeBaby Precision AVS</String>
    ```
 9. Save, then **compile** the XML in ATK (right-click → Compile).
-10. ⚠️ Repack the folder whose XML you changed.
+10. ⚠️ Repack the folder whose XML you changed (back up `DataPC_patch_01.forge` yourself first; ATK's `Backups\` is not a restore point on a modded install).
 11. ⚠️ Repack `DataPC_patch_01.forge`.
 
 Same inside-out order as everywhere else: inner container first, then the forge ([`07-modding-workflow.md`](07-modding-workflow.md)).
@@ -84,7 +84,7 @@ When all five passed, the diagnosis was a **competing localization entry already
 
 The fix that worked: **pull the XMLs out of all the folders, put them into a single folder, rename that folder so its index is `1`, and repack.**
 
-> **⚠️ Field-reported, mechanism unconfirmed.** This resolved the user's problem, but the fix bundles two changes — consolidating several containers into one, *and* renumbering to `1_-_`. Which of the two did the work was never isolated. It is a genuine data point for the open question in [`08-naming-conventions.md`](08-naming-conventions.md) about whether entry ordering ever reaches the engine, but it does not settle it. Note also that the screenshot of the same user's folder shows the localization containers numbered `29523`…`47602`, not `39` — so the specific number in that quote should not be taken literally.
+> **⚠️ Field-reported, mechanism unconfirmed.** This resolved the user's problem, but the fix bundles two changes — consolidating several containers into one, *and* renumbering to `1_-_`. Which of the two did the work was never isolated. It bears on a question since answered in [`08-naming-conventions.md`](08-naming-conventions.md) (2026-09-16): when two files in one unpack folder share a ClassID, ATK's repack keeps the lowest-numbered and silently drops the rest, which reads as exactly this diagnosis. On its own, though, it does not settle it. Note also that the screenshot of the same user's folder shows the localization containers numbered `29523`…`47602`, not `39` — so the specific number in that quote should not be taken literally.
 
 ## What else this unlocks
 

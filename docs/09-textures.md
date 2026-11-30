@@ -2,7 +2,7 @@
 
 Textures are the most commonly modded GRB asset (retextures, camos, face/skin edits). This doc covers the texture resource model and the practical rules for replacing one.
 
-> **Not everything that looks like a texture is one.** Solid colours, and which parts of an item take the primary or secondary colour, are set by **BuildTables writing material parameters** plus the item's `Mask1Map`. Environmental dirt is **mesh vertex colour**. See [`16-gear-colour-camo-and-dirt.md`](16-gear-colour-camo-and-dirt.md).
+> **Not everything that looks like a texture is one.** Solid colours, and which parts of an item take the primary or secondary colour, are set by **BuildTables writing material parameters** plus the item's `Mask1Map`. Environmental dirt is **mesh vertex colour** (field-reported). See [`16-gear-colour-camo-and-dirt.md`](16-gear-colour-camo-and-dirt.md).
 
 ## The resource types
 
@@ -60,6 +60,11 @@ ATK added **Gamma Settings** to the Texture Viewer (1.3.0): gamma auto-updates o
 3. Author your replacement in an image editor / Blender bake to **match** those properties.
 4. Open the TextureMap in the **Texture Viewer** → **Replace** (or drag-drop the new file onto the entry). Confirm format/gamma in the import dialog; let it generate mips.
 5. Repack the resources forge and test at multiple distances.
+
+> ⚠️ **Back up first.** Copy each forge you will repack outside the install before repacking. On an
+> install that already carries mods, ATK's `Backups\` holds the *oldest* state it saw, not your last
+> good one, so restoring it wipes every installed mod ([`07-modding-workflow.md`](07-modding-workflow.md)).
+
 
 ## Things that commonly go wrong
 

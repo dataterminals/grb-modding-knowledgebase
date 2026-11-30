@@ -38,14 +38,15 @@ file, `bpy.ops` is every menu command, and both are available headless.
 ## What you need
 
 **Blender.** If `doctor` (below) finds it, you're done. Otherwise get it free from
-<https://www.blender.org/download/> or its Steam listing. Any 3.x–5.x should work; the
-tool asks each operator what options it accepts rather than assuming, so version drift
-mostly takes care of itself.
+<https://www.blender.org/download/> or its Steam listing. Blender 3.2 or later (the scripts use
+`temp_override` and colour attributes); verified on 5.2.1 LTS only. The tool asks each operator
+what options it accepts rather than assuming, so version drift mostly takes care of itself.
 
 **Python on your side** — the same one the other tools in `../` use.
 
-If Blender lands somewhere unusual, point at it with `--blender "D:\path\to\blender.exe"`
-or set the `GRB_BLENDER` environment variable.
+If Blender lands somewhere unusual, point at it with
+`python grbblend.py --blender "D:\path\to\blender.exe" selftest` (the flag goes before the command),
+or set the `GRB_BLENDER` environment variable. `doctor` only honours `GRB_BLENDER`.
 
 ---
 
@@ -101,9 +102,9 @@ by hand:
 | It warns when | Because |
 | --- | --- |
 | no UV layer | ATK warns and fills `(0,0)`; shading and tangents go wrong |
-| more than 5 UV sets | GRB meshes carry up to 5 |
+| more than 5 UV sets | ATK's GLB pads to 5; a GRB mesh keeps at most 4 — match the donor's count |
 | no vertex colours | GRB uses them; a mismatch is the classic "corrupted shading" bug |
-| >4 influences per vertex | glTF carries 4 per JOINTS set — the rest are silently dropped |
+| >4 influences per vertex | vanilla garments are `Joint4`; this bridge's export writes extras to a second `JOINTS_1` set, which a `Joint4` donor's format can't carry (`rebind_check.py` flags it) |
 | any unweighted vertices | they will not deform in game |
 | several materials | each becomes its own primitive, each with its own bone limit |
 
@@ -134,6 +135,8 @@ python grbblend.py transfer-weights ^
     --out Poncho_Bound.glb ^
     --with-colors
 ```
+
+(`^` continues a line in cmd.exe; in PowerShell use a backtick, or write it on one line.)
 
 `--source` is the **rigged vanilla garment** exported from ATK. `--target` is your new
 mesh. The tool copies every vertex group across, hooks the new mesh to the donor's rig
@@ -179,8 +182,8 @@ Set `result` to whatever you want reported back as JSON. `bpy`, `bmesh`, and all
 helpers (`describe_scene`, `pick_mesh`, `pick_armature`, `export_glb`, `load_file`,
 `select_only`) are in scope. `--script foo.py` runs a file instead.
 
-Add `--json` to any command for the raw structured report, and `--verbose` to see
-Blender's own console output when something goes wrong.
+Put `--json` (the raw structured report), `--verbose` (Blender's own console output),
+`--blender` and `--timeout` **before** the command: `python grbblend.py --json inspect Coat_LOD0.glb`.
 
 ---
 
@@ -202,7 +205,9 @@ Then press **`N`** in the 3D viewport and click the **GRB** tab. You get:
 - **Transfer Weights to Selected** — the same operation as the CLI, one click. Select your
   new mesh, then shift-select the vanilla garment last so it's active; data flows from
   active to selected.
-- **Export GLB for ATK** — presets tangents, vertex colours and every UV set.
+- **Export GLB for ATK** — presets tangents, vertex colours, every UV set, all bone influences
+  and **+Y Up**, and exports the **whole scene** (delete the vanilla garment first: the add-on's
+  transfer keeps it). See the up-axis note in [`docs/13`](../../docs/13-blender-for-grb.md).
 
 > **Verified 2026-08-31 on Blender 5.2.1 LTS:** all four operators and all three panels
 > register, and the transfer operator runs correctly headlessly — 3 groups moved, armature
@@ -243,7 +248,7 @@ CLAUDE.md rules 1 and 2.
 
 ## What has and hasn't been proven
 
-> **Verified (2026-08-31, this machine):** Blender 5.2.1 LTS runs headless; `io_scene_gltf2`
+> **Verified (2026-08-31, SylG5):** Blender 5.2.1 LTS runs headless; `io_scene_gltf2`
 > is present; the full build → rig → weight-paint → export GLB → import → transfer weights
 > and vertex colours onto a different-topology mesh → re-export → reload → verify path
 > completes with 100% weight coverage and survives the GLB round trip. That is what
@@ -288,6 +293,15 @@ CLAUDE.md rules 1 and 2.
 > **upstream, in `MeshFromGLTF`**, which rebuilds a vertex with `ColorCount` **2** where the
 > original had **3**. That one missing colour channel is the whole cause, and it survives the
 > write because the descriptor is what selects the format.
+>
+> ⚠️ **Corrected 2026-09-09.** The reconstruction is fine. The bridge had left ATK's
+> `DataStorage.ActiveGame` unset, so it read as `BlackFlag`, and that game's import branch nulls
+> `Color2` on skinned meshes. `atk_bridge.arm()` now sets it. With the game set, the importer
+> normalises every skinned GRB mesh to 3 colour and 4 UV channels, so the Walker coat would be
+> written at stride 48, not 36; trimming the padded UVs to the donor's count lands back on
+> `…_Joint4_Col4ub`, stride 36. The format has to come from the donor `.data`:
+> `python ../atk_bridge.py <donor.data> --import new.glb` applies these corrections and reports the
+> resulting format (exit 2 on mismatch). See the 2026-09-09 research-log entry.
 
 > ⚠️ **Two silent-failure paths to know about.** `VertexFormats.GetVertexFormat` returns
 > `VertexFormat.Null` for **any** descriptor not among those 62, and `WriteToFile` assigns it

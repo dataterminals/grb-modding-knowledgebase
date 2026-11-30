@@ -24,7 +24,7 @@ Resource names read roughly as **`<DomainPrefix>_<Subject>_<Identifier>_<Compone
 | `FTP_Head_Angel_NormalMap_PC` | same head, normal-map texture, base (no mip suffix) |
 | `TP_Hair_CornRawA_LOD0` | third-person Hair "CornRawA", highest-detail mesh |
 | `TP_Hair_CornRawAForGoggles_LOD2` | same hair, *goggles-compatible* variant, LOD2 |
-| `WG_HK_USP45_Receiver_LOD0` | weapon-gameplay HK USP45, Receiver part, LOD0 mesh |
+| `WG_HK_USP45_Receiver_LOD0` | gunsmith-model HK USP45, Receiver part, LOD0 mesh |
 | `WI_HDG_P12_Main` | weapon-item handgun "P12", Main component definition |
 | `UI_HDG_P12_Map` | UI icon/map for the P12 handgun |
 
@@ -33,9 +33,9 @@ Resource names read roughly as **`<DomainPrefix>_<Subject>_<Identifier>_<Compone
 | Prefix | Inferred meaning | Seen in |
 | --- | --- | --- |
 | `TP_` | **Third-Person** model (the world/character model) | hair, body, gear meshes |
-| `FTP_` | **F**ace/**F**emale **T**hird **P**erson (appears on `Head` resources) | heads, face textures |
-| `WG_` | **Weapon — Gameplay** definition / its meshes | `DataPC_extra_patch_01`, resources |
-| `WI_` | **Weapon — Item / Inventory** definition | `DataPC_patch_01` |
+| `FTP_` | **F**emale **T**hird **P**erson, most likely (not face-specific) | heads, hair, pants, holsters, cloth |
+| `WG_` | the **gunsmith** (menu) weapon model and its tables — field-reported 2026-10-06 ([`weapon-attachments.md`](../reference/weapon-attachments.md)); this page first guessed "gameplay" | `DataPC_extra_patch_01`, resources |
+| `WI_` | the **in-world** weapon (what you carry and see in the field) — field-reported, as above; this page first guessed "inventory" | `DataPC_patch_01` or base `DataPC` |
 | `UI_` | **User Interface** asset (icons, maps) | inventory icons |
 | `ENV-` | **Environment** asset (props, goods) — note dash-separated style `ENV-SPE-Props-…`, `ENV-GLO-PRO-Goods-…` | `DataPC_Resources.forge` |
 | `RA01_`, `MQ_ACT…`, `milM_Act_` | mission/AI/animation data (campaign, quests, locomotion acts) | `DataPC_patch_01` |
@@ -152,7 +152,7 @@ Field reports do not fully agree, and no controlled test had been run:
 - *"One of my vests wouldn't show either — it only showed the UI until I renumbered the vest it replaces. After that I was able to use the modded vest."* (msg `1533008421249482883`)
 - *"all these mods work fine for me even without renumbering"*, and separately, people who *"had issues even when they did the renumbering"* (msgs `1533475170650685440`, `1533475558418157600`)
 
-The disk-collision mechanism above explains the first report without any engine involvement (a colliding copy clobbering an entry the mod needed). The one place ordering could plausibly reach the engine is **two entries with the same real ID inside one forge**, where write order — which the leading number controls — would decide the winner. Vanilla forges contain **zero** duplicate IDs, and peer-forge priority is still open ([`06-game-load-and-reassembly.md`](06-game-load-and-reassembly.md)).
+The disk-collision mechanism above explains the first report without any engine involvement (a colliding copy clobbering an entry the mod needed). The one place ordering could plausibly reach the engine is **two entries with the same real ID inside one forge**, where write order — which the leading number controls — would decide the winner. Vanilla forges contain **zero** duplicate IDs, and peer-forge priority was still open when this was written — since answered for patch slots from the exe (2026-10-04: one list sorted by priority, `_patch_NN` = 1 + NN, ties to the forge opened last; [`06-game-load-and-reassembly.md`](06-game-load-and-reassembly.md)).
 
 A **second, independent field case** points the same way. A user's localization edits compiled and repacked correctly but never appeared in-game; the diagnosis was a competing entry already sitting in the patch forge — *"you still got the one that starts with 39 in patch01 which is overwriting your edited ones … look at the numbers"* — and the fix that worked was to consolidate the XMLs into a single container **renumbered to `1_-_`**. See [`12-localization-and-text.md`](12-localization-and-text.md). Note this fix bundles *consolidation* with *renumbering*, so it still doesn't isolate the variable — but it is the second report in which changing the leading number coincided with a change in in-game behaviour, and it is the strongest reason to take the practice seriously rather than treat it as pure superstition.
 

@@ -23,7 +23,7 @@ Half of Blender's difficulty is that it names familiar things differently.
 | Weight painting | **Weight Paint mode** | Same thing, and it edits vertex groups. |
 | Binding a mesh to a rig | **Armature modifier** | A modifier on the mesh pointing at the armature. Without it, the weights exist but nothing moves. |
 | Material / skin | **Material** | GRB cares how many you have — each becomes a separate draw primitive. |
-| UV map | **UV map** | Same word. GRB allows up to 5 per mesh. |
+| UV map | **UV map** | Same word. ATK's GLB carries 5 (padding the absent ones); a GRB mesh keeps at most 4. |
 | Smoothing groups | **Shade Smooth / Auto Smooth** | Different mechanism, same purpose. |
 | The model file | **`.blend`** | Your working file. Not what the game eats — that's GLB. |
 
@@ -107,8 +107,11 @@ undoable (`Ctrl+Z`), but know which way round it goes.
 1. **Import a GLB** — File → Import → glTF 2.0. This is what ATK gives you.
 2. **Frame it** — `Numpad .`
 3. **Look at its vertex groups** — Properties → green triangle → Vertex Groups. For a GRB
-   garment this list *is* the bone list.
-4. **Look at its UV maps** — same panel, just below. GRB allows up to 5.
+   garment this list *is* the bone list. Expect most names to be bare numbers (220 of the Walker
+   coat's 271 joints): ATK writes a bone whose name its dictionary lacks as the CRC32 of that
+   name, so the number *is* the bone. Don't rename these groups.
+4. **Look at its UV maps** — same panel, just below. Match the donor's real count, read from its
+   vertex format (ATK pads its GLB to 5; a GRB mesh keeps at most 4).
 5. **Check vertex colors** — same panel, Color Attributes. **GRB uses these**; a mesh
    missing them imports with corrupted-looking shading.
 6. **Enter Weight Paint mode** — select the mesh, mode dropdown → Weight Paint. Pick a
@@ -120,23 +123,35 @@ undoable (`Ctrl+Z`), but know which way round it goes.
 9. **Transfer weights** — the GRB add-on's button, or Object → Link/Transfer Data →
    Transfer Mesh Data.
 10. **Export a GLB** — File → Export → glTF 2.0, or the add-on's *Export GLB for ATK*
-    button, which presets the options ATK wants.
+    button, which presets tangents, colours, every UV set, all bone influences and **+Y Up**,
+    and exports the **whole scene** (delete the vanilla garment first: the add-on's transfer
+    keeps it; the CLI drops it unless `--keep-source`).
+
+    **Up axis.** ATK's importer takes GLB coordinates as they are, with no y-up turn. GRB mesh
+    space is x = left, y = back, z = height above the ground, in metres (verified 2026-11-29: a
+    placeholder exported y-up landed in ATK with its height on y). +Y Up undoes Blender's own
+    import turn, so it suits a mesh lined up with a donor imported from ATK's GLB *(inferred:
+    assumes ATK's exporter writes the frame its importer reads)*. A mesh modelled directly in
+    GRB's frame needs +Y Up off — `export_glb(path, export_yup=False)`, as
+    [`examples/poncho-rig/placeholder_poncho.py`](../examples/poncho-rig/placeholder_poncho.py) does.
 
 ---
 
 ## GRB's rules, condensed
 
 These come from [`10-meshes-and-skeletons.md`](10-meshes-and-skeletons.md). The
-[GRB add-on](../tools/blender/README.md) checks all of them for you, live.
+[GRB add-on](../tools/blender/README.md) checks UV sets, vertex colours and material count live,
+and influences and unweighted vertices behind **Check Weights**. Matching the donor and doing
+every LOD are on you.
 
 | Rule | Why |
 | --- | --- |
-| **Keep UV maps.** Up to 5. | Missing UVs → ATK fills `(0,0)` and shading breaks. |
+| **Keep UV maps.** Match the donor's count (at most 4 in a GRB mesh). | Missing UVs → ATK fills `(0,0)` and shading breaks. |
 | **Keep vertex colors.** | GRB reads them. This is the classic corrupted-import bug. |
-| **≤4 bone influences per vertex.** | glTF carries 4 per JOINTS set; extras are silently dropped. |
+| **≤4 bone influences per vertex.** | Vanilla garments are `Joint4`. Blender's stock glTF export drops anything past four; this repo's add-on and `export_glb()` write the extras to a second `JOINTS_1` set instead, which a `Joint4` donor's format can't carry (`rebind_check.py` flags it). |
 | **No unweighted vertices.** | They will not deform. Ever. |
 | **Watch the material count.** | Each material becomes a primitive with its own bone limit. |
-| **Match the donor.** | Same UV sets, same vertex-color usage, same skeleton, similar vertex budget as the mesh you're replacing. |
+| **Match the donor.** | Same UV sets, same vertex-color usage, same skeleton, similar vertex budget as the mesh you're replacing — counts read from the donor's vertex format (ATK's Import Options footer or `atk_bridge.py`), not from Blender. |
 | **Do every LOD.** | Replace only LOD0 and your asset reverts to the old shape at distance. |
 
 > **The one number to watch:** after any weight transfer, *how many vertices ended up with

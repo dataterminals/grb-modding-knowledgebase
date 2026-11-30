@@ -31,7 +31,7 @@ VAR_<n>-<slot>_solidColor_<nn>-<Colour>.BuildTable        (pattern)
 
 > "each solid color slot is connected to each gear slot, and if you wish to change "Olive Drab" lets say, and have it apply to all gear slots, you will have to make the change in all the respective files. It's not hard, but its tedious." — SamiPuma
 
-The same container holds the animations that [`../reference/hex-item-swaps.md`](../reference/hex-item-swaps.md#variant-c--re-identify-a-resource-animation-swaps) swaps. **Backpacks are elsewhere**: their colours and per-camo secondaries are in **`26_-_Backpack_Bivuoac`**, also in `DataPC_patch_01`. A user who could only find olive and black in the Katya tables was pointed there and confirmed it (2026-10-07).
+The same container holds the animations that [`../reference/hex-item-swaps.md`](../reference/hex-item-swaps.md#variant-c--re-identify-a-resource-animation-swaps) swaps. **Backpacks are elsewhere**: their colours and per-camo secondaries are in **`26_-_TP_BackPacks_Bivouac`**, also in `DataPC_patch_01`. A user who could only find olive and black in the Katya tables was pointed there and confirmed it (2026-10-07).
 
 ### What the table looks like (verified as literal text, hashes verified)
 
@@ -102,6 +102,10 @@ The last three CRC32s are **computed from the names**, not seen in a file. They 
 
 ### The procedure (SamiPuma, condensed)
 
+> ⚠️ **Every procedure on this page ends in a repack.** Copy each forge you will repack outside the
+> install first. On a modded install ATK's `Backups\` holds the *oldest* state it saw, so restoring it
+> wipes every installed mod ([`07-modding-workflow.md`](07-modding-workflow.md)).
+
 1. In `DataPC_patch_01.forge`, unpack `##_-_MIS_Y2E4_Katya_Maksimov.data` and search inside it for `solidcolor`.
 2. Double-click the colour/slot BuildTable you want, press **Save**, and open the sibling `.xml`.
 3. Search for `Layer2-Detail1-zColor` and look up to its `BuildColumn Index`. Do the same for `Layer2-Detail4-Color`.
@@ -119,7 +123,7 @@ The last three CRC32s are **computed from the names**, not seen in a file. They 
 - **Turning camo off entirely.** In the backpack tables, "each build row contains a modifier entry in which setting 0 or 1 would turn another entry on or off … setting that to 0 takes off camo no matter what". *(Field-reported, SamiPuma; no XML shown.)*
 - **Weapons are unmapped.** Where weapon solid colours live: "I've never looked into it" (SamiPuma, 2026-03-24).
 - **Emissive colour** (NVG and helmet lights) is a separate lever: open the `*_emissive.material` as XML and edit the `XYZ` of **"color 5"**. Many helmets share one emissive material ID, so the colour can leak between them. Re-log while wearing the edited one, or give it its own material ID in both the XML's top line and the `.mesh`'s material list. *(Field-reported, SamiPuma, 2025-08-22.)*
-- **Camo patterns themselves** are textures: "replace the camo jpg of another camo in game" (SamiPuma). This matches the resource-only fingerprint in [`../reference/mod-anatomy.md`](../reference/mod-anatomy.md) and the texture rules in [`09-textures.md`](09-textures.md). SamiPuma's separate secondary-colour tutorial for camos edits the `26_-_Backpack_Bivuoac` tables instead (thread `1477853343136092200`, not yet absorbed).
+- **Camo patterns themselves** are textures: "replace the camo jpg of another camo in game" (SamiPuma). This matches the resource-only fingerprint in [`../reference/mod-anatomy.md`](../reference/mod-anatomy.md) and the texture rules in [`09-textures.md`](09-textures.md). SamiPuma's separate secondary-colour tutorial for camos edits the `26_-_TP_BackPacks_Bivouac` tables instead (thread `1477853343136092200`, not yet absorbed).
 
 ---
 
@@ -153,7 +157,7 @@ That is **three colour streams** (`Col1s`, `Col1ub`, `Col4ub`) and three UV sets
 1. The mod has to be built properly: "clothes should have all 5 LODs from LOD0 to LOD4 … and you cannot just copy lod to lod". The five tiers are real; see [`08-naming-conventions.md`](08-naming-conventions.md).
 2. Export the **LOD0** mesh to GLB and open it in Blender.
 3. Paint the **first three vertex colour channels black**: `Col`, `_COLOR_1`, `_COLOR_2`.
-4. Export a GLB with the ATK operator profile for **Blender 4.0** (he used 4.0.3; "newer seems to have problems").
+4. Export a GLB with what he calls the "ATK operator profile" for **Blender 4.0** (undefined in the thread; presumably a saved glTF-export preset, *inferred*) (he used 4.0.3; "newer seems to have problems").
 5. In ATK, replace the mesh with the new GLB, **selecting the first three vertex colours**, and save.
 6. "**YOU DO THIS ONLY IN LOD0** … LOD0 controls dirt and weather effects, other LODs give you camo on top, like layers."
 7. Repack.
@@ -165,7 +169,7 @@ He says painting is selective: "you can even control, where dirt stick and where
 FlawlyBoy pointed out at once that painting black kills **dynamic patches** (the swappable insignia). jur3uk's diagnosis: "dynamic patches and dirt reside on the same channel, they cannot work together as black is interpreted as alpha." His workaround:
 
 1. Duplicate the working LOD0 mesh, set **only `_COLOR_2`** to black on the duplicate, and give it a **new ID**.
-2. Reference the duplicate in the item's BuildTable wherever its LOD0 or LODSelector is referenced. This adds a second mesh, the same way [`../reference/buildtable-xml.md`](../reference/buildtable-xml.md#procedure--add-an-object-to-an-item-spncryn) adds a scrim.
+2. Reference the duplicate in the item's BuildTable wherever its LOD0 or its `LODSelector` (the resource that groups an item's LOD meshes and picks one by distance) is referenced. This adds a second mesh, the same way [`../reference/buildtable-xml.md`](../reference/buildtable-xml.md#procedure--add-an-object-to-an-item-spncryn) adds a scrim.
 3. Two identical meshes Z-fight. Offset the dirt mesh slightly (e.g. `0.001` on Z, or scale it up a touch).
 4. Repack. It can be applied to other LODs too, "to achieve proper dirt effects on distant AI teammates".
 
@@ -199,7 +203,7 @@ These are recorded as findings, not resolved:
 1. **Same operation, opposite stated purpose.** A and C both touch only LOD0 and both import Vertex Color 0–2. A paints them black to make gear *take* dirt. C re-imports them unedited and calls it *removing* dirt. Mauricio's report under C describes dirt arriving gradually instead of instantly, which reads more like *fixing* dirt than removing it.
 2. **Which channel carries dirt.** A paints all three. B says dirt and patches share `_COLOR_2`. Elsewhere on the server, FlawlyBoy says "paint vertex color 2 and col black" (msg `1331412318416015410`), and YourMomsChestHair says "Painting that area white in the vertex paint on colors 1 and 2" (msg `1332105779624415333`). Neither was read in context.
 3. **LOD0 only, or not.** A says "ONLY IN LOD0". B says apply it to other LODs for distant teammates. C says LOD0 only, except headsets.
-4. **Tooling.** A requires Blender 4.0.3. C needs no Blender.
+4. **Tooling.** A was done in Blender 4.0.3 ("newer seems to have problems"). C needs no Blender.
 
 **What this KB can say:** technique C is an ATK round-trip, and the round-trip is **not identity**. It changed vertex count, bone count and scale on the one mesh shown. Whatever C does, it does through what ATK writes back for the three colour streams, and it's plausible that A and C land on similar colour data from different directions. *(Inferred, untested.)* The check is cheap and offline: export, re-import, and diff the three colour streams of a vanilla LOD0, a mod's LOD0, and both after the round-trip. It's on the lane-1 check list in [`../meta/next-session.md`](../meta/next-session.md).
 
