@@ -7296,20 +7296,40 @@ running.
 - **The unpack folders.**
   - `Extracted\DataPC_patch_01.forge\` matches the live forge (its PrefetchInfo equals the live
     table byte for byte). It also holds three 32 MB `0_-_Game Bootstrap Settings.data.*.ignored`
-    files from 2026-10-09.
+    files from 2026-10-09. They are rebuilt variants of entry 0x800 (the 2026-10-09 controls and the
+    Ghost Room start world), all numbered `0_-_` like the real entry.
   - **`Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` is stale.** Its files date from
     2025-10-23, and its PrefetchInfo is 4,135 B against the live 4,173 B. It still holds July's
     `90001_-_Cloth_FTP_Kilt.data` and `90002_-_Cloth_0X193A6210EB9.data`, written with the `0`
     header. A repack from that folder would put them back in.
+- **What ATK's forge repack packs** (`ForgeFile.Serialize`, ATK 1.3.1, decompiled with `ilspycmd -t`):
+  - only the folder's **top-level** files (`GetFiles("*.*")`, no recursion);
+  - and of those, only the ones ending in `.data`, `.metafile`, `.prefetchinfo`, `.193`, `.4090`,
+    `.4088`, `.rawmip`, `.deletedfilesmanifest` or `.prefetchingmanifest`, case-insensitive;
+  - ordered by the integer before `_-_`.
+
+  So the three `.ignored` files and the `Backups\` / `Extracted\` subfolders are never packed. July's
+  `90001`/`90002` `.data` files are.
 
 ### VERIFIED — STEP 1 and the encoder test, built and checked offline (not run)
 `D:\GRB_Backups\2026-11-30_lane2a\`:
 - `source\`: the 8 extracted containers, byte for byte as they sit in the live forges, and the four
   145 tables.
-- `S1_gravity\`, `E1_encoder\`, `prefetch\`: the test files.
+- `S1_gravity\`, `E1_encoder\`, `C0_vanilla\` (the control: the vanilla containers under the
+  drop-in names), `prefetch\`: the test files.
 - `build\`: `build_lane2a.py`, which rebuilds every test file from `source\` with the repo tools'
-  own CLIs and logs each command, and `verify_lane2a.py`.
-- `README.md` with the keyboard steps, and `SHA256SUMS.txt`, which covers 34 files.
+  own CLIs and logs each command (a second run reproduced every file byte for byte), and
+  `verify_lane2a.py`.
+- `README.md` with the keyboard steps, and `SHA256SUMS.txt`, which covers 38 files.
+- **The steps start and end on IN SYNC folders**, at the hub's request: lane 4 repacks
+  `DataPC_patch_01` from the same unpack folder.
+  - Each test is "put in", repack, launch, "take out".
+  - "Take out" restores both forges, deletes the two cloths, and copies the vanilla PrefetchInfo
+    back from `source\prefetch\`, checking its hash.
+  - `forge_inspect.py --folder` (lane 4's check) is the bookend at both ends, and also the
+    landing check after a repack.
+  - Both blocks were dry-run on a mock install in a scratch folder. The folders came back identical,
+    and the undo hashes match.
 
 - **S1 (STEP 1):** both kilt cloths with gravity `(0,0,−10)` → `(0,0,+10)` in all 8 places per cloth,
   one build per family, from that family's base copy. Each differs from its source in exactly **8
@@ -7332,7 +7352,8 @@ running.
 - **Prefetch:** each patch forge's live table with the two kilt records copied in from its own base
   forge (`prefetch_write.py`): 2,407 → 2,409 and 113 → 115 records. Every existing record is
   byte-identical.
-- **`verify_lane2a.py`: 126 of 126 checks pass.** Among them:
+- **`verify_lane2a.py`: 134 of 134 checks pass.** Among them:
+  - `C0_vanilla` is the source byte for byte, and the writer rebuilds each vanilla source exactly;
   - container framing and the 32768 size fields;
   - the metadata table matching the walk;
   - `SoftBodySettings` and `LiteRagdoll` byte-identical to vanilla;
@@ -7358,8 +7379,10 @@ running.
   new patch entry with its prefetch record, the gravity edit, or our encoder's mapping: all of it is
   STEP 1 / E1, at the keyboard.
 - Which family's copy the game reads (S1b answers it).
-- Whether ATK's repack picks up the `*.ignored` files in the `DataPC_patch_01` unpack folder. The
-  README says to move them out, whichever is true.
+- ~~Whether ATK's repack picks up the `*.ignored` files in the `DataPC_patch_01` unpack folder.~~
+  Answered above from ATK's source: it doesn't.
+- `forge_inspect.py --folder` is lane 4's addition, not on this branch. The README's bookends need it
+  merged first.
 - The Bodark Bootstrap-patch comparison used the stale unpack, not the live entry.
 - `clothwrap --diagnostic` changes the tail block's cage indices but not §4393's triangle per
   record. A collapse test built with it may show nothing even if the mapping is read (noted at

@@ -576,13 +576,23 @@ has never been validly tested.
 > `D:\GRB_Backups\2026-11-30_lane2a\`. Its `README.md` has the exact keyboard steps, the hashes and
 > what to look for, and `SHA256SUMS.txt` covers every file. In short:
 >
+> **Every test starts and ends on vanilla forges with unpack folders that
+> `forge_inspect.py <forge> --folder <unpack>` (lane 4's check) reports IN SYNC.** Lane 4's test
+> repacks `DataPC_patch_01` from the same folder, so the README's "take a test out" block puts the
+> PrefetchInfo back explicitly, from `source\prefetch\`, and checks its hash. Between those two
+> checks, "IN SYNC" against the *repacked* forge proves the cloths and the PrefetchInfo landed byte
+> for byte. The put-in/take-out blocks were dry-run on a mock install: folders back to identical.
+>
 > 0. **Prepare.**
 >    - Back up the live `DataPC_patch_01.forge` (831,782,912 B, SHA-256 `754F960E…8D75`) and
 >      `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` (42,663,936 B, `FDC8EF01…84CC`).
->    - Move three `0_-_Game Bootstrap Settings.data.*.ignored` leftovers out of
->      `Extracted\DataPC_patch_01.forge\`. That folder is otherwise in sync.
+>    - `Extracted\DataPC_patch_01.forge\` is in sync. Its three
+>      `0_-_Game Bootstrap Settings.data.*.ignored` leftovers can stay: ATK's repack only takes
+>      `.data` / `.metafile` / `.prefetchinfo` / `.193` / `.4090` / `.4088` / `.rawmip` /
+>      `.deletedfilesmanifest` / `.prefetchingmanifest` (`ForgeFile.Serialize`, decompiled).
 >    - **Rename the stale `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` and
->      re-extract it.** It is from 2025-10-23 and still holds July's broken `90001`/`90002` cloths.
+>      re-extract it.** It is from 2025-10-23 and still holds July's broken `90001`/`90002` cloths,
+>      which as `.data` files ATK *would* pack.
 > 1. **S1a — both forges.** Put each family's two `1_-_Cloth_*.data` (gravity `(0,0,+10)` in all 8
 >    places per cloth) and its `.PrefetchInfo` into its unpack folder. Repack both, hash-check that
 >    the entries landed, launch, and wear the Tactical Kilt (male or female; both cloths are
@@ -593,8 +603,8 @@ has never been validly tested.
 > 3. **E1 — the encoder:** the same placement, with the kilt's LOD0 and LOD1 **re-encoded from their
 >    own meshes**. It should look and move exactly like vanilla, which is meaningful only after S1a's
 >    hem rode up.
-> 4. **C0 — only if S1a hangs:** the vanilla cloths as the same new entries with the same prefetch
->    records. This separates "override path refused" from "edit refused".
+> 4. **C0 — only if S1a hangs:** the vanilla cloths (`C0_vanilla\`) as the same new entries with the
+>    same prefetch records. This separates "override path refused" from "edit refused".
 >
 > **Changed from July's staging, and why:**
 > - **The kilt cloths are new entries in both patch forges.** The 2026-10-08 update left them out of
