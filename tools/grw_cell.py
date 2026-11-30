@@ -8,12 +8,13 @@ reach, and writes files for an ATK unpack folder of the host's _patch_01 forge.
 
     python grw_cell.py port Cell02757_DataBlock --host Cell45147_DataBlock \
         --patch-forge "D:/GRB_Backups/.../DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge" \
-        --anchor -4651.07,6228.54 --offset -4,24 \
-        [--ground grid.npy --ground-origin -4801,6078 --ground-step 0.5] [--census DIR] -o out_dir
+        --anchor=-4651.07,6228.54 --offset=-4,24 \
+        [--ground grid.npy --ground-origin=-4801,6078 --ground-step 0.5] [--census DIR] -o out_dir
 
 --patch-forge must be the VANILLA patch forge (a backup): its 145 table is the base, and its entry
 count numbers the output files (<145 index>_-_PrefetchingFileInfos.PrefetchInfo, then the host cell,
-then one file per new entry). Copy the output over the unpack folder and repack with ATK.
+then one file per new entry). Copy the output over the unpack folder and repack with ATK, after a verified backup of
+the live patch forge (not ATK's Backups\\, which on a modded install holds the oldest state).
 
 RULES IT APPLIES (each learned in game or measured on both installs):
 - a GRW cell's GridCell activates Objects[:NumberOfObjectsToActivate]; those are brought
@@ -45,6 +46,7 @@ with diffuse/normal from the GRW TextureSet, the path proven in game (W6b). --ma
 grw_materials.convert_pair (not yet tested in game).
 
 READ-ONLY on both installs; writes only -o. Caps its own memory (--max-mb, default 2000).
+Install paths default to SylDesk's (Wildlands on D:\\SteamLibrary, GRB on H:\\SteamLibrary).
 """
 import sys, os, struct, glob, collections, argparse, zlib
 

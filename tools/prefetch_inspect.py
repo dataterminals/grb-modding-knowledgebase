@@ -32,7 +32,8 @@ vanilla forges (2026-10-10). Vanilla frames end on the last block's last byte: t
 is no closing `u8 0` (an earlier note said there was), and no vanilla block is stored
 raw. `unwrap()` still accepts both, treating comp == uncomp as raw. The 3-byte tail is
 `01 00 00` on every gear record looked at and `04 00 00` on the weapon parts in
-OrphanCells' cell record - its meaning is not established. Not every record starts
+OrphanCells' cell record, and on each cloth's record, whose single item is its
+garment's LODSelector (kilts, Bodark; 2026-11-30) - its meaning is not established. Not every record starts
 `u16 0`: in MaungaNui_Split_patch_01, 893 of 1402 do (and are exactly 4 + 11k bytes); the
 other 509 start with 1..7+ and are longer (Cell45147_DataBlock: `01 00 01 00 …`, 5099 B,
 with ID-like u64s inside). That first u16 looks like a group count, but the grouped layout

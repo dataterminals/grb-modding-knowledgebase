@@ -189,7 +189,8 @@ def folder_sync(path, folder):
     ForgeFile.Serialize, and it is the stricter of the two. Any top-level file
     outside ATK's IgnoredExtensions counts, while the forge repack packs only a
     whitelist (.data .metafile .prefetchinfo .193 .4090 .4088 .rawmip
-    .deletedfilesmanifest .prefetchingmanifest, read by lane 2A, 2026-11-30).
+    .deletedfilesmanifest .prefetchingmanifest, read from ATK 1.3.1's
+    ForgeFile.Serialize, 2026-11-30).
     So a stray .txt makes this say NOT IN SYNC though a repack would skip it.
     Subfolders (ATK's nested Extracted\\) are not read. See meta/research-log.md
     2026-11-30."""

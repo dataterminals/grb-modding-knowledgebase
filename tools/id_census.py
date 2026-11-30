@@ -6,8 +6,8 @@ share, classified by whether they name the same object. Read-only on the forges.
     python id_census.py scan     <install dir> <out dir> [--skip-dir Extracted]
     python id_census.py classify <grw scan dir> <grb scan dir> <grw install> <grb install> <out dir>
 
-Wildlands containers are LZO: set GRB_ATK to the ATK folder (for Libs/lzo.dll),
-as for data_inspect.py. Breakpoint's Oodle DLL is found in the install.
+Wildlands containers are LZO: ATK's Libs/lzo.dll is found by atk_bridge's ATK
+search ($GRB_ATK overrides), as for data_inspect.py. Breakpoint's Oodle DLL is found in the install.
 
 `scan` reads only each container's metadata block, a few KB per forge entry, so
 it is fast even on a spinning disk. On 2026-10-10 it took 42 s for Breakpoint and

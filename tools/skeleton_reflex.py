@@ -11,7 +11,8 @@ re-bindable by weight-painting, which makes it a route for putting motion onto a
 NEW mesh.
 
     # every skeleton in an install, ranked by how much physics it carries
-    python skeleton_reflex.py "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint"
+    python skeleton_reflex.py "<install>" --oodle "<install>\\oo2core_7_win64.dll"
+    #   (for a folder the Oodle search starts one level up, so pass --oodle)
 
     # one forge
     python skeleton_reflex.py DataPC.forge

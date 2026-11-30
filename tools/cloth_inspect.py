@@ -7,10 +7,10 @@ which mesh + LOD each is bound to (the Sim_<Mesh>_LOD<n> body name), and how big
 simulated "cage" mesh is.
 
 Reskin reality check: the VISIBLE garment is a SEPARATE, larger, skeleton-skinned mesh
-that follows the low-res sim cage via a stored wrap. That wrap is decoded on paper but
-NOT yet validated in-game, so rebinding a brand-new visible mesh is unsolved for GRB.
-What works today: reshape the vanilla garment while keeping the sim cage's points in the
-same order (constraints are addressed by cage-vertex index).
+that follows the low-res sim cage via a stored mapping. The mapping is decoded and checked
+offline (clothmap.py) and clothbind.py writes a new one, but no rebound cloth has been
+loaded in game yet (first test staged). Reshaping the vanilla garment while keeping the
+cage's points in order is untested too.
 
     python cloth_inspect.py  yourcloth.Cloth          # or a cloth .data
     python cloth_inspect.py  clothA.Cloth  clothB.Cloth   # compare two
@@ -73,7 +73,8 @@ def _describe_body(body, lod_index):
         L.append(f"      drives the visible mesh: {target}")
     if mc.uses_barycentric(body):
         L.append("      (+ 'additional-vertices' sections 4561-4565: a small per-triangle")
-        L.append("       point set, likely collision - NOT the visible-mesh binding.)")
+        L.append("       point set, collision vertices (UseAdditionalVerticesForCollision) -")
+        L.append("       NOT the visible-mesh binding.)")
     return L
 
 
@@ -103,9 +104,9 @@ def report(path):
     L.append("")
     L.append("  Reskin note: the sizes above are the low-res SIMULATION CAGE. The visible")
     L.append("  garment is a separate, larger, skeleton-skinned mesh that follows the cage")
-    L.append("  via a stored wrap (decoded on paper, NOT yet validated in-game). Rebinding a")
-    L.append("  brand-new mesh is unsolved for GRB; reshaping the vanilla garment while")
-    L.append("  keeping the cage's points in the same order is the route that works today.")
+    L.append("  via a stored mapping (decoded and re-encodable offline: clothmap.py,")
+    L.append("  clothbind.py). No rebound or reshaped cloth has been loaded in game yet;")
+    L.append("  the first tests are staged (meta/next-session.md, lane 2 STEP 1).")
     return "\n".join(L) + "\n"
 
 

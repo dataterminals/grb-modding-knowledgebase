@@ -24,7 +24,7 @@ them by converting each Wildlands twin and comparing the result with Breakpoint'
                             ResetData names one gets a null ResetData
 
 Read-only on both installs. Install paths: --grw / --grb, $GRW_INSTALL / $GRB_INSTALL, or the
-defaults below. Standard library only (+ the game's Oodle DLL, ATK's lzo.dll for Wildlands blocks,
+SylDesk defaults below (Wildlands on D:\\SteamLibrary, GRB on H:\\SteamLibrary). Standard library only (+ the game's Oodle DLL, ATK's lzo.dll for Wildlands blocks,
 through data_inspect). Caps its own memory (--max-mb, default 1500) and streams forges entry by entry.
 
 As a library:  decode(payload, "grw"|"grb") -> Obj tree;  encode(obj, game) -> bytes;

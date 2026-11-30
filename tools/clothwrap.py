@@ -5,8 +5,8 @@ clothwrap.py - read and experiment with a GRB cloth's render<->sim WRAP.
 Background (see docs/11-cloth-and-physics.md):
 A GRB physics garment is two meshes - a low-res *simulation cage* and the high-res
 *visible mesh*. The visible mesh follows the cage via a stored "wrap": one 20-byte
-record per bound visible vertex, each binding it to 3 nearby cage (sim) vertices
-plus weights. This tool locates that wrap and can produce DIAGNOSTIC test cloths
+record per bound visible vertex, each binding it to 3 cage (sim) vertices plus
+quantized (u, v, h) coordinates on that triangle. This tool locates that wrap and can produce DIAGNOSTIC test cloths
 that deliberately mis-point the wrap, so you can confirm in-game that the wrap
 really drives the visible mesh (a decisive check before building a full reskin
 encoder). It also just inspects the wrap.
@@ -22,12 +22,14 @@ Record layout - CORRECTED 2026-09-18, now fully decoded by clothmap.py:
   entry of the per-render-vertex table, and every other "flag" is the previous
   record's trailing 1. The three sim indices sit at the SAME absolute bytes under
   either framing, so --diagnostic always edited what it meant to. It still does
-  NOT rebind a new mesh - use clothmap.py to read the mapping; an encoder is next.
+  not rebind a new mesh itself: `clothbind.py bind` writes the mapping and --pack
+  puts that .Cloth into a container.
 
 Input/output: a cloth **.data** (the entry ATK writes when you unpack a forge; pass
 `--oodle <oo2core_7_win64.dll>`) or a decompressed **.Cloth**. When the input is a
-.data, the output is a drop-in .data (rebuilt as a proper Oodle-compressed
-.data — raw/uncompressed blocks parse in ATK but crash GRB at load) — put it back in your unpacked forge folder under the SAME filename
+.data, the output is a drop-in .data (rebuilt as Ubisoft builds it: Mermaid SuperFast, a block kept raw unless it
+shrinks >= 10 %; July's "raw .data crashes GRB" came from a lost writer that may also
+have had the 0-header bug - suspect, untested) — put it back in your unpacked forge folder under the SAME filename
 and repack the forge in ATK. The edits here are same-size; --pack takes any length.
 Every other resource in the container is carried byte for byte.
 
@@ -44,7 +46,8 @@ edit and four resizes, each packed back to the input file byte for byte.
   --selftest A.data [B.data …]  the writer's acid test on vanilla cloth .data files.
   --diagnostic twist|collapse   mis-point the wrap (twist = shift cage indices;
                                 collapse = all -> cage vertex 0). Tests whether the
-                                wrap actually drives the visible mesh.
+                                wrap actually drives the visible mesh. A null result is
+                                inconclusive: §4393's per-record triangle is left as is.
   --gravity X,Y,Z               set the cloth's gravity on every LOD, in all four places a
                                 body stores it: both ClothPropertiesGravity (4398) copies and
                                 the Gravity field of both ClothProperties (4357) copies, which
@@ -55,7 +58,9 @@ edit and four resizes, each packed back to the input file byte for byte.
                                 MaxDistance) showed no in-game effect, but all those nulls
                                 are confounded by the FORGE SHADOW (the cloth is duplicated
                                 across DataPC.forge and a WorldMap base forge; only the
-                                DataPC copy was edited). Do NOT treat gravity as a proven
+                                DataPC copy was edited), the container-header bug fixed
+                                2026-10-09 and, if made with this tool, its old one-of-four-
+                                copies edit. Do NOT treat gravity as a proven
                                 control until a shadow-free both-patch-forge override is
                                 tested in-game (see meta/next-session.md).
 
@@ -72,7 +77,7 @@ edit and four resizes, each packed back to the input file byte for byte.
 
 Usage:
   python clothwrap.py cloth.data --oodle oo2core_7_win64.dll                    # inspect
-  python clothwrap.py cloth.data --oodle oo2core_7_win64.dll --gravity 0,0,10 --out g.data   # reverse gravity (4398)
+  python clothwrap.py cloth.data --oodle oo2core_7_win64.dll --gravity 0,0,10 --out g.data   # reverse gravity (all four copies)
   python clothwrap.py cloth.data --oodle oo2core_7_win64.dll --diagnostic collapse --out c.data
   python clothwrap.py donor.data --oodle oo2core_7_win64.dll --pack rebound.Cloth --out r.data
   python clothwrap.py --selftest a.data b.data --oodle oo2core_7_win64.dll
@@ -227,8 +232,8 @@ def set_gravity(payload, gx, gy, gz):
 
 
 # ---- write the modified resource back into a .data container GRB can LOAD ----
-# GRB REQUIRES Oodle-compressed blocks: a raw/uncompressed .data parses in ATK but the
-# game crashes/hangs at load. So we re-compress each 32 KB chunk (Oodle Mermaid) with
+# Vanilla blocks are Oodle Mermaid SuperFast, raw only when compression saves < 10 %
+# (2026-11-30); July's "raw crashes GRB" result is suspect (2026-10-09). So we re-compress each 32 KB chunk (Oodle Mermaid) with
 # per-block checksum = adler32(compressed, seed=0). See docs/02 + meta/research-log.md
 # (2026-07-02: "the real load-blocker was RAW vs Oodle-compressed .data").
 #
@@ -408,7 +413,7 @@ def _grow(resource, n):
 def selftest(paths, oodle):
     """Every case on every vanilla cloth .data given:
       identity   rebuild with the resource unchanged  -> the INPUT FILE, byte for byte
-      same-size  gravity (4398) reversed: re-read, only the gravity floats differ;
+      same-size  gravity reversed (all four copies): re-read, only the gravity floats differ;
                  then the original packed back       -> the input file, byte for byte
       resized    +1, +3, +32,769 and -5 bytes, each re-read, then the original packed
                  back into the resized container     -> the input file, byte for byte

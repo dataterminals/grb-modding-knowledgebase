@@ -18,11 +18,11 @@ and their table rows inserted in ID order. Writes nothing in place.
 WRAPPER (matches Ubisoft's frame, see prefetch_inspect.py):
     u64 magic | u16 3 | u8 0 (LZO1X) | u16 0x8000 | u16 0
     { u8 1 | u32 comp | u32 uncomp | u32 check | comp bytes }*  - blocks of <= 32768 B
-    u8 0
+    (no closing byte, as vanilla)
 `check` = Adler-32 seeded 0 over the compressed bytes (ATK's `lzo_adler32`; the same
-recipe our .data writer uses). Each block is a literal-only LZO1X stream: one literal run
-plus the end marker `11 00 00`. Any LZO1X decoder must accept it, and it never has
-comp == uncomp, so no reader can mistake it for a stored block.
+recipe our .data writer uses). Each block is a greedy LZO1X stream (literal runs and M3
+matches, end marker `11 00 00`), round-tripped through prefetch_inspect.lzo1x before it
+is written. It never has comp == uncomp, so no reader can mistake it for a stored block.
 """
 import sys, os, struct, zlib, bisect
 

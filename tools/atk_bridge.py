@@ -33,7 +33,9 @@ REQUIREMENTS (all already present on the 2026-08-31 dev machine, unplanned):
                                    AnvilToolkit.runtimeconfig.json)
   - an ATK install                (found by searching; --atk <dir>, or
                                    $GRB_ATK to name it exactly)
-  - the game's oo2core_7_win64.dll for Oodle, found by data_inspect.py
+  - the game's oo2core_7_win64.dll for Oodle: data_inspect.py walks up from the
+    .data to find it; pass oodle_dll= to resources/read_typed/read_mesh for a file
+    outside the game folder (no CLI flag)
 
 HOW IT WORKS (five things that are each load-bearing):
  1. ATK's dependencies live in `<ATK>\\Libs`, which .NET will not probe on its
@@ -50,7 +52,7 @@ HOW IT WORKS (five things that are each load-bearing):
     load off inside a `Task.Run` and returns IMMEDIATELY. The first caller
     therefore dereferences a still-null dictionary and gets a NullReferenceException.
     It is a startup RACE, not a missing file; the GUI wins it by loading early.
-    `prime_hashes()` starts it and waits for the count to settle (~820,000 names,
+    `prime_hashes()` starts it and waits for the count to settle (~820,000 hash entries,
     about a second). Anything that names things - `ScimitarClass.ClassName`,
     `MeshBone.NameString`, `AnvilGLTF.CreateGLTF` - needs this first.
  4. `DataStorage.ActiveGame` is a plain `public static Game` with NO initialiser,
@@ -315,8 +317,9 @@ def prime_hashes(timeout=60.0):
     count stops growing. Returns the number of names loaded.
 
     Note this is plateau detection, not a completion signal - ATK exposes no
-    'done' flag. ~820,000 names in about a second on the dev machine, which is
-    3x what `atk_hashes.py` extracts from the same file by hand."""
+    'done' flag. ~820,000 hash entries in about a second on the dev machine. ATK keys
+    each name as written, lower- and upper-case, so this is *inferred* to be the
+    same 276,087 names `atk_hashes.py` extracts, not 3x as many."""
     import time
     System, _asm = start()
     hd = T("AnvilToolkit.Utils.HashedData")

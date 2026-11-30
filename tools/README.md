@@ -9,10 +9,11 @@ It's aimed at modders — **you do not need to know any coding to use it.**
 
 > **⚠️ Reskin reality check:** the *visible* garment is a **separate**, larger,
 > skeleton-skinned mesh that follows the low-res simulation **cage** via a stored wrap.
-> That wrap is decoded on paper but **not yet validated in-game**, so rebinding a
-> brand-new visible mesh is **unsolved for GRB** today. What works: reshape the vanilla
-> garment while keeping the cage's vertex **count and order** (constraints are addressed
-> by cage-vertex index).
+> That mapping is decoded and checked offline ([`clothmap.py`](#-clothmappy--read-a-cloths-rendersim-mapping-and-prove-it)),
+> and [`clothbind.py`](#-clothbindpy--write-a-cloths-mapping-put-a-garments-cloth-on-a-new-mesh)
+> writes a new one, but **no rebound or edited cloth has been loaded in game yet** (the
+> first tests are staged). Reshaping the vanilla garment while keeping the cage's vertex
+> **count and order** is untested too.
 > *(An earlier version labeled cloths "DIRECT/BARYCENTRIC" as a "reskin route" — that
 > rested on a since-disproven binding model; see [`../docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md).)*
 
@@ -93,7 +94,9 @@ FILE: TP_WalkerCoat_Cloth.Cloth
   miscount).
 - It reads both a decompressed **`*.Cloth`** file (what ATK writes when you unpack a cloth
   `.data`) **and** a cloth **`.data`** directly — for a `.data` it auto-decompresses with
-  the game's `oo2core_7_win64.dll` (found next to your GRB install). `*.Cloth` needs no DLL.
+  the game's `oo2core_7_win64.dll`, found by searching up from the file, so open a `.data`
+  under your install's `Extracted\` (there is no Oodle option here; `motioncloth.py --oodle` has
+  one). `*.Cloth` needs no DLL.
 
 ## Build the standalone .exe yourself (optional)
 
@@ -108,7 +111,7 @@ pyinstaller --onefile --windowed --name ClothInspector cloth_inspect_gui.py
 The result is `dist/ClothInspector.exe`. This repo also has a GitHub Actions workflow
 ([`../.github/workflows/build-cloth-inspector.yml`](../.github/workflows/build-cloth-inspector.yml))
 that builds it for you in the cloud — run it from the repo's **Actions** tab and
-download the `ClothInspector.exe` artifact.
+download the `ClothInspector-exe` artifact.
 
 ---
 
@@ -134,10 +137,11 @@ python clothwrap.py <donor.data> --oodle <dll> --pack rebound.Cloth --out reboun
 The selftest runs identity, a same-size gravity edit and four resizes on each file, and checks
 that every one packs back to the input file byte for byte. It passed 361 of 361 on 61 vanilla
 containers (2026-11-30). Because the tool edits cloth internals, **always work on a backed-up
-copy**. Most cloths are also *shadowed*: the same ID sits in `DataPC.forge` **and** a WorldMap
+copy**, and copy the live forge yourself before repacking — ATK's `Backups\` is not a restore point on a modded install: it holds the oldest copy ATK ever made (see DB Patch below). Most cloths are also *shadowed*: the same ID sits in `DataPC.forge` **and** a WorldMap
 base forge. An entry new to a patch forge also needs its own prefetch record
-(`prefetch_write.py`, below). ~~a single-patch override hangs the load~~ — that rule came from
-containers written with a since-fixed header bug; Lane 2 STEP 1 retests it. See
+(`prefetch_write.py`, below; proven for world cells, assumed for cloth). The old rule "a
+single-patch override hangs the load" came from containers written with a since-fixed header
+bug; a retest is staged (STEP 1 in [`../meta/next-session.md`](../meta/next-session.md)). See
 [`../docs/06-game-load-and-reassembly.md`](../docs/06-game-load-and-reassembly.md).
 
 ---
@@ -160,7 +164,7 @@ read the report. **“Save report…”** writes it to a file you can paste into
 **3. Command line.**
 ```
 python data_inspect.py  30091_-_WI_HDG_P12_Main.data
-python data_inspect.py  *.data                       # several at once
+python data_inspect.py  a.data b.data c.data         # several at once (cmd/PowerShell don't expand *.data; Git Bash does)
 python data_inspect.py  23_-_TEAMMATE_Template.data --all   # every resource, not the first 40
 python data_inspect.py  foo.data --oodle "D:\...\Ghost Recon Breakpoint\oo2core_7_win64.dll"
 ```
@@ -246,7 +250,10 @@ Reads a whole `.forge` by its **index only** (no unpacking, no Oodle), so even t
    ```
    `--folder` is the check to run before an ATK forge repack. It confirms the unpack folder
    still holds every entry byte for byte, with nothing extra, so a repack can't silently
-   revert anything. It reads payloads (streamed) and exits 1 when out of sync.
+   revert anything. It reads payloads (streamed) and exits 1 when out of sync. It is stricter than
+   ATK: a stray non-packable file (a `.txt`) reports NOT IN SYNC although a repack would skip it,
+   and it does not read nested folders (for the DB container use `db_patch.py --sync`). Then copy
+   the live forge yourself before the repack (ATK's `Backups\` warning is under DB Patch).
 
 ### Get / build the `.exe`
 - **Download** `ForgeInspector.exe` from
@@ -276,14 +283,15 @@ on my mesh." Full write-up:
 [`../reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md).
 
 ```
-python skeleton_reflex.py "D:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
+python skeleton_reflex.py "<install>" --oodle "<install>\oo2core_7_win64.dll"
 python skeleton_reflex.py DataPC.forge --csv skeletons.csv
 python skeleton_reflex.py 1889064665537_-_Player_Kilt_Addon.data
 ```
 
 Reads forge indexes directly (no unpacking) and decompresses only the skeleton
 entries, so a whole install scans in a couple of minutes. Needs the game's
-`oo2core_7_win64.dll` — auto-found next to the forge, or pass `--oodle`.
+`oo2core_7_win64.dll` — auto-found next to a forge or `.data`; for an install **folder** pass
+`--oodle` (the search starts one level above a folder argument).
 **Read-only; it never writes to the game.**
 
 What the report means:
@@ -297,8 +305,8 @@ What the report means:
   rig only if it is weighted to the rig's driven bones — `rebind_check.py` checks that.
 
 ⚠️ Skeletons are **forge-shadowed** like cloths — the same ID lives in
-`DataPC.forge` *and* a WorldMap `_Split` base. An override must go into **both**
-families' patch forges.
+`DataPC.forge` *and* a WorldMap `_Split` base. Until it's known which copy the game
+reads, put an override into both families' patch forges (*inferred*, as for cloth).
 
 ---
 
@@ -391,8 +399,9 @@ the vanilla chain recipes:
 
 ⚠️ Reading is solid — every one of the install's 204 distinct blobs reads to its
 last byte, and the physics, hinge and three other record types delimit themselves
-(2026-09-20). **Writing is not implemented**, and any skeleton edit inherits the
-forge-shadow and hang-on-load hazards documented for cloth. **Read-only.**
+(2026-09-20). `reflex3.py` only reads; writing is `reflex3_write.py` (next section). A
+skeleton put into a forge inherits the forge-shadow question documented for cloth.
+**Read-only.**
 
 ---
 
@@ -437,7 +446,8 @@ different character, `--h` sets the lift).
 **`--append`** (2026-11-29) keeps every record the skeleton already has, byte for
 byte, and adds the generated ones after them. Without it the generated blob
 replaces the old one. That is how the poncho rig goes into
-`Addon_body_samFisher` without taking away the tops' own back motion:
+`Addon_body_samFisher` without taking away the 22 records the tops already have (a
+back-of-torso deformation rig with no physics chain, 2026-11-29):
 
 ```
 python reflex3_write.py bones.data --generate rig.json --body Regular_Male_Body_Skl.data --append --out 1_-_Addon_body_samFisher.data
@@ -455,8 +465,9 @@ exactly.
 
 ⚠️ **The game is never touched.** Putting the file into a forge is the manual
 step: number it *below* the copy you are replacing (`1_-_...`) in the unpacked
-forge folder, back the forge up, repack with ATK. What the install has already
-proven about such files, and what it has not:
+forge folder, copy the live forge somewhere safe yourself, repack with ATK. What
+SylG5's modded install has already proven about such files (on SylDesk none of those
+overrides is live), and what it has not:
 [`../reference/install-edit-classes.md`](../reference/install-edit-classes.md).
 The recipes: [`../reference/reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md).
 
@@ -513,6 +524,8 @@ The unpack folder is ATK's, one level deeper than you might expect:
 not from the container, so anything that wrote the container since you unpacked it
 would be silently reverted:
 
+(SylG5's modded install, 2026-09-23; a post-2026-10-08 vanilla container has 61,462 records.)
+
 ```
 python db_patch.py <unpack folder> --sync "<install>\DataPC_patch_01.forge"
   folder   : 61,819 files -> ATK would pack 61,446 records (373 lose to a lower-numbered file)
@@ -567,8 +580,8 @@ vanilla container from an unpack folder: changed 1, 5 bytes at @75..@79.
 
 ⚠️ **ATK will not back up your modded forge for you.** With `AddDateToBackups`
 off (the default) it copies a forge or `.data` into `Backups\` only if no backup
-is there yet — on a modded install, that is the pristine original, and restoring
-it wipes every mod. Copy the live forge yourself before repacking.
+is there yet — so it holds the OLDEST copy ATK ever made (the 2023 original on SylG5, a
+2025-10-20 pre-update copy on SylDesk), and restoring it wipes every mod. Copy the live forge yourself before repacking.
 
 ---
 
@@ -649,8 +662,8 @@ geometry that will not deform in game.
 ⚠️ **Read-only with respect to your GRB install** — it only touches the files you point
 it at. The ATK export/import clicks at either end stay manual; ATK has no CLI.
 
-⚠️ This does **not** solve the `.cloth` rebind — cloth is welded to one mesh's exact
-vertices. Where it helps the north star is the **bone-physics route**, which transfers
+⚠️ This does **not** do the `.cloth` rebind — that is `clothbind.py`'s job (below; not yet
+tested in game). Where it helps the north star is the **bone-physics route**, which transfers
 precisely because it is weight-painted:
 [`../reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md).
 
@@ -690,7 +703,9 @@ It finds the rigs itself. A GRB garment needs **two** — a character skeleton p
 garment addon (the Walker coat: 24 bones from one, 6 from `Vest_Generic_Addon`) —
 and `CreateGLTF` refuses a skinned mesh whose bones it cannot find. ⚠️ Auto-discovery
 picks by bone coverage alone, so ties between character rigs break arbitrarily; names
-and hierarchy will be right, **rest pose may not be**. Pass `--skeleton` to choose.
+and hierarchy will be right, **rest pose may not be**. Pass `--skeleton` to choose. It searches
+`<GRB>\Extracted\DataPC.forge\` and `…\DataPC_Resources.forge\` (ATK's unpack folders); if those
+forges were never unpacked, pass `--skeleton`.
 
 ### `--import` — check a mesh write-back before you believe it
 
@@ -789,10 +804,13 @@ only ran on one of the two machines this repo is worked on. The container layer
 stays **ours** — `data_inspect.py`
 decompresses and walks the `.data`, and only one resource's header + payload (the
 same bytes ATK's own unpack would write to a file) goes to ATK. That is what makes
-the two readers independent.
+the two readers independent. It also needs the game's `oo2core_7_win64.dll`, found by walking
+up from the `.data`, so run it on files inside the game folder (e.g. its `Extracted\` tree);
+library callers can pass `oodle_dll=` (2026-11-30), the CLI has no flag for it.
 
-Seven gates — four silent, three very loud. All seven are handled here and
-explained in the module docstring:
+Seven gates — four silent, three very loud. All seven are handled here: 1–4 are explained in
+the module docstring, 5–7 in `import_gltf`, `_on_sta` and `prime_filelist`. The docstring also
+covers an eighth, silent trap: `HashedData.CheckStrings` returns before its dictionary loads.
 
 1. ATK's dependencies live in `Libs\`, which .NET will not probe on its own.
 2. `DataStorage.GlobalScimitarClassReader` is a static only the GUI populates.
@@ -830,8 +848,8 @@ also never calls `DataFile` — its `Deserialize` runs `CreateBackup` and unpack
 to an `Extracted\` folder, i.e. it writes to your install.
 
 This is how the 2026-09-01 correction was found: ATK reads GRB garment skinning
-as **four-influence** at vertex bytes 24–31, not two-bone at 32–35 (those are a
-colour channel). See [`../meta/research-log.md`](../meta/research-log.md).
+as **four-influence**: at vertex bytes 24–31 on the stride-36 Walker coat (not two-bone at
+32–35, which is a colour channel there); stride-48 garments carry them at 32–39. See [`../meta/research-log.md`](../meta/research-log.md).
 
 ---
 
@@ -854,12 +872,14 @@ python rebind_check.py --skeleton Player_Kilt_Addon.data --mesh New.glb ^
 ```
 [  ok  ] Influences per vertex within GRB's Joint4 limit
 [ FAIL ] Weight coverage 75.00% - 3 of 12 vertices have NO weight
-[ FAIL ] 1 driven bones are in the rig but carry NO weight
+[ FAIL ] 1 bones the donor uses are in the rig but carry NO weight
            These chains will not move, and ATK 'removes unused bones' on GRB
            import - so they may vanish from the mesh entirely and take the
            physics with them.
-[ FAIL ] 1 driven bones are absent from the GLB's skin
+[ FAIL ] 1 bones the donor uses are absent from the GLB's skin
 ```
+
+(with `--donor`; without one these two lines say "the rig drives" and are WARN, not FAIL)
 
 **Why this tool can exist here and nowhere else.** ATK reads GRB meshes and
 skeletons but **cannot parse Reflex3** — its parser validates Mirage's constants
@@ -867,8 +887,9 @@ and is gated behind `Version != Game.Mirage`, so for GRB it keeps the constraint
 blob as an opaque Base64 lump. This repo decodes it ([`reflex3.py`](reflex3.py)).
 The question above needs *both halves at once*, and only this repo has both.
 
-It reads the GLB itself — **stdlib only, no Blender and no dependencies** — so it
-runs anywhere. Exit code is `0` on pass/warn, `2` on fail, for scripting.
+Its GLB reader is stdlib only (no Blender). Reading the skeleton needs the game's Oodle DLL
+(found by walking up from the file, or `--oodle`), and `--donor` needs ATK through
+`atk_bridge.py`. Exit code is `0` on pass/warn, `2` on fail, for scripting.
 
 ### How bone names are matched — the bit that makes it work at all
 
@@ -882,6 +903,8 @@ taken literally when it is all digits and CRC32-ed otherwise (exact/lower/upper,
 matching how ATK builds its map); Blender's `.001` suffixes are stripped. Names
 that match nothing are reported as a warning — the tool degrades to *"I cannot
 check this"*, never to a silent pass.
+
+> **Inferred, not verified:** that a Blender round trip keeps ATK's numeric node names verbatim.
 
 **Pass `--donor` (the vanilla garment's `.data`).** It scopes the physics check to the
 bones the *original* garment actually used. Without it the whole rig is in scope — and
@@ -903,11 +926,12 @@ joints at vertex bytes 24/28 whatever the stride. On a stride-48 top (joints at 
 read UV bytes as joints. The samFisher top came back as "87 of 87 bones weighted" with
 2 single-influence vertices, against the true 78 bones and 2,276. The offset is now
 parsed from `VertexFormat` with `rig_census.joint_offset`, and ATK decodes any format it
-cannot parse.
+cannot parse. Any `--donor` check run on a stride-48 garment before 2026-11-29 used the wrong
+bone set: re-run it.
 
 ⚠️ **It checks files, not the game.** It cannot tell you whether a modified
-skeleton loads at all — that is still the open both-patch-forge question in
-[`../meta/next-session.md`](../meta/next-session.md).
+skeleton loads at all. No edited Reflex3 blob of ours has been confirmed in game yet (lane 2B
+step 2 in [`../meta/next-session.md`](../meta/next-session.md)).
 
 ---
 
@@ -1041,7 +1065,7 @@ the module docstring and in [`../docs/11-cloth-and-physics.md`](../docs/11-cloth
 
 **Why this matters.** Putting a garment's cloth onto a **new** mesh means writing a new mapping, and
 vanilla already does it once. Kropotkine's trench coat runs on a sim cage byte-identical to Blake's,
-with a mapping regenerated for his own mesh. This tool is the reader half; the writer is next.
+with a mapping regenerated for his own mesh. This tool is the reader half; [`clothbind.py`](#-clothbindpy--write-a-cloths-mapping-put-a-garments-cloth-on-a-new-mesh) (below) is the writer.
 
 ### Ghost Recon Wildlands cloths (added 2026-10-08)
 Wildlands keeps the same mapping in an older form: one plain-float `SoftBodyVertexMapping` per
@@ -1092,10 +1116,12 @@ comes. Walker's coat, LOD0:
     written and re-read by clothmap: layout OK, block<->body checks 11/11
     same as shipped: 4393 NO, 4414 yes, table yes, section order yes, section sizes yes, payload length yes
 ```
-It picks the same cage triangle as Ubisoft for ~99% of vertices (the rest are ties on a shared edge),
+It picks the same cage triangle as Ubisoft for about 99 % of vertices (98.8 % median per LOD over
+114 LODs; the rest are ties or near-ties, Ubisoft's pick at most 65 µm farther),
 writes a resource whose structure matches the shipped one field for field, and rebuilds the mesh
 **closer** than the shipped mapping does. The bytes themselves differ: Ubisoft's values are not an exact
-inverse of the mesh they shipped, so no encoder can reproduce them from that mesh. The research log
+inverse of the mesh they shipped, so no exact-inverse encoder can reproduce them from that mesh
+(why their inputs differ is *inferred*). The research log
 has the numbers over the whole game.
 
 **`bind`** writes a decompressed `.Cloth` (what ATK's unpack writes for a cloth `.data`) with one LOD
@@ -1107,11 +1133,17 @@ VisualMesh handle (the render mesh's ID). It changes nothing else, and it refuse
 
 The mesh comes from `--mesh` (a GRB mesh `.data`, read through ATK), `--grw-mesh` (Wildlands, read by
 `grw_mesh.py`) or `--mesh-json` (a plain vertex list in metres, for meshes straight out of Blender).
+The new VisualMesh ID comes from `--mesh`/`--grw-mesh`, the JSON's `id`, or `--mesh-id`; with none,
+the donor's ID is kept. If the LOD tail holds more than one candidate (10 of 114 vanilla LODs),
+`bind` stops; pick one with `--donor-mesh-id`.
 
 ⚠️ **Nothing this writes has been loaded by the game.** Whether GRB accepts a cloth we wrote is lane 2
-STEP 1 in [`../meta/next-session.md`](../meta/next-session.md), and it still needs a launch. `bind`
-writes a `.Cloth`, not a `.data`. `clothwrap.py --pack` puts it into the donor's container, any
-length (2026-11-30). For a donor outside the game folder, pass `--oodle <oo2core_7_win64.dll>`.
+STEP 1 in [`../meta/next-session.md`](../meta/next-session.md), and it still needs a launch. E1, the
+encoder's first in-game test (both kilts re-encoded with `bind --bind donor`, packed with
+`clothwrap.py --pack`, 134/134 offline checks), is staged with STEP 1 on SylDesk and has not been
+run. `bind` writes a `.Cloth`, not a `.data`; `clothwrap.py --pack` puts it into the donor's
+container, any length (2026-11-30). Both `clothbind.py` and `clothwrap.py` take
+`--oodle <oo2core_7_win64.dll>` for a donor or mesh `.data` outside the game folder.
 To rebind several LODs, chain the calls: the `.Cloth` from one `bind` is the donor of the next.
 
 `bind` keeps §4356 (`ClothDefinition`) as the donor's. Measured on 108 vanilla bodies, no flag in
@@ -1123,7 +1155,9 @@ input.
 
 ## 🦙 `grw_mesh.py` — read a Ghost Recon Wildlands mesh, no ATK needed
 
-ATK can't open Wildlands at all, so this reads a Wildlands render mesh itself: positions, normals,
+ATK can't open Wildlands at all, so this reads a Wildlands render mesh itself (no ATK *reader*; it
+does need ATK's `Libs\lzo.dll` for the LZO blocks, found the way `atk_bridge.py` finds ATK — as does
+every Wildlands read in this README): positions, normals,
 UVs, skinning and triangles. It can write an **OBJ** you can drop straight into Blender.
 ```
 python grw_mesh.py --forge "D:\...\Wildlands\DataPC.forge" CN_Primary_ElYayo_Poncho_LOD0
@@ -1185,11 +1219,16 @@ Each output is a GRB container named `1_-_<name>.data`, ready for an ATK unpack 
 
 **What it doesn't (yet).** Materials are re-templated, not converted. GRB moved Wildlands materials
 onto new shaders and kept the same textures; the library's `transplant_material` clones a real GRB
-material and points its texture slots at the Wildlands textures. Terrain, entities, collision and
-navmesh are next (see `meta/research-log.md`, 2026-10-10).
+material and points its texture slots at the Wildlands textures. Entities (`grw_entities.py`), collision (`havok_tag.py`,
+`grw_cell.py --collision`), terrain heights (`tbf_patch.py`), terrain materials (`terrain_material.py`)
+and learned material conversion (`grw_materials.py`) came after. Navmesh is not ported; GI and sound
+were surveyed offline (2026-10-10, ninth).
 
 It caps its own memory (2 GB by default, `--max-mb` to change) so a bad input can't take the machine
-down. READ-ONLY on both installs; install paths from `--grw`/`--grb` or `GRW_INSTALL`/`GRB_INSTALL`.
+down. READ-ONLY on both installs; install paths from `--grw`/`--grb` or `GRW_INSTALL`/`GRB_INSTALL`, else
+the SylDesk defaults `D:\SteamLibrary\steamapps\common\Wildlands` and
+`H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint` (the same holds for `grw_cell.py` and
+`tbf_patch.py`).
 
 ---
 
@@ -1227,9 +1266,9 @@ objects a GRW cell's GridCell activates, plus everything they reach, converts th
 for the host world's `_patch_01` unpack folder.
 
 ```
-python grw_cell.py port Cell02757_DataBlock --host Cell45147_DataBlock \
-    --patch-forge "<backup>/DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge" \
-    --anchor=-4651.07,6228.54,233.67 --offset=-30.4,48.6 \
+python grw_cell.py port Cell02757_DataBlock --host Cell45147_DataBlock ^
+    --patch-forge "<backup>/DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge" ^
+    --anchor=-4651.07,6228.54,233.67 --offset=-30.4,48.6 ^
     [--ground grid.npy --ground-origin=-4801,6078 --ground-step 0.5] [--census DIR] -o out_dir
 ```
 
@@ -1240,7 +1279,10 @@ seated on a ground grid (`tbf_read.Heightfield`); GridCell activation-boundary i
 shipped ClassID found in GRB (entry index, plus the full inner-ID census with `--census`); and 145
 records (the host's tree record gains the new mesh dependencies). It refuses to write if any shipped
 reference doesn't resolve, and it names each dangling target and the resource that holds it.
-`--patch-forge` must be the **vanilla** patch forge; it numbers the output files. Materials default to
+`--patch-forge` must be the **vanilla** patch forge; it numbers the output files. Use a verified copy
+of the current, unmodded patch forge, not ATK's `Backups\` copy (on a modded install that can be the
+oldest, pre-update state). Copying the output into the unpack folder and repacking mutates the live
+forge, so make a verified backup of it first. Materials default to
 the W6b-proven clone path; `--materials learned` uses `grw_materials.convert_pair` (not yet tested in
 game). Read-only on both installs; writes only `-o`.
 
@@ -1267,7 +1309,8 @@ library under the same IDs: each entry embeds GRB's own copy of the material it 
 15 InertComponents, 6 inline shapes and 4 MeshShape entries. The 3×3 block keeps 71, 15 and 15
 (35,166 collision triangles, every one inside its tree leaf). This has not been tried in game yet.
 
-`--shift dx,dy,dz` replaces `--anchor` and seating with one rigid move for everything. Pair it with
+`--shift=dx,dy,dz` (write it with `=` when dx is negative, as `--anchor=` above) replaces `--anchor`
+and seating with one rigid move for everything. Pair it with
 `tbf_patch.py`, which lays GRW's ground in under the block with the same shift; props then keep their
 exact height above their own terrain.
 
@@ -1281,13 +1324,13 @@ it into Auroa over a smoothstep band.
 - **Nothing else is touched.** Nodes outside the band are left alone.
 
 ```
-python tbf_patch.py build --src-rect 512,-5632,896,-5248 --shift -5005.068,11668.535,-734.5 --feather 64 -o patch_dir
+python tbf_patch.py build --src-rect 512,-5632,896,-5248 --shift=-5005.068,11668.535,-734.5 --feather 64 -o patch_dir
 python tbf_patch.py check patch_dir
 python tbf_patch.py apply  patch_dir --backup-dir <folder with the vanilla PCtgt_terrainlin*.tbf>   # mutates GRB
 python tbf_patch.py revert patch_dir --backup-dir <same>
 ```
 
-`build` and `check` are read-only.
+`build` and `check` are read-only. `build` and `grw_cell.py --ground`/`--ground-tbf` need numpy.
 
 `apply` appends the new nodes to the file holding each node, then rewrites that node's 8-byte offset
 entry and the min/max entries in all three files. It refuses to run unless the install is exactly the
@@ -1328,15 +1371,19 @@ As a library: `parse(blob)`, `static_tree(blob)` → (domain, nodes, count), `le
 
 ## ✍️ `prefetch_write.py` — give new or overriding entries their prefetch records
 
-**Every entry you add to a GRB patch forge needs a record in that forge's own 145 table.** All of
-Ubisoft's patch entries have one. A world-cell override without one crashed GRB on the save load,
-and the same override with the base record copied in loaded and played (2026-10-10, W2a/W2b in
-[`../meta/research-log.md`](../meta/research-log.md)). ATK 1.3.1 repacks the stale 145 it
+**Every entry you add to a GRB patch forge needs a record in that forge's own 145 table** —
+**verified for a world-cell override** (2026-10-10, W2a/W2b in
+[`../meta/research-log.md`](../meta/research-log.md)): without its record it crashed GRB on the save
+load, and with the base record copied in it loaded and played. For other entries (a cloth override)
+it is *inferred* from Ubisoft giving every patch entry one. ATK 1.3.1 repacks the stale 145 it
 unpacked, so it never adds them.
 
 ```
 python prefetch_write.py <forge or .PrefetchInfo> <donor forge> <ID> [<ID> ...] -o out.PrefetchInfo
 ```
+
+Use the live forge (or an unpack folder `forge_inspect.py --folder` reports in sync) as the source,
+never a stale unpack: its `.PrefetchInfo` silently lacks records the live forge has.
 
 As a library, `add_records()` copies donor records and `add_raw(wrapped, {ID: bytes})` adds hand-built
 ones. `make_record([(ID, TAIL_TEMPLATE | TAIL_TEXTURE), ...])` builds the vanilla Mesh pattern, and
@@ -1345,4 +1392,22 @@ byte. New rows are inserted in ID order, and the table is wrapped like Ubisoft's
 from a small built-in encoder, each block's check Adler-32 seeded 0 over the compressed bytes.
 Every block is round-tripped through `prefetch_inspect`'s decoder before anything is written. Drop
 the output file over the unpacked `<N>_-_PrefetchingFileInfos.PrefetchInfo` (back it up first) and
-repack with ATK as usual. Writes only the `-o` file.
+repack with ATK, after a verified backup of the live forge (ATK's `Backups\` is not a restore point on a modded install: it holds the oldest copy ATK ever made). Writes only the `-o` file.
+
+---
+
+## 🗃️ Tools documented elsewhere
+
+These have no section above. Each one's module docstring has its usage (the hand-rolled CLIs print
+it when run with no arguments; `grw_materials.py`, `terrain_material.py` and `tbf_read.py` take
+`--help`), and the linked note has the method and the results.
+
+| Tool | What it does | Written up in |
+| --- | --- | --- |
+| [`db_inspect.py`](db_inspect.py) | list, extract and field-diff the gameplay records in GRB's `DBContainerEntry` | [`../docs/14-ai-and-npc-behaviour.md`](../docs/14-ai-and-npc-behaviour.md) |
+| [`grw_entities.py`](grw_entities.py) | convert Wildlands world objects (Entity, EntityGroup, LODSelector, GridCell…) into Breakpoint's serialization | [`../meta/notes-entities.md`](../meta/notes-entities.md) |
+| [`grw_materials.py`](grw_materials.py) | convert Wildlands Materials and TextureSets to Breakpoint templates, by rules learned from shared assets | [`../meta/notes-materials.md`](../meta/notes-materials.md) |
+| [`grw_reid.py`](grw_reid.py) | deterministic re-ID of ported Wildlands objects, and a rewriter for the 64-bit references inside them | [`../meta/notes-id-collisions.md`](../meta/notes-id-collisions.md) |
+| [`id_census.py`](id_census.py) | every resource ClassID in an install, and which IDs two installs share | [`../meta/notes-id-collisions.md`](../meta/notes-id-collisions.md) |
+| [`terrain_material.py`](terrain_material.py) | read `TerrainMaterialBank` / `TerrainMaterial` in both games and convert Wildlands terrain materials | [`../meta/notes-materials.md`](../meta/notes-materials.md), [`../meta/notes-terrain-tbf.md`](../meta/notes-terrain-tbf.md) |
+| [`tbf_read.py`](tbf_read.py) | read and re-encode terrain `.tbf` files (both games); the reader behind `tbf_patch.py` and `grw_cell.py --ground` | [`../meta/notes-terrain-tbf.md`](../meta/notes-terrain-tbf.md) |

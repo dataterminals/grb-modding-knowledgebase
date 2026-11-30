@@ -2,7 +2,7 @@
 """
 motioncloth.py - accurate reader/writer for GRB MotionCloth (`ClothPackage`) data.
 
-This is the *precise* engine (unlike the approximate cloth_inspect.py magic-scan):
+This is the *precise* engine (the one cloth_inspect.py, clothwrap.py and clothmap.py build on):
 it locates every ClothPackage in a cloth resource, walks its MotionBody sections
 by their self-declared sizes (validating the 0xECD7 marker), decodes the pieces
 that matter, and can re-serialize byte-for-byte. That exactness is what a
@@ -10,8 +10,8 @@ render<->sim remap needs (edit a few sections, rewrite, keep everything else).
 
 What it's for (plain version): a GRB "cloth" file describes the *simulated* cloth cage
 (a mesh of points + springs). The *visible* garment is a SEPARATE, larger,
-skeleton-skinned mesh that follows the cage via a stored wrap (decoded on paper but NOT
-yet validated in-game). This reads the cloth's sections out reliably, and lets a program
+skeleton-skinned mesh that follows the cage via a stored mapping (decoded offline by
+clothmap.py, re-encoded by clothbind.py; not yet validated in game). This reads the cloth's sections out reliably, and lets a program
 change them and write them back.
 
 Works on:
@@ -310,11 +310,11 @@ def report(path, oodle_dll=None):
             L.append(f"      simulated mesh: {sv} points, {tr} triangles   ({len(body.sections)} data sections)")
             L.append(f"      note: this is the simulation CAGE. The visible garment is a "
                      f"separate, larger, skeleton-skinned mesh that follows the cage via a")
-            L.append(f"      stored wrap (decoded on paper, NOT yet validated in-game). Reshape "
-                     f"in place keeps these {sv} cage points in order; rebinding a new mesh is unsolved.")
+            L.append(f"      stored mapping (decoded and re-encodable offline; not yet validated in game). "
+                     f"Rebinding is clothbind.py's job; none has been loaded in game yet.")
             if uses_barycentric(body):
                 L.append(f"      (also carries 'additional-vertices' sections 4561-4565 - a small "
-                         f"per-triangle point set, likely collision; NOT the visible-mesh binding.)")
+                         f"per-triangle point set, collision vertices; NOT the visible-mesh binding.)")
     L.append(f"  rewrite check (byte-for-byte): {'OK' if roundtrip_ok(payload) else 'FAILED'}")
     return "\n".join(L) + "\n"
 

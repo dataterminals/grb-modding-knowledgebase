@@ -23,7 +23,8 @@ What changed between the SDKs:
 The tree codec is the same: on the Ghost Room twin TPL_Ground_64m (both games), both trees decode under one rule to
 leaf boxes that hold their triangles with ~0.3 m slack (leaf_boxes below). Ubisoft rebuilt the tree for GRB (a
 different but equivalent tree), so a converted blob is not byte-identical to GRB's own; it is GRB's format around
-GRW's tree. Verified: grb_blob() re-wraps GRB's own trees byte-identically (selftest). Not yet verified in game.
+GRW's tree. Verified offline: grb_blob() re-wraps GRB's own trees byte-identically in 299 of 300
+samples (2026-10-10; the 300th has no tree). Not yet verified in game.
 
     python havok_tag.py inspect <blob.tag> ...      sections, SDK, items, patches
     python havok_tag.py convert <grw.tag> -o <grb.tag>

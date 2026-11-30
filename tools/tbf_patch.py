@@ -7,7 +7,7 @@ same shift, feathered into GRB's own ground at the edges, so every prop sits whe
 terrain. Only heights change: every other layer of every touched node (material IDs, FE / 00 rasters, BC1 colour,
 BC7 parameters, trailer) is kept byte for byte, and nodes outside the feathered region are not touched.
 
-    python tbf_patch.py build --src-rect 512,-5632,896,-5248 --shift -5005.068,11668.535,-734.5 --feather 64 -o patch_dir
+    python tbf_patch.py build --src-rect 512,-5632,896,-5248 --shift=-5005.068,11668.535,-734.5 --feather 64 -o patch_dir
     python tbf_patch.py check patch_dir                     # re-verify a built patch against the vanilla files
     python tbf_patch.py apply patch_dir --backup-dir DIR    # MUTATES GRB's .tbf files; needs verified backups
     python tbf_patch.py revert patch_dir --backup-dir DIR

@@ -3,7 +3,8 @@
 rig_census.py - which bone-physics rigs actually MOVE a mesh?
 
 GRB's Reflex3 bone physics is the re-bindable half of secondary motion: a mesh
-follows a rig by weight painting, while a cloth is welded to one mesh's vertices.
+follows a rig by weight painting, while a cloth is bound to one mesh's vertices
+(re-encoding that binding is clothbind.py's job, untested in game).
 So the question route 2B lives or dies on is *which rigs does vanilla actually
 drive a mesh with?* A rig can carry 43 KB of constraints and move nothing, if no
 mesh is weighted to the bones those constraints drive - which is exactly what

@@ -18,6 +18,7 @@ Wildlands), so the encoder is checked against their output before anything runs.
                                [--bind near:0.03|all|mesh|donor] [--vis-name NAME] [--mesh-id ID]
                                [--tie first|last|inside] [--binormal signed|txn|mesh|nxt] [--no-guard]
                                [--oodle oo2core_7_win64.dll]   (needed when the .data is outside the game tree)
+                               [--donor-mesh-id ID]   (when the LOD tail has more than one VisualMesh candidate)
 
 `check` re-encodes a SHIPPED mapping from its own mesh and reports how close the
 bytes and the rebuilt geometry come to Ubisoft's. `bind` writes a decompressed
@@ -52,8 +53,9 @@ WHAT IS WRITTEN (all decoded and corpus-verified - meta/research-log.md 2026-11-
 
 HOW A RECORD IS COMPUTED. Every rule below was measured on vanilla (Walker, Blake):
   triangle  the cage triangle nearest the vertex (Euclidean closest point), in
-            index-buffer vertex order. Matches Ubisoft's §4393 on 99.4-99.9% of
-            records; the rest are ties on a shared edge or vertex.
+            index-buffer vertex order. Matches Ubisoft's §4393 on 98.8% of
+            records (median per LOD, 114 LODs; min 83.4%, Hunter straps); the rest
+            are ties or near-ties (theirs <= 65 um farther).
   position  (u, v, h) with P = sum w_i (x_i + h n_i), w = (u, v, 1-u-v), solved
             exactly (Newton). Ubisoft's values are NOT an exact inverse of the
             shipped mesh (+-1.6 quantization steps p10-p90), so their bytes cannot
@@ -78,6 +80,8 @@ HOW A RECORD IS COMPUTED. Every rule below was measured on vanilla (Walker, Blak
 
 NOT VERIFIED: that GRB loads a cloth written this way, and that the runtime drives
 the render mesh from it. Lane 2 STEP 1 (meta/next-session.md) still gates shipping.
+E1 (the kilts re-encoded with bind --bind donor, packed with clothwrap --pack) is
+staged with STEP 1, not run (research-log 2026-11-30, third).
 §4374's second i32 and its last byte are kept from the donor; their meaning is not
 known. Writing the result into a .data is clothwrap.py's job, same length or not:
     python clothwrap.py donor_Cloth.data --oodle oo2core_7_win64.dll --pack rebound.Cloth --out rebound.data

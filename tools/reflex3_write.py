@@ -251,7 +251,8 @@ def generate(spec, addon_bones, body_bones):
 # --------------------------------------------------------------------------- container splice
 def _compress_cfd(content, dll):
     """A CompressedFileData block GRB can load: 32 KB chunks, Oodle Mermaid, per-block
-    adler32 seeded 0 (same recipe as clothwrap.py). PROVEN IN GAME 2026-10-09, but
+    adler32 seeded 0, Mermaid level 4 (the recipe clothwrap.py used until 2026-11-30;
+    it loads, but never reproduces vanilla bytes, which are level 1 + the 10 % raw rule). PROVEN IN GAME 2026-10-09, but
     only after its header was fixed: a rebuilt 110 MB container loaded into a live
     world. Until then this wrote 0 in the first size field and froze GRB at its
     splash; every container it wrote before that date carried the 0."""
