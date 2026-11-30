@@ -59,7 +59,7 @@ a long header).
 > **Corrected:** until then this section placed the FileHeader *inside* `PayloadLength`, which is
 > true of other AnvilNext games (they add an extra `01` byte inside the payload) but not of GRB —
 > and a parser built on it reads every resource after the first one byte early.
-> **Census, the same night:** all 415,024 containers in the 27 forges of an install walk to their
+> **Census, the same night:** all 415,024 containers in the 27 forges of SylG5's install (modded, pre-update) walk to their
 > last byte, and every metadata table agrees — 4,155 world-map tables only once the `k × u16`
 > extension is read.
 

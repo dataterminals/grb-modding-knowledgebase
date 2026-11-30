@@ -7,7 +7,7 @@ The *Tier 1 Imports* `#mod-tutorials` forum is the closest thing GRB modding has
 **Server:** *Tier 1 Imports*, guild `1302392670181916722` · **Forum:** `#mod-tutorials`, channel `1302692674863763586`
 For a forum post, the **thread ID equals its opening message ID** — the link form is `discord.com/channels/<guild>/<threadId>/<messageId>`.
 
-> **Tutorials also live outside the forum.** The most-cited BuildTable tutorial on the server, spncryn's, is an answer inside a **`#help-with-mods`** thread (`1323432648311570573`), which is why it went "not yet found" for months. When a practitioner refers to a guide that the forum doesn't seem to have, search the whole guild for a word from it, not just the forum.
+> **Tutorials also live outside the forum.** The most-cited BuildTable tutorial on the server, spncryn's, is an answer inside a **`#help-with-mods`** thread (`1328500299387900066`), which is why it went "not yet found" for months. When a practitioner refers to a guide that the forum doesn't seem to have, search the whole guild for a word from it, not just the forum.
 
 ## Absorbed
 
@@ -89,7 +89,7 @@ Swept 2026-11-30 by search (the bridge cannot list forum threads; see *How to ad
 | `1418245642966405120` | Seven | 2025-09-18 | Fix missing arms after a BuildTable edit | BuildTable |
 | `1419480576418648135` | 𝕸𝕬𝕿 | 2025-09-21 | Custom UI icon in 7 steps | UI |
 | `1420171963858419903` | Bethuel | 2025-09-23 | TeamSpeak radio effect (off-topic) | — |
-| **`1423456750438191154`** | **Tenebrae** | 2025-10-02 | **DB files converted to XML (zip)** — a lead for lane 4 | DB |
+| **`1423456750438191154`** | **Tenebrae** | 2025-10-02 | **DB files converted to XML (zip)** — a lead for the AI-database work (lane 4 in `meta/next-session.md`) | DB |
 | `1431356475288326235` | ED.GRT | 2025-10-24 | UI icon tutorial (multi-part) | UI |
 | `1443565807891124379` | ajaxf50 | 2025-11-27 | Q: identify tops BuildTable names | question |
 | `1443826461537603724` | Cosmo_Zaza1 | 2025-11-27 | Q: *Fear The Radio* reinforcements | question |

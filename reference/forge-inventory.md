@@ -1,6 +1,6 @@
 # Reference — Forge inventory (GRB install)
 
-The `.forge` files present in a real, up-to-date GRB install (Steam), with sizes and inferred roles. Sizes are from a live install on 2026-06-30 and will vary slightly by patch level. **Roles marked (inferred)** are deduced from filenames + observed contents, not from engine documentation.
+The `.forge` files present in a GRB install (Steam), with sizes and inferred roles. Sizes are from SylDesk's install on 2026-06-30, modded and before the 2026-10-08 game update: patch-forge sizes there are dominated by installed mods, and base sizes have not been re-measured since the update. **Roles marked (inferred)** are deduced from filenames + observed contents, not from engine documentation.
 
 ## Core data forges
 
@@ -10,6 +10,12 @@ The `.forge` files present in a real, up-to-date GRB install (Steam), with sizes
 | `DataPC_patch_01.forge` | 1.45 GB | Patch layer over `DataPC.forge`. **Primary mod target for item/inventory (`WI_`) defs + BuildTables.** |
 | `DataPC_Resources.forge` | 23.6 GB | Base **resources**: meshes + textures for everything. The big one. |
 | `DataPC_Resources_patch_01.forge` | 38.0 GB | Patch layer of resources. **Primary mod target for meshes/textures.** |
+
+> **Post-update vanilla sizes (SylDesk):** `DataPC_patch_01` 831,782,912 B (2026-11-30);
+> `DataPC_Resources_patch_01` 176,390,144 B, 1,437 entries (1,323 meshes, 86 textures, 26 mips, 2
+> sidecars), no skeletons (2026-11-29); `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` 42,663,936 B
+> (2026-11-30). SylG5's modded Resources patch was 36.9 GB on 2026-10-07.
+
 | `DataPC_extra.forge` | 70.3 MB | Base "extra" data (gameplay `WG_` defs, etc.). |
 | `DataPC_extra_patch_01.forge` | 36.9 MB | Patch layer. **Mod target for gameplay (`WG_`) defs.** |
 
@@ -36,13 +42,13 @@ Region/streaming data. Each has a base `_Split.forge` and a `_Split_patch_01.for
 | `DataPC_TGT_WorldMap_Windy_Split.forge` | 554 MB | Region. |
 | `DataPC_TGT_WorldMap_OrphanCells_Split.forge` | 530 MB | Streaming "orphan" cells. |
 | `DataPC_TGT_WorldMap_Egg_Split.forge` | 146.8 MB | Region. |
-| `DataPC_TGT_WorldMap_Bootstrap_Split.forge` | 136.8 MB | World bootstrap/init data. **Also *shadows* 41 `Cloth` resources** — same 64-bit IDs as in `DataPC.forge` (incl. the kilt, Walker/Hunter coats). Overriding those cloths needs *this* family's `_patch_01` too. See [`../docs/06-game-load-and-reassembly.md`](../docs/06-game-load-and-reassembly.md). |
+| `DataPC_TGT_WorldMap_Bootstrap_Split.forge` | 136.8 MB | World bootstrap/init data. **Also *shadows* 41 `Cloth` resources** — same 64-bit IDs as in `DataPC.forge` (incl. the kilt, Walker/Hunter coats). Ubisoft's Bodark override patches both families; whether one family is enough is untested (the July hang is suspect, 2026-10-09). After the 2026-10-08 update the kilt cloths are in the two base forges only. See [`../docs/06-game-load-and-reassembly.md`](../docs/06-game-load-and-reassembly.md). |
 
 ## GhostRoom / misc forges
 
 | Forge | Size | Note |
 | --- | ---: | --- |
-| `DataPC_GRN_GhostRoom.forge` | 229 KB | "Ghost Room" (loadout/social hub) data. |
+| `DataPC_GRN_GhostRoom.forge` | 229 KB | A small world (10 entries: World, Season, a MeshShape, 4 cells), read at boot with the main menu. The menus are not drawn from its cells; purpose unresolved (2026-10-10). |
 | `DataPC_GRN_GhostRoom_dx11.forge` | 393 KB | DX11 variant. |
 | `DataPC_GRN_GhostRoom_vulkan.forge` | 1.6 MB | Vulkan variant. |
 
@@ -65,7 +71,11 @@ These sit beside the forges in the install and are **not** forge archives:
 The install carries backup copies of forges (created by ATK and/or by modders), confirming the "always back up before repacking" discipline:
 
 - `Backups\` — contains `DataPC.forge`, `DataPC_patch_01.forge`, `DataPC_Resources.forge`, `DataPC_Resources_patch_01.forge`, `DataPC_extra*.forge`, world-map patch forges.
-- `_GRBbackups\` — additional backup set.
+- `_GRBbackups\` — GRB Mod Manager's backup set (a pristine copy from before it first wrote the forge, plus rolling copies).
+
+> ⚠️ **Neither is a restore point for your current state.** With `AddDateToBackups` False, ATK copies
+> into `Backups\` only once, so it holds the **oldest** state it saw (the 2023 originals on SylG5; a
+> 2025-10-20 pre-update copy on SylDesk). Restoring it wipes every installed mod. Make your own dated backup.
 - `Extracted\` — ATK's unpacked working folders (per forge), plus `Extracted\GRBMods\` holding 150+ mod working folders.
 
 > The **three primary mod targets** are highlighted above: `DataPC_patch_01.forge` (items), `DataPC_extra_patch_01.forge` (gameplay), `DataPC_Resources_patch_01.forge` (meshes/textures). See [`docs/05-three-forge-model.md`](../docs/05-three-forge-model.md).

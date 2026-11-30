@@ -2,7 +2,7 @@
 
 > **Live panel:** <https://dataterminals.github.io/t1-crowdfunds/> — the same dataset, kept current, with the registry sortable and filterable. This file is the narrative and the citations; the panel is the living view.
 >
-> **On names:** modders appear as **Modder A–S**, assigned by first appearance and stable throughout this file. The labels are used rather than handles so the analysis stays checkable — that one modder ran nearly a third of all crowdfunds is visible without naming them. Everyone else is referred to by role. Message IDs are unchanged, so every claim remains verifiable against the source. Creator credits do appear under their real handles on the [live panel](https://dataterminals.github.io/t1-crowdfunds/), which is where attribution belongs.
+> **On names:** modders appear as **Modder A–S**, assigned by first appearance and stable throughout this file. The labels are used rather than handles so the analysis stays checkable — that one modder ran nearly a third of all crowdfunds is visible without naming them. Everyone else is referred to by role. Message IDs are unchanged, so every claim remains verifiable against the source. Creator credits do appear under their real handles on the [live panel](https://dataterminals.github.io/t1-crowdfunds/), which is where attribution belongs. (F is unused: it was Modder A's account, retired 2026-11-29, §4.)
 >
 > **Status:** First comprehensive pass, 2026-08-23; names swept again 2026-08-24; on **2026-08-30** a Tier 1 moderator supplied vote tallies and supporter counts for 40 crowdfunds, which validated 11/11 against the votes readable here and rewrote most of §5; on **2026-09-22** the catalogue caught up with the panel (#59–#61), and the first removals of posts from the board were observed (§7); on **2026-10-13** a re-read found the same eight posts and no new crowdfund in three weeks, Pastaslov released to the public, and Flash Point's release vote run (§5); on **2026-11-29**, seven weeks on, half the board had turned over — four new crowdfunds (#62–#65), four posts gone, three of those four released to supporters — and **Modder F turned out to be Modder A** (§4). Compiled by reading *Tier 1 Imports* (guild `1302392670181916722`) directly through an authenticated Discord bridge on the maintainer's account. Every claim below cites the message it came from. Provenance: [`../meta/research-log.md`](../meta/research-log.md).
 
@@ -41,7 +41,7 @@ Tier 1 Imports has run **at least 65 crowdfunds** since the server was founded o
 | **Reward tier** | "Tier 1 Armory", later "Tier 2" | **Supporter** (renamed from Tier 2, 2026-03-24) |
 | **Named crowdfunds recoverable** | 24 rows, **23 distinct projects**, 1 still unnamed — and a floor, not a count (§7) | **41 of 41** |
 
-The user's recollection is correct on every point: the second system is roles, unconfirmed→confirmed, and the supporter's own role showing on your profile in the server.
+The maintainer's recollection is correct on every point: the second system is roles, unconfirmed→confirmed, and the supporter's own role showing on your profile in the server.
 
 ---
 
@@ -157,7 +157,7 @@ Entries marked ★ were announced only in chat and have **no `@everyone`**, whic
 | 2 | 2024-11-17 | **Alex "Echo 3-1"** gear pack (CoD MW19) | Modder E | msg `1307805326631768124` (`#on-topic`) names no modder; the release announcement does — *"The Alex Crowdfund by the legendary [Modder E] is now live on nexus"*, msg `1320181570610659340`, Nexus mod 1128 |
 | 3 ★ | 2024-11-23 | **MCX Spear LT** | Modder D | msg `1309770589795520592`; named 2026-08-30 from a moderator's list — capped at 10 buy-ins, no confirmed channel, released public (Nexus 1125) |
 | 4 ★ | 2024-12-02 | **Shadow Company Heavy Outfit** — the moderator's list calls it *"Shadow Company Heavies as Wolves"* | Modder B | msg `1313256555994681406`; $10 buy-in |
-| 5 ★ | ≤2024-12 | **Price Ghillie** ⚠️ *may never have been made* | Modder B | msgs `1318754880512327691`, `1350822574468370493`. The moderator's list has the Price as one of three options inside **Crowdfund Project 1** — it took **3 votes of 34**, and *"I don't think Chest ended up making the Price"*. Its destination is downgraded to unknown; the Nexus *Price's Ghillied Up* the sweep matched on may be an unrelated mod |
+| 5 ★ | ≤2024-12 | **Price Ghillie** ⚠️ *may never have been made* | Modder B | msgs `1318754880512327691`, `1350822574468370493`. The moderator's list has the Price as one of three options inside **Crowdfund Project 1** — it took **3 votes of 34**, and *"I don't think [Modder B] ended up making the Price"*. Its destination is downgraded to unknown; the Nexus *Price's Ghillied Up* the sweep matched on may be an unrelated mod |
 | 6 ★ | 2024-12-12 | **GZW assortment** — *same project as #8* | Modder E | msgs `1318754880512327691`, `1322527000925307053`; stayed private over asset copyright (`1349505166176555060`) |
 | 7 | 2024-12-11 | *(unnamed new weapon)* | Modder B | msg `1316621603978874991` |
 | 8 | 2024-12-12 | **GZW (Gray Zone Warfare) gear pack** — *the announced half of #6* | Modder E | msg `1316829668674109511` |
@@ -180,7 +180,7 @@ Entries marked ★ were announced only in chat and have **no `@everyone`**, whic
 
 > **Verified (2026-08-24) — #8 is the GZW gear pack.** The announcement calls it only *"a new gear pack by the one and only [Modder E]"*. Modder E names it himself ten days later: *"Ghost nightwar top and a mid sleeve top from **my gzw project**"* (msg `1320189637448433747`, 2024-12-22), having trailed it on 2024-11-09 — *"Gray Zone Warfare has some interesting looking vests that fit those two very well, that's all I'm saying for now"* (msg `1304937052088832092`).
 >
-> **Inferred (strong):** that makes **#6 and #8 the same crowdfund**, counted twice. On 2024-12-18 Modder B lists what is open — *"There are still three projects available for buy ins, price ghillie, shadow company heavy and **the latest** gzw assortment"* (msg `1318754880512327691`) — and "the latest" points back at the announcement six days earlier. Three open projects, no fourth: there was no separate Modder E gear pack running alongside a GZW one. #6 was reconstructed from chat and #8 from the announcement; they are one event seen from two directions. Both rows are kept so the citations survive, which is why this era now reads **23 rows, 22 distinct projects**.
+> **Inferred (strong):** that makes **#6 and #8 the same crowdfund**, counted twice. On 2024-12-18 Modder B lists what is open — *"There are still three projects available for buy ins, price ghillie, shadow company heavy and **the latest** gzw assortment"* (msg `1318754880512327691`) — and "the latest" points back at the announcement six days earlier. Three open projects, no fourth: there was no separate Modder E gear pack running alongside a GZW one. #6 was reconstructed from chat and #8 from the announcement; they are one event seen from two directions. Both rows are kept so the citations survive, which is why this era then read **23 rows, 22 distinct projects** (24 rows / 23 distinct since #58 was added 2026-08-30).
 >
 > **Correction (2026-08-24) — #8's date.** It was listed as 2024-12-16; the announcement it cites is timestamped **2024-12-12T18:10Z**. Corrected.
 
@@ -204,7 +204,7 @@ Every entry has a dated `@everyone` in `#announcements`. **Every one is now name
 | 27 | 2025-09-17 | **Snake Eater** | Modder B |
 | 28 | 2025-09-23 | **Steyr** | Modder J |
 | 29 | 2025-10-13 | **Operation Mother's Chest Hair** | Modder B |
-| 30 | 2025-11-07 | **Crowd Control** *(Mercer's debut)* | Modder L |
+| 30 | 2025-11-07 | **Crowd Control** *(Modder L's debut)* | Modder L |
 | 31 | 2025-11-09 | **Enfield Tea Set** | — |
 | 32 | 2025-11-19 | **Bad Boys** | Modder B |
 | 33 | 2025-11-21 | **Dual Sig** | Modder O |
@@ -226,7 +226,7 @@ Every entry has a dated `@everyone` in `#announcements`. **Every one is now name
 | 49 | 2026-05-15 | **Breach & Clear** | Modder B |
 | 50 | 2026-06-01 | **Heavy Metal** 🔴 *still posted* | Modder L |
 | 51 | 2026-06-12 | **Pastaslov** *(off the board by 2026-09-22 → public, 2026-10-02)* | Modder K |
-| 52 | 2026-06-13 | **Time 'n Tide** | Modder O ("Bon") |
+| 52 | 2026-06-13 | **Time 'n Tide** | Modder O |
 | 53 | 2026-07-03 | **Rangers Lead The Way** *(off the board by 2026-09-10 → supporters)* | Modder B |
 | 54 | 2026-07-11 | **GWOT Classics** *(off the board by 2026-09-22 → supporters)* | Modder M |
 | 55 | 2026-08-19 | **Dealer's Choice** *(off the board by 2026-11-29 → supporters, 2026-10-27)* | Modder P |
@@ -240,7 +240,7 @@ Every entry has a dated `@everyone` in `#announcements`. **Every one is now name
 | 64 | 2026-11-12 | **Quartermaster** 🔴 *open* | Modder B |
 | 65 | 2026-11-14 | **Diehard** 🔴 *open* | Modder O |
 
-> **#56 and #57 were caught live on 2026-08-25**, twelve hours apart, and both posts plus both `@everyone`s are still on the board — the first entries in this catalogue recorded from the board rather than reconstructed after the fact. **Flash Point** (post `1541701813349253190`, announcement `1541702858146320394`, *"Another Bonfire Masterclass"*): Spiritus Systems LV-119 and an FN Five-Seven MK3, Modder O's **third** after Dual Sig and Blackbird. **WMD** (post `1541884927086301296`, announcement `1541885741859078318`, *"Keem's got some WMDs for you"*): six weapons and handguards, Modder N's **second** after Smokin Aces.
+> **#56 and #57 were caught live on 2026-08-25**, twelve hours apart, and both posts plus both `@everyone`s are still on the board — the first entries in this catalogue recorded from the board rather than reconstructed after the fact. **Flash Point** (post `1541701813349253190`, announcement `1541702858146320394`, *"Another [Modder O] Masterclass"*): Spiritus Systems LV-119 and an FN Five-Seven MK3, Modder O's **fifth**, after Dual Sig, Blackbird, Wolf Pack and Time 'n Tide (this read "third" before #45 and #52 were attributed). **WMD** (post `1541884927086301296`, announcement `1541885741859078318`, *"[Modder N]'s got some WMDs for you"*): six weapons and handguards, Modder N's **second** after Smokin Aces.
 
 > **#59–#61 were recorded from the board too.** **Spiritus Invictus** (post `1545322260452220939`, 2026-09-04T06:38Z; announcement `1545323100491743264`, *"Making Their Crowdfund Debut"*): MARSOC kit — a windbreaker, Crye CPC, Sphinx trousers, Salomon XA Forces Mid MKII boots, a Crye JPC 2.0 Maritime Swimmer Cut and an S&S Precision Belt-M — and the first crowdfund by **Modder S**, new to this file. **JSOC** (post `1547722231516504195`, 2026-09-10T21:35Z; announcement `1547723127604117677`, *"JSOC would like a word"*): an S&S Precision Plateframe vest, a Crye G3s set, a Team Wendy RifleTech helmet and a Spiritus Systems Delta backpack — Modder B's **eighteenth**, posted nine days after their Rangers Lead The Way release. **The Great Pasta Heist** (post `1551997476741849128`, 2026-09-22T16:43Z; announcement `1551998584717836320` four minutes later, *"You guys gotta earn that payday in the Great Pasta Heist"*): *"MRGSS S"* (the attachment is named for the Geissele VSASS MRGG-S), an Arc'teryx hoodie, cargo pants, a balaclava, an AR57 and a *"Spiffy Suit"* — Modder K's **fourth**, after DS Arms SA 58 FAL, Cold Ops Carbonara and Pastaslov, and their third pasta name. #59 and #60 reached the [live panel](https://dataterminals.github.io/t1-crowdfunds/) on 2026-09-10 and this file only on 2026-09-22; the two are in step again as of that date.
 
@@ -269,7 +269,7 @@ None of these five posts exists any more. Every name below is a **third party na
 | # | Name | The binding |
 | --- | --- | --- |
 | **39** | **Recce** | A moderator lists what is open on 2026-03-22: *"Tip of the Spear, Recce (maybe?), Cold Ops Carbonara, Cryebabies, Step Brothers-in-Arms are all open crowdfunds"* (msg `1485209464712859778`). Modder L, the announced creator, says *"the link is in the pins of Recce"* (`1474000605449158917`) and *"Part of the Recce CF exclusives"* (`1484765469213851790`). Its **role `1466647776396836874` was created 23 minutes before the post** and Modder L credits exactly that role when releasing *"a series of South African Weaponry and Gear"* — Vektor R4/SS-77, SANDF beret, Beretta 92F (`1490767344023371957`), which is what the 🇿🇦 flag on the announcement was pointing at. |
-| **40** | **Blackbird** | In `#on-topic`, 2026-03-18, a member says an optic is an *"Exclusive piece of Bon's latest crowdfund"* and another immediately posts **#40's own post link** in confirmation (`1483922818759528478`), adding *"if it's the project I sended then it's complete"*. Modder O — display name *Bonfire* — had posted *"BLACKBIRD EXCLUSIVE"* on 2026-02-19 (`1473890947162181723`). A member on 2026-03-16: *"i have the **blackbird role** now"* (`1483220369853648968`) — and a crowdfund's role carries the crowdfund's name. ⚠️ **Read "Blackbird" carefully in this server:** a member also goes by *BlackBird* and signs patch releases *"By BlackBird"* (e.g. `1425753643935727696`, October 2025). They are unrelated — the crowdfund is Modder O's, and it is *named* Blackbird rather than run by anyone of that name. |
+| **40** | **Blackbird** | In `#on-topic`, 2026-03-18, a member says an optic is an *"Exclusive piece of [Modder O]'s latest crowdfund"* and another immediately posts **#40's own post link** in confirmation (`1483922818759528478`), adding *"if it's the project I sended then it's complete"*. Modder O had posted *"BLACKBIRD EXCLUSIVE"* on 2026-02-19 (`1473890947162181723`). A member on 2026-03-16: *"i have the **blackbird role** now"* (`1483220369853648968`) — and a crowdfund's role carries the crowdfund's name. ⚠️ **Read "Blackbird" carefully in this server:** a member also goes by *BlackBird* and signs patch releases *"By BlackBird"* (e.g. `1425753643935727696`, October 2025). They are unrelated — the crowdfund is Modder O's, and it is *named* Blackbird rather than run by anyone of that name. |
 | **41** | **Cold Ops Carbonara** | Named **the day it was announced**: *"I want to support the crowdfunding Cold Ops Carbonara, but I don't have PayPal"* (msg `1473362715845070901`, 2026-02-17), and *"just started a fresh install right as carbonara got announced"* (`1473389751875670037`, same day). Modder K posts **#41's post link** and the name seconds apart in the same thread (`1484990875707637831` / `1484990912017993778`), then publishes it: *"# Public release of Cold Ops Carbonara"* (`1507031310512685106`, `1507047540111966240`). That also settles the *"Time for some cold pasta"* announcement. |
 | **42** | **Step Brothers in Arms** | One day after the announcement: *"the newest rn is step brother by my buddy [Modder M], tip of spear and ahead of time by [Modder C]"* (msg `1475996442270109739`, 2026-02-24). Modder R posts **#42's post link** in their own showcase thread (`1478232538240782428`). Modder M on release: *"# The first **tag-team** CF Project goes LIVE! … [Modder R] it was a blessing and an honor to work alongside you"* (`1502351245107789874`) — which is why the announcement led with a *"let's do this team"* GIF, and why this is the first crowdfund in the catalogue with two creators. |
 | **46** | **Forgotten Weapons** | Five minutes after the announcement, in `#shit-talk`: *"Forgotten Weapons? Ian's mustache will be included?"* (msg `1490990928406773921`) — Ian McCollum presents the *Forgotten Weapons* channel, and the announcement's title card is an **FW** monogram. Next day Modder L posts *"Exclusive to Forgotten Weapons CF"* **followed by #46's exact post link** (`1491516204358176919`), and on release thanks *"all those that supported the Forgotten Weapons CF"* over five obscure guns (`1503565360715141321`). |
@@ -365,7 +365,7 @@ from **435 supporters**.
 | 49 | **Breach & Clear** | Modder B | 203 | **120** | 90 | 30 |  | Public |
 | 37 | **Ahead of Your Time** ° | Modder C | 197 | **103** | 43 | 60 |  | Supporters |
 | 41 | **Cold Ops Carbonara** | Modder K | 165 | **103** | 74 | 29 |  | Public |
-| 27 | **Snake Eater** ° | Modder B | 246 | **99** |  | 35 | 5 | Public |
+| 27 | **Snake Eater** ° | Modder B | 246 | **99** | 59 | 35 | 5 | Public |
 | 48 | **Smokin Aces** | Modder N | 156 | **98** | 37 | 61 |  | Supporters |
 | 45 | **Wolf Pack** | Modder O | 117 | **86** | 64 | 22 |  | Public |
 | 28 | **Steyr** | Modder J | 119 | **84** | 64 |  | 20 | Public |
@@ -417,7 +417,7 @@ from **435 supporters**.
 >   according vote"* and sent **a screenshot of the closed poll**: *"Where to release."* — Public
 >   **40 (73 %)**, Tier 2 **15 (27 %)**, 55 votes (msg `1543793745684603011`). Recorded **public**,
 >   now on primary evidence rather than inference. He also explained why members called it public
->   yet could not find it: Bonfire released the items **individually, not under the Blackbird
+>   yet could not find it: Modder O released the items **individually, not under the Blackbird
 >   name**.
 > - **#28 Steyr flips to public.** The sweep had it as supporters on three members saying the Steyr
 >   DMR sits in the armoury — but that ballot offered only **public or private** (64/20), with no
@@ -523,7 +523,7 @@ meaning the reward that makes the role worth holding, so voting that way costs a
 
 | Period | Months | Crowdfunds | Rate |
 | --- | ---: | ---: | ---: |
-| System 1 | ~9 (2024-11-02 → 2025-07-29) | 22 distinct, a floor | ≥2.5 / mo |
+| System 1 | ~9 (2024-11-02 → 2025-07-29) | 23 distinct, a floor | ≥2.5 / mo |
 | System 2 | ~16 (2025-07-29 → 2026-11-29) | 41 | 2.6 / mo |
 
 **The rate did not change when the system did** — which is worth noting, because everything else about the funding model did. It arrives in bursts. The five weeks from 08-19 to 09-22 carried six posts, twice the long-run rate. Then nothing went up for **36 days**, 09-22 → 10-28, the second-longest gap in System 2 after the 39 days from 07-11 to 08-19. Then four posts came in seventeen days, 10-28 → 11-14.
@@ -558,7 +558,7 @@ Several people who went on to become Tier 1 regulars — including the modders M
 
 ## 7. What could not be recovered, and why
 
-> **⚠️ `#crowdfund-projects` does not keep its history.** The channel holds **six posts**, the oldest from 2026-04-12. Everything older is gone: `before=` paging and `around=` jumps both return nothing, and roughly 20 `@everyone` posts in `#announcements` still link to crowdfund posts that **no longer exist**.
+> **⚠️ `#crowdfund-projects` does not keep its history.** On 2026-08-24 the channel held **six posts**, the oldest from 2026-04-12. Everything older is gone: `before=` paging and `around=` jumps both return nothing, and roughly 20 `@everyone` posts in `#announcements` still link to crowdfund posts that **no longer exist**.
 >
 > **Confirmed with a real probe (2026-08-24):** resolving five of those dead links by URL — #39, #40, #41, #42, #46 — returns not the post but the channel's *oldest surviving* message (CYBERSAMI, `1493032233727033454`) in every case. That is a fetch failing over to the channel floor, so the posts are genuinely unfetchable rather than merely un-paged. Independently, they are absent from the search index: a guild search for `ANNOUNCING OUR NEXT CROWDFUND PROJECT` scoped to that channel returns the six live posts and nothing else.
 >

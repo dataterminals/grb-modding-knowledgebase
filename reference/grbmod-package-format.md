@@ -9,7 +9,7 @@ A manager applies them to whatever the install already holds, so two packages ca
 table without overwriting each other.
 
 > **Scope.** Everything below was read from the package's bytes and checked against a live install
-> (pre-2026-09-29-update build, `D:\SteamLibrary\…\Ghost Recon Breakpoint`) on 2026-10-07. It was
+> (SylG5's modded, pre-2026-09-29-update build, `D:\SteamLibrary\…\Ghost Recon Breakpoint`) on 2026-10-07. It was
 > **not installed, repacked or run.** The Nexus page could not be read: the in-app browser stopped
 > at a Cloudflare check and plain fetches got HTTP 403. So the author's description and stated
 > requirements are **not known**. The format is read by **GRB Mod Manager 1.15.7** (Nexus 1602,
@@ -142,7 +142,7 @@ this package (sizes from this install):
     the manager last touched them … remove them from the list and add them again". The exception
     is an install into a forge no other managed mod uses, which it takes as a new start.
 
-  ATK's `Backups\` hold 2023 vanilla copies, not a pre-install snapshot (2026-09-23 entry).
+  ATK's `Backups\` hold the oldest state ATK ever saw (the 2023 originals on SylG5, a 2025-10-20 copy on SylDesk), not a pre-install snapshot; restoring them wipes every installed mod (2026-09-23 entry).
 - **Unknown:** what a save that has a character wearing one of these items does if the mod is
   later removed.
 
@@ -256,9 +256,10 @@ from the bundled `_opcode_metadata.pyc` (method in the research log).
   was before the manager first wrote it, which on a modded install is not vanilla) plus the 2
   newest rolling copies, all SHA-1-verified. Before writing, it refuses unless the disk has, per
   forge, 2× its size the first time (1× after) plus what the rebuild adds, plus the largest
-  forge once more, plus 256 MiB. For an operation that first touches the 36.9 GB
+  forge once more, plus 256 MiB. For an operation that first touches SylG5's modded 36.9 GB
   `Resources_patch_01`, that is about 111 GB (this package's four forges: about 115 GB). The
-  steady state is three copies of that forge, about 111 GB.
+  steady state is three copies of that forge, about 111 GB. On a post-update vanilla install (a
+  176 MB Resources patch) the same formula gives well under 1 GB *(inferred)*.
 - **The format is wider than this package uses** (`grbpkg.js`): DLL/ASI `plugins` loaded through
   the manager's own `dinput8.dll` loader, `.ini` `config`, `requires` / `conflicts` between mod
   IDs, `options/` folders, a `dataFolder` under `grb_mods`, `keepOnUpdate`, and `overlayHost`.
