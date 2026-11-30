@@ -586,10 +586,13 @@ has never been validly tested.
 > 0. **Prepare.**
 >    - Back up the live `DataPC_patch_01.forge` (831,782,912 B, SHA-256 `754F960E…8D75`) and
 >      `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` (42,663,936 B, `FDC8EF01…84CC`).
->    - `Extracted\DataPC_patch_01.forge\` is in sync. Its three
->      `0_-_Game Bootstrap Settings.data.*.ignored` leftovers can stay: ATK's repack only takes
+>    - `Extracted\DataPC_patch_01.forge\` is in sync. Its three parked
+>      `0_-_Game Bootstrap Settings.data.*.ignored` start-world copies move to
+>      `D:\GRB_Backups\2026-10-09_pre-startworld\from-unpack-folder\`, the same step and place as
+>      lane 4's (silent if already moved). ATK wouldn't pack them anyway: its forge repack only takes
 >      `.data` / `.metafile` / `.prefetchinfo` / `.193` / `.4090` / `.4088` / `.rawmip` /
->      `.deletedfilesmanifest` / `.prefetchingmanifest` (`ForgeFile.Serialize`, decompiled).
+>      `.deletedfilesmanifest` / `.prefetchingmanifest` (`ForgeFile.Serialize`, decompiled). The
+>      move just leaves a folder of real entries, and both lanes' steps read the same.
 >    - **Rename the stale `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` and
 >      re-extract it.** It is from 2025-10-23 and still holds July's broken `90001`/`90002` cloths,
 >      which as `.data` files ATK *would* pack.
