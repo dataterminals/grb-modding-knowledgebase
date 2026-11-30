@@ -21,20 +21,20 @@ GRB stores nearly all of its game data inside large **`.forge`** archive files. 
 
 **ATK** (the Anvil Toolkit) is a Windows `.NET`/WPF application that acts as a **specialized file explorer for forges**: it unpacks a `.forge` into a browsable folder of `.data` files, lets you view/replace textures and meshes, exports resources to standard formats (**DDS**, **glTF/GLB**, **XML**), re-imports edited versions, and **repacks** everything back into a forge the game will load.
 
-A finished asset-replacement mod is, in practice, a small set of **patch forges** (`*_patch_01.forge`) that the game loads *on top of* its base forges, overriding specific entries by ID. Most cosmetic mods touch three forges together:
+A finished asset-replacement mod is, in practice, a small set of **entries** repacked into the install's **patch forges** (`*_patch_01.forge`), which the game loads *on top of* its base forges, overriding specific entries by ID. Most cosmetic mods touch three forges together:
 
 | Forge | Holds |
 | --- | --- |
 | `DataPC_patch_01.forge` | Item / inventory definitions (`WI_…`), BuildTables, entity data |
 | `DataPC_extra_patch_01.forge` | Gameplay definitions (`WG_…`) |
-| `DataPC_Resources_patch_01.forge` | The heavy resources: meshes (`…_LOD0–3`) and textures (`…_Mip0–N`) |
+| `DataPC_Resources_patch_01.forge` | The heavy resources: meshes (`…_LOD0–4`) and textures (`…_Mip0–N`) |
 
 The authoring loop is: **model/texture in Blender → export to glTF/DDS → import into the forge with ATK → repack the forge in place in your install.** (You point ATK at your GRB install and repack its forges directly — there's no separate "drop a file in" step; a modded install just accumulates mods in its forges over time.) See [`docs/07-modding-workflow.md`](docs/07-modding-workflow.md).
 
 ## How to use this repo
 
 ### If you are a human
-Start with [`docs/01-overview.md`](docs/01-overview.md), then read the docs in order. Use [`reference/glossary.md`](reference/glossary.md) when a term is unfamiliar. The [`examples/`](examples/) folder walks through real mods end-to-end.
+Start with [`docs/01-overview.md`](docs/01-overview.md), then read the docs in order. The research goal behind the cloth and skeleton work is [`meta/project-goal.md`](meta/project-goal.md); what is being worked on now, lane by lane, is [`meta/next-session.md`](meta/next-session.md). Use [`reference/glossary.md`](reference/glossary.md) when a term is unfamiliar. The [`examples/`](examples/) folder walks through real mods end-to-end.
 
 ### If you are an AI agent
 Read [`CLAUDE.md`](CLAUDE.md) first — it is the orientation file written for you. It tells you the safety rules (e.g. **never touch a forge without a backup**), the mental model, and where to find authoritative facts. `AGENTS.md` points here too.
@@ -69,19 +69,29 @@ assets/      Diagrams and supporting images
 | [`docs/15-runtime-and-photo-mode.md`](docs/15-runtime-and-photo-mode.md) | The runtime side — code and memory in the running game; the extended photo-mode project |
 | [`docs/16-gear-colour-camo-and-dirt.md`](docs/16-gear-colour-camo-and-dirt.md) | Solid colours as material-parameter BuildTables; environmental dirt as vertex colour — and where practitioners disagree |
 
-Lookup tables of note: [`reference/forge-inventory.md`](reference/forge-inventory.md) · [`reference/resource-types.md`](reference/resource-types.md) · [`reference/resource-type-ids.md`](reference/resource-type-ids.md) · [`reference/buildtable-xml.md`](reference/buildtable-xml.md) · [`reference/cloth-section-types.md`](reference/cloth-section-types.md) · [`reference/ai-db-records.md`](reference/ai-db-records.md) · [`reference/mod-anatomy.md`](reference/mod-anatomy.md) · [`reference/install-edit-classes.md`](reference/install-edit-classes.md) · [`reference/glossary.md`](reference/glossary.md)
+Lookup tables of note: [`reference/forge-inventory.md`](reference/forge-inventory.md) · [`reference/resource-types.md`](reference/resource-types.md) · [`reference/resource-type-ids.md`](reference/resource-type-ids.md) · [`reference/buildtable-xml.md`](reference/buildtable-xml.md) · [`reference/cloth-section-types.md`](reference/cloth-section-types.md) · [`reference/ai-db-records.md`](reference/ai-db-records.md) · [`reference/mod-anatomy.md`](reference/mod-anatomy.md) · [`reference/grbmod-package-format.md`](reference/grbmod-package-format.md) · [`reference/install-edit-classes.md`](reference/install-edit-classes.md) · [`reference/havok-meshshape.md`](reference/havok-meshshape.md) · [`reference/grb-bone-names.tsv`](reference/grb-bone-names.tsv) · [`reference/glossary.md`](reference/glossary.md)
+
+Skeleton bone physics (route B of the project goal): [`reference/skeleton-reflex3-physics.md`](reference/skeleton-reflex3-physics.md) (the Reflex3 format and what vanilla moves with it) · [`reference/reflex3-chain-templates.md`](reference/reflex3-chain-templates.md) (vanilla chain recipes)
+
+Examples: [`examples/case-study-usp-tactical.md`](examples/case-study-usp-tactical.md) (a real mod, end to end) · [`examples/mod-catalog.md`](examples/mod-catalog.md) (the studied mod corpus) · [`examples/poncho-rig/`](examples/poncho-rig/README.md) (a generated poncho bone rig, untested in game)
+
+Provenance: [`meta/research-log.md`](meta/research-log.md) (dated findings, verified vs inferred) · [`meta/sources.md`](meta/sources.md)
 
 Techniques and sources: [`reference/hex-item-swaps.md`](reference/hex-item-swaps.md) (swap what an item *does*, a weapon's attachments, or an animation, in a hex editor) · [`reference/weapon-attachments.md`](reference/weapon-attachments.md) (add scopes, lasers and triggers: the DB half and the BuildTable half) · [`reference/community-tutorials.md`](reference/community-tutorials.md) (index of absorbed Tier 1 Imports tutorials) · [`reference/crowdfund-history.md`](reference/crowdfund-history.md) (how the community funds mods, and why a third of the results never reach Nexus) · [live panel](https://dataterminals.github.io/t1-crowdfunds/)
 
 ## Tools
 
-- **🧵 Cloth Inspector** ([`tools/`](tools/README.md)) — a click-to-run tool (window, drag-and-drop, or a standalone `.exe`) that reads a GRB cloth (`.Cloth` or `.data`) and tells you, in plain language, what it is: its cloth pieces (LODs), the **mesh + LOD** each drives, the sim-mesh size, and **how the garment is attached** (DIRECT vs BARYCENTRIC — i.e. how you can reskin it). Now backed by the exact MotionCloth reader (`motioncloth.py`). **No coding needed.** See [`tools/README.md`](tools/README.md).
+- **🧵 Cloth Inspector** ([`tools/`](tools/README.md)) — a click-to-run tool (window, drag-and-drop, or a standalone `.exe`) that reads a GRB cloth (`.Cloth` or `.data`) and tells you, in plain language, what it is: its cloth pieces (LODs), the size of each simulation cage, and **which visible mesh each piece drives** (read from the decoded render↔sim mapping). Backed by the exact MotionCloth reader (`motioncloth.py`). **No coding needed.** See [`tools/README.md`](tools/README.md).
 - **🔎 Data Inspector** ([`tools/`](tools/README.md)) — a click-to-run tool (window, drag-and-drop, or a standalone `.exe`) that lists the typed resources inside any GRB `.data` (name, **type**, ClassID, size), Oodle-decompressing via the game's DLL. **No coding needed.** See [`tools/README.md`](tools/README.md).
-- **🗂️ Forge Inspector** ([`tools/`](tools/README.md)) — a click-to-run tool (window, drag-and-drop, or a standalone `.exe`) that reads a whole `.forge` by its index (fast, no unpacking) to show its resource-type histogram, or **diff two forges by real file ID** to find mod conflicts/overrides. **No coding needed.** See [`tools/README.md`](tools/README.md).
+- **🗂️ Forge Inspector** ([`tools/`](tools/README.md)) — a click-to-run tool (window, drag-and-drop, or a standalone `.exe`) that reads a whole `.forge` by its index (fast, no unpacking) to show its resource-type histogram, or **diff two forges by real file ID** to find mod conflicts/overrides, and check an ATK unpack folder against its forge, byte for byte, before you repack (`--folder`). **No coding needed.** See [`tools/README.md`](tools/README.md).
 
-- **🧵 Rebind Check** ([`tools/rebind_check.py`](tools/rebind_check.py)) — you have put a vanilla garment's weight painting onto a new mesh and you are about to repack. This answers, **from files alone**, the question a rebind actually fails on: *does the new mesh's weight painting reach the bones Reflex3 actually drives?* Plus influence count, weight coverage, UV sets and vertex colours. Catches a dead dangle-chain before you spend a game launch on it. Stdlib only — no Blender, no dependencies.
-- **🧠 DB Inspector** ([`tools/db_inspect.py`](tools/db_inspect.py)) — walks the 61,426 gameplay records inside GRB's `DBContainerEntry` (AI perception, fighting behaviour, reinforcement waves, NPC health, loot, economy). Lists them, extracts them by regex, and `--diff`s two records of the same fixed-size type to reveal the field layout **without a schema** — which matters because ATK ships no `DB*` classes at all. See [`docs/14-ai-and-npc-behaviour.md`](docs/14-ai-and-npc-behaviour.md).
-- **⚙️ ATK Bridge** ([`tools/atk_bridge.py`](tools/atk_bridge.py)) — calls **ATK's own** format engine from Python, headlessly. ATK has no command line, but `AnvilToolkit.dll` is an ordinary .NET library and the app is only a shell over it, so the community's reference implementation can be used as a second opinion against this repo's parsers. Also resolves bone names via ATK's 820,037-name dictionary. **Read-only by policy.**
+> The standalone `.exe` builds on the Releases page date from 2026-06-30/07-01 and predate later fixes (the
+> Data Inspector build misreads every multi-resource container, fixed 2026-09-16). Use the `.bat`
+> launchers or the Python scripts until they are rebuilt.
+
+- **🧵 Rebind Check** ([`tools/rebind_check.py`](tools/rebind_check.py)) — you have put a vanilla garment's weight painting onto a new mesh and you are about to repack. This answers, **from files alone**, the question a rebind actually fails on: *does the new mesh's weight painting reach the bones Reflex3 actually drives?* Plus influence count, weight coverage, UV sets and vertex colours. Catches a dead dangle-chain before you spend a game launch on it. No Blender needed; the skeleton read uses the game's Oodle DLL, and `--donor` uses ATK via the ATK Bridge.
+- **🧠 DB Inspector** ([`tools/db_inspect.py`](tools/db_inspect.py)) — walks the gameplay records inside GRB's `DBContainerEntry` (61,426 in base `DataPC.forge`, 61,462 in the post-2026-10-08-update patch) (AI perception, fighting behaviour, reinforcement waves, NPC health, loot, economy). Lists them, extracts them by regex, and `--diff`s two records of the same fixed-size type to reveal the field layout **without a schema** — which matters because ATK ships no `DB*` classes at all. See [`docs/14-ai-and-npc-behaviour.md`](docs/14-ai-and-npc-behaviour.md).
+- **⚙️ ATK Bridge** ([`tools/atk_bridge.py`](tools/atk_bridge.py)) — calls **ATK's own** format engine from Python, headlessly. ATK has no command line, but `AnvilToolkit.dll` is an ordinary .NET library and the app is only a shell over it, so the community's reference implementation can be used as a second opinion against this repo's parsers. Also resolves bone names via ATK's dictionary: 820,037 entries, *inferred* to be its 276,087 names each keyed three ways (as written, lower- and upper-case). Needs an ATK install and `pythonnet`. **Read-only by policy.**
 
 ## Community
 
@@ -90,4 +100,4 @@ Techniques and sources: [`reference/hex-item-swaps.md`](reference/hex-item-swaps
 
 ## A note on accuracy
 
-This knowledgebase is assembled by inspecting a real GRB install, the ATK distribution, and a large corpus of community mods on one researcher's machine. Wherever a claim is **observed and verified**, we say so. Wherever it is **inferred** from naming, structure, or general Anvil-engine knowledge, we flag it as such. If you can confirm or correct something, update [`meta/research-log.md`](meta/research-log.md) and the relevant doc. Treat unverified claims as hypotheses, not gospel.
+This knowledgebase is assembled by inspecting a real GRB install, the ATK distribution, and a large corpus of community mods on the maintainer's two machines (SylG5 and SylDesk; their drive letters differ, see [`meta/next-session.md`](meta/next-session.md)). Wherever a claim is **observed and verified**, we say so. Wherever it is **inferred** from naming, structure, or general Anvil-engine knowledge, we flag it as such. If you can confirm or correct something, update [`meta/research-log.md`](meta/research-log.md) and the relevant doc. Treat unverified claims as hypotheses, not gospel.

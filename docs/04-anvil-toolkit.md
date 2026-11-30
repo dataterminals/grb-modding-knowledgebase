@@ -36,7 +36,7 @@ The `Libs/` folder is a precise map of ATK's capabilities:
 | `discord-rpc` | Discord Rich Presence ("Developing mods") |
 | `Cyotek.Drawing.BitmapFont`, `Microsoft.Xaml.Behaviors` | UI |
 
-The takeaway for an AI assistant: **ATK already contains correct, battle-tested code for every hard part of the format** (compression, DDS, vertex formats, hashes). It is the ground truth — prefer matching its behavior over re-deriving formats from scratch.
+The takeaway for an AI assistant: **ATK already contains correct, battle-tested code for every hard part of the format** (compression, DDS, vertex formats, hashes) — except where GRB is gated off or unsupported: cloth (`SoftBody.SupportedGames`), Reflex3 (Mirage-only), no `DB*` classes, and no prefetch-record regeneration in 1.3.1. It is the ground truth — prefer matching its behavior over re-deriving formats from scratch.
 
 ## The file-explorer model
 
@@ -53,9 +53,9 @@ So when a modder says "open the file in ATK and replace it," they mean: navigate
 ## Core capabilities relevant to GRB
 
 ### Unpack / repack
-The fundamental loop. Unpack a forge to a working folder, change resources, repack to a new forge. Notes specific to GRB:
+The fundamental loop. Unpack a forge to a working folder, change resources, repack — which rewrites the forge of the same name in place. Notes specific to GRB:
 - ATK won't unpack if the destination unpacked folder already exists (avoids clobbering work).
-- GRB data files: uncompressed-by-default historically; compression is now a setting (`EnableCompression = True` by default). **Keep it on for GRB** — a raw/uncompressed `.data` crashes the game at load (verified 2026-07-02; not an optional preference — see [`02-forge-file-format.md`](02-forge-file-format.md) and [`07-modding-workflow.md`](07-modding-workflow.md)).
+- GRB data files: uncompressed-by-default historically; compression is now a setting (`EnableCompression = True` by default). **Keep it on for GRB** — compressed is the vanilla-like, safe choice (a 2026-07-02 test reported a raw cloth `.data` crashing the game at load; suspect since 2026-10-09, see [`02`](02-forge-file-format.md) "Compression"; not an optional preference — see [`02-forge-file-format.md`](02-forge-file-format.md) and [`07-modding-workflow.md`](07-modding-workflow.md)).
 - Background-threaded and multithreaded unpacking for speed.
 
 ### Texture Viewer
@@ -78,10 +78,10 @@ The default `AnvilToolkit.dll.config` reveals behaviors a modder/AI should expec
 
 | Setting | Default | Why it matters |
 | --- | --- | --- |
-| `EnableCompression` | `True` | **Leave ON for GRB.** Repacked `.data` must be Oodle-compressed — a raw/uncompressed GRB `.data` crashes the game at load (verified 2026-07-02; see [`02-forge-file-format.md`](02-forge-file-format.md) "Compression"). Not an optional preference for GRB. |
-| `CreateBackups` / `CreateDataBackups` / `CreateFileBackups` | `True` | ATK auto-creates `.bak`/Backups folders — your safety net. |
-| `OverwriteFileBackups` | `True` | Existing backups can be overwritten — don't rely on it for long-term archival. |
-| `AddDateToBackups` | `False` | Backups overwrite rather than version by date unless you change this. |
+| `EnableCompression` | `True` | **Leave ON for GRB.** Repacked `.data` should be Oodle-compressed, as vanilla is (the 2026-07-02 "raw crashes the game" result is suspect since 2026-10-09; see [`02-forge-file-format.md`](02-forge-file-format.md) "Compression"). Not an optional preference for GRB. |
+| `CreateBackups` / `CreateDataBackups` / `CreateFileBackups` | `True` | ATK makes a first-time copy into `Backups\` — **not** a safety net on a modded install (see `AddDateToBackups`). |
+| `OverwriteFileBackups` | `True` | Scope not traced; forge and `.data` backups are copy-once (below, verified 2026-09-23). |
+| `AddDateToBackups` | `False` | With this off, ATK copies a forge or `.data` into `Backups\` **only if no backup exists yet**, so `Backups\` keeps the oldest state forever (verified in `ForgeFile` / `DataFile.CreateBackup`, 2026-09-23). Restoring it wipes every mod since. |
 | `IgnoredExtensions` | `dependency;bak;dds;obj;glb;xml;ignored` | Hides your working/export files from the Game Explorer. |
 | `UnswizzleTextures` | `False` | PC textures aren't swizzled; this is for console formats. Per-game override exists. |
 | `GenerateMipsWhenImporting` | `True` | New textures get a mip chain automatically. |
@@ -111,5 +111,5 @@ The `Game` enum drives per-title behavior: GRB (`GhostReconBreakpoint`) shares t
 ## How an AI should treat ATK
 
 - **It is authoritative for the format.** If you need the exact binary truth of a forge/mesh/texture, the answer is "what ATK does."
-- **It is GUI-driven, not a CLI.** There is no documented command-line/automation interface in this version (`EnableCommands` defaults `False` and is an experimental console feature, not a public scripting API). Do not assume you can script ATK headlessly without confirming.
+- **It is GUI-driven, not a CLI.** There is no documented command-line/automation interface in this version (`EnableCommands` defaults `False` and is an experimental console feature, not a public scripting API). The GUI has no CLI, but `AnvilToolkit.dll`'s readers do run headlessly from Python ([`tools/atk_bridge.py`](../tools/atk_bridge.py), read-only by policy; its repack and write paths are not used). Do not assume you can script ATK's *writes* headlessly without confirming.
 - **Its README changelog is a dense knowledge source** — it names supported types, fixed quirks, and GRB-specific behaviors. A condensed version of the GRB-relevant entries is captured in [`reference/resource-types.md`](../reference/resource-types.md) and [`meta/sources.md`](../meta/sources.md).
