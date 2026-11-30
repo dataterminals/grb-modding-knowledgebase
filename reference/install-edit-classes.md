@@ -5,13 +5,15 @@ the install keeps, plus a bone-by-bone comparison of every mod-touched skeleton 
 namesake. Read-only; nothing was written or launched. Method and caveats are at the end.*
 
 > ⚠️ **SylG5's install, not SylDesk's (noted 2026-11-29).** On SylDesk the 2026-10-08 game update
-> reset the live patch forges. Its `DataPC_Resources_patch_01.forge` is 168.2 MB with 1,437 entries
+> reset the live patch forges. Its `DataPC_Resources_patch_01.forge` is 176,390,144 B (168.2 MiB) with 1,437 entries
 > (meshes, textures, mips) and **no `Skeleton` entries at all**, so none of the 124 *Sling
 > Positions* overrides below is live there. The proof that the game loads such overrides still
 > stands: it ran on SylG5. But on SylDesk a skeleton override would be the first one in that
 > forge. The SylDesk unpack folder for it (2,972 files) predates the update.
 
-> **Why this page exists.** No edit of *ours* has been confirmed to load in game since July. But
+> **Why this page exists.** No edit of *ours* had been confirmed to load in game since July (as of
+> 2026-09-20; since 2026-10-10 our own world-cell containers have loaded, but no skeleton, Reflex3
+> or cloth edit of ours has). But
 > this install runs with about two hundred community mods repacked into its forges, and every one of
 > them is an edit the game has already accepted. Listing which resource types they touch turns "will
 > a modified X load?" into a lookup. For skeletons the answer was better than hoped.
@@ -20,7 +22,7 @@ namesake. Read-only; nothing was written or launched. Method and caveats are at 
 
 | Lane | What the install already proves | What it does not prove |
 | --- | --- | --- |
-| **2B — bone physics** | **Modified skeletons load, physics blobs and all.** The *Sling Positions* mod overrides **124** vanilla backpack rigs **by their vanilla IDs** with two bones moved and a 37–62 KB Reflex3 blob carried byte-for-byte. 65 weapon and holster rigs ship edited copies under new IDs. The three holster mods re-parent the holster bone from `RightUpLeg` to `Hips`. | **No mod has ever changed a Reflex3 blob.** Whether the runtime accepts a blob it did not compile itself is the one untested step, and it is exactly the step an authored rig needs. |
+| **2B — bone physics** | **Modified skeletons load, physics blobs and all.** The *Sling Positions* mod overrides **124** vanilla backpack rigs **by their vanilla IDs** with two bones moved and a 19–62 KB Reflex3 blob carried byte-for-byte. 63 weapon and holster rigs ship edited copies under new IDs. The three holster mods re-parent the holster bone from `RightUpLeg` to `Hips`. | **No mod on this install changed a Reflex3 blob** (2026-10-07: the published *SCUBA CoD* `grbmod` does — `p3` 0→0.5 on two records; community evidence, not run here). Whether the runtime accepts a blob it did not compile itself is the one untested step, and it is exactly the step an authored rig needs. |
 | **2A — cloth** | Eleven modified `Cloth` resources have sat in the live base `DataPC.forge` since the 2026-07-01 test, and the game has booted and run with them for eleven weeks. | Whether that copy is ever read: all eleven are shadowed by copies in the WorldMap forges. No mod on this install ships a cloth. |
 | **4 — AI database** | Twenty `DB*` / `GR_*` record types are modified in place by installed mods, among them the radio-call config, a sound-detection record, spawn descriptors and the sensor shapes. | Anything about records that change size: every precedent keeps its record the same length. |
 
@@ -94,7 +96,8 @@ the new rig at Index 3. `Delta_Holster_Addon` is therefore **mod content**, not 
 ## What this does to the lane-2B plan
 
 The wall from July — *nothing we have written has been confirmed to load* — still stands for our
-own files, but the install has already walked most of the way past it:
+own skeleton and Reflex3 files (as of 2026-11-30; our world-cell containers have loaded since
+2026-10-10), but SylG5's install has already walked most of the way past it:
 
 1. A `Skeleton` resource rewritten by a modder's tool, with bones re-parented and moved, loads. ✔
 2. A skeleton that carries a Reflex3 blob loads with it, from a mod-written container. ✔
@@ -103,9 +106,10 @@ own files, but the install has already walked most of the way past it:
 5. **A blob the game did not compile** — an authored chain — has never been tried. ✘
 
 The generator can therefore skip straight to step 5. The cheapest first test is the one that
-isolates it: take a vanilla rig the install already overrides (`BP_AVS_CASPER_ADDON_MEDIUMVEST`),
-change one number in one physics record — a swing limit — and nothing else, and see whether the
-strap still swings.
+isolates it: take one vanilla backpack rig, change one number in one physics record — a swing
+limit — and nothing else, back the forge up yourself, and see whether the strap still swings. The
+staged test is `BP_wStraps_Hill_MEDIUMVEST`, built from the vanilla copy for SylDesk (which has no
+override of it); procedure in `meta/next-session.md`, lane 2B step 2.
 
 ## Where mods write, and how to tell
 

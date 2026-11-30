@@ -5,9 +5,12 @@
 **bones**, not by a `.cloth`.*
 
 > **Why this matters.** The project goal ([`meta/project-goal.md`](../meta/project-goal.md)) is
-> putting an existing garment's physics onto a NEW mesh. The `.cloth` route is blocked because
-> cloth is welded to one mesh's vertices. **Reflex3 is not** — it constrains *bones*, and a new
-> mesh can be weight-painted to bones. This is the tractable route.
+> putting an existing garment's physics onto a NEW mesh. A `.cloth` is bound to one mesh's
+> vertices, so the cloth route needs that binding re-encoded for the new mesh
+> ([`tools/clothbind.py`](../tools/clothbind.py), 2026-11-29; untested in game). **Reflex3 is not
+> bound to vertices** — it constrains *bones*, and a new mesh can be weight-painted to bones. Every
+> flowing garment checked in vanilla is cloth, though, so a bone poncho is a new chain rig
+> ([`examples/poncho-rig/`](../examples/poncho-rig/README.md)).
 
 ---
 
@@ -15,10 +18,10 @@
 
 `Reflex3` is Anvil's **per-bone secondary-motion / constraint system** — swing, slide, look-at,
 ball-joint, orientation and position constraints evaluated on skeleton bones. It is what makes
-hair, ponytails, backpack straps, weapon slings, scarves and (crucially) the **Bodark trench
-coat** move without any cloth simulation.
+hair, ponytails, backpack straps, weapon slings and scarves move without any cloth simulation.
+(Not the trench coat: it is cloth — corrected 2026-09-16, below.)
 
-GRB skeleton resources whose names end in `_Reflex` (e.g. `Skeleton_Female_172_Reflex`,
+GRB skeleton resources whose names contain `_Reflex` (e.g. `Skeleton_Female_172_Reflex`,
 `Regular_Male_Reflex_SklAdd`) are the physics layer for a character; the plain `_Body` skeleton
 carries none.
 
@@ -174,6 +177,9 @@ Every `Skeleton` payload declares its bones before the constraint blob; `Bone.Na
 after** the `Bone` class hash (`2507411529`). Checking each record's `BoneID` against its own
 skeleton's real bone list:
 
+*2026-08-14 scan. The 2026-09-20 parse supersedes its record boundaries (see the record table
+above); the extra byte in type 9 turned out to be a count, not a constant.*
+
 | type | records | BoneID resolves | ParentBoneID resolves |
 | ---: | ---: | ---: | ---: |
 | 5 | 185 | 96.2 % | 96.2 % |
@@ -241,7 +247,8 @@ matching them; then *generating* candidates from the naming grammar the harvest 
 > generator pointed at 2,491 *random* hashes — scored **20 spurious hits per 18.7 M candidates**.
 > Generated hits therefore mean nothing on their own, and **93 isolated ones were discarded.**
 
-Every shipped name carries one of three independent kinds of evidence:
+Every shipped name carries at least one of three independent kinds of evidence (11 carry both
+`literal` and `context`, so the counts below overlap):
 
 | Evidence | Count | What it means |
 | --- | ---: | --- |
@@ -260,7 +267,7 @@ The `context` hits are the most satisfying:
 
 **The naming grammar.** GRB bones fall into families, and the prefixes are the useful discovery:
 
-| Prefix | Role | Examples |
+| Prefix | Role (*inferred* from context) | Examples |
 | --- | --- | --- |
 | **`RFX_`** | **Reflex — the physics bones themselves** | `RFX_LeftShoulderRoll`, `RFX_Watch`, `RFX_BackPack` |
 | `T_` | targets / attachment points | `T_Strap01`…`06`, `T_Zipper01`…`07`, `T_Scarf`, `T_BackPack` |
@@ -412,7 +419,7 @@ MotionCloth sections (see [`cloth-section-types.md`](cloth-section-types.md)).
 > | `Reflex3Orientation` | 9 | 9 |
 >
 > Because 6/7/9 agree, it is easy to assume 10 will too — it does not. GRB blobs use type bytes
-> `5, 6, 7, 9, 19, 20, 21, 23, 24`; **there is no type-10 record in any of the 205 blobs surveyed.**
+> `5, 6, 7, 8, 9, 11, 19, 20, 21, 23, 24` (8 and 11 found 2026-09-20); **there is no type-10 record in any of the 205 blobs surveyed.**
 > Byte 21 was identified as the physics record *empirically*, not by number: `param[4] == 9.8` in
 > 1,344 of 1,354 records, matching `Reflex3Physics.Gravity`'s ATK default (2026-08-14, third entry).
 > [`tools/reflex3.py`](../tools/reflex3.py) speaks the **blob** space (`PHYSICS_TYPE = 21`); prose
@@ -470,7 +477,8 @@ Full table: regenerate with the sweep described below.
 >
 > ⚠️ **Corrected 2026-09-16 (evening).** The trench coat's build-table row assigns a **cloth** next
 > to this rig, and no LOD of either trench coat mesh (Blake's, Kropotkine's) carries any vertex
-> weight on a bone the rig's Reflex3 records drive. What those 48 constrained bones move is open.
+> weight on any of the rig's 48 record-head bones (the 22 further bones its type-9 records
+> constrain were not checked, 2026-09-22). What those 48 constrained bones move is open.
 > Where Reflex3 demonstrably moves geometry, meshes *are* weighted to the driven bones:
 >
 > | Mesh | Rig | Weight entries on driven bones |
@@ -550,7 +558,7 @@ with `python tools/atk_bridge.py <container.data> --xml out.xml --resource <Tabl
 | `Player_Kilt_Addon` | **`TP_PANT_Kilt`** — Index 10, beside its `GraphicObject` at 11 |
 | `TP_HunterScarf_A_Skeleton` | eight mask/head tables: `TP_FullMask_Flycatcher`, `_Rosebud`, `_RaidSniper`, `_RaidMedic`, `TP_Mask_RaidIngineer`, `TP_FullMaskBodark_E`, `Head_Fyodor_Archinov_Icon`, `Head_Katya_Maksimov_Icon` |
 | **`Tsec_Trench_AddonSkeleton`** | **`Tsec_IanBlake_Trench_Mcloth_MISSION`** (inside `TSec_MIS_Blake(184)`) and `MIS_Y2E4_Wassili_Kropotkine_Trench` — both Index 4. Never by a player template |
-| `Delta_Holster_Addon` | `TP_PANT_Bodark_A`, `TP_VestLight_AliceChestRig` — Index 3. ⚠️ **Not vanilla** (found 2026-09-20): this rig exists only in the live `DataPC_Resources_patch_01.forge`, under the mod-minted ID `888830102028888`, shipped by the *Eva Modern Outfit* mod — a copy of `Player_Holster_NoSling_Addon` with its holster bone re-parented from `RightUpLeg` to `Hips`. The two tables that assign it are that mod's, not the game's |
+| `Delta_Holster_Addon` | `TP_PANT_Bodark_A`, `TP_VestLight_AliceChestRig` — Index 3. ⚠️ **Not vanilla** (found 2026-09-20): this rig exists only in SylG5's live `DataPC_Resources_patch_01.forge` (2026-09-20), under the mod-minted ID `888830102028888`, shipped by the *Eva Modern Outfit* mod — a copy of `Player_Holster_NoSling_Addon` with its holster bone re-parented from `RightUpLeg` to `Hips`. The two tables that assign it are that mod's, not the game's |
 
 **The rule that falls out: a garment's rig is assigned from the garment's own table.** The shared
 `PLAYER_SkelAddons` carries only player-wide rigs. *Inferred:* Index 3 is a holster column —
@@ -567,11 +575,14 @@ holster-specific slot. Column numbers are per table.)*
 > MercerBlack's, not yet checked against the skeleton corpus here.
 
 *Improved Sling Positions* moves the chest-slung weapon closer to the torso. Instead of shipping an
-edited copy of every backpack rig (which is what *Sling Positions* does — 124 overrides, above), its
+edited copy of every backpack rig (which is what *Sling Positions* does — 124 overrides on SylG5,
+[`install-edit-classes.md`](install-edit-classes.md)), its
 optional step **re-points each backpack's `Skeleton` handle** at one rig, the Blackhawk Cyane
 Dynamic backpack's: "Basically you using the BHCyane backpack skeleton." The edit is in the
 `TP_Backpack_<name>_{NOVEST,MEDIUMVEST,HEAVYVEST}` BuildTables inside `23_-_TEAMMATE_Template`, one
-male and one female line per table — export to XML, replace the line, Compile, repack TEAMMATE:
+male and one female line per table — export to XML, replace the line, Compile, repack TEAMMATE
+(back up `DataPC_patch_01.forge` yourself first; ATK's `Backups\` is not a restore point on a
+modded install):
 
 | Table | Sex | Skeleton (Path as posted) | ID |
 | --- | --- | --- | ---: |
@@ -711,8 +722,13 @@ item / character BuildTable  (TP_PANT_Kilt, Tsec_IanBlake_Trench_Mcloth_MISSION,
 > table*, which is exactly the shape a player garment's table can copy. The goal-shaped experiment
 > is therefore: **add a `Skeleton` Handle row component to a wearable garment's own BuildTable,
 > pointing at a physics-carrying add-on rig**, with `TP_PANT_Kilt` and
-> `Tsec_IanBlake_Trench_Mcloth_MISSION` as patterns. Two installed mods (Bison Belt, Tactical Human
-> Set) already assign rigid holster rigs per item this way; see the 2026-09-16 research-log entry.
+> `Tsec_IanBlake_Trench_Mcloth_MISSION` as patterns. Mods on SylG5 (Bison Belt, Tactical Human
+> Set, and *Eva Modern Outfit*'s holster) already assign rigid holster rigs per item this way; see
+> the 2026-09-16 research-log entry.
+>
+> *2026-11-29:* the staged poncho rig takes the other path. It is generated into
+> `Addon_body_samFisher` and overrides that rig by ID, so no table edit is needed
+> ([templates](reflex3-chain-templates.md)). It has not been loaded in game.
 >
 > ⚠️ **But choose the rig for what it moves** *(2026-09-16, evening)*. Those two patterns assign a
 > rig next to a **cloth**, and neither garment's mesh is weighted to the bones its rig drives. A
@@ -766,8 +782,8 @@ Read-only; touches nothing in the install.
 > pose-driven type-9 body's 87-byte entries encode; whether the runtime reads or recomputes the
 > baked matrices; whether a generated blob loads at all.
 >
-> **2026-09-20 (second):** modified skeletons carrying *unchanged* blobs are proven to load by the
-> install's own mods — 124 backpack rigs overridden by vanilla ID with moved bones
+> **2026-09-20 (second):** modified skeletons carrying *unchanged* blobs are proven to load by
+> SylG5's installed mods (none of these overrides is live on SylDesk) — 124 backpack rigs overridden by vanilla ID with moved bones
 > ([`install-edit-classes.md`](install-edit-classes.md)). One of them, `WI_ASR_AK47` from *AKM_KYPK*,
 > moves the very bone its physics record drives by 3 cm while the blob's baked matrices stay
 > vanilla, and the game runs. What is untested is a blob the game did not compile.
@@ -786,16 +802,19 @@ Read-only; touches nothing in the install.
 > `SkeletonHierarchyKey` (`0x1210cfa0`) after re-parenting a bone — the game does not validate those
 > keys against the hierarchy, or tolerates the mismatch.
 
-1. ~~**Finish the blob decode.**~~ **Done 2026-08-14** — see "Blob body — decoded" above. What
-   remains inside it: the 8-byte header remainder (bone hash?), the meanings of `param[0..3]` /
-   `param[5..8]`, and the tails of types 5, 6, 7, 9, 19, 20, 24.
-2. **Is `Tsec_Trench_AddonSkeleton` re-targetable?** Can a new mesh be weight-painted to its bones
-   and shipped, keeping the coat's motion? This is the project-goal experiment.
+1. ~~**Finish the blob decode.**~~ **Done 2026-08-14**, and the record fully decoded 2026-09-20 —
+   see "Blob body — decoded" above. What remains: `p3`, `p7`, `p8`; the type-9 body's 87-byte
+   entries and pose blocks; types 7, 8, 19 (encoding) and 20; the 22- and 131-byte trailers of
+   types 5 and 24.
+2. ~~**Is `Tsec_Trench_AddonSkeleton` re-targetable?**~~ **Moot (2026-09-16):** the coat moves by
+   cloth, not by this rig. The bone-route experiment is now the generated poncho rig
+   ([`examples/poncho-rig/`](../examples/poncho-rig/README.md)), untested in game.
 3. **Constraint type ids 2, 4, 5, 8** — unmapped by ATK; check whether GRB uses them.
-4. **Does a modified skeleton load at all?** The cloth work's hard lesson — shadow copies across
-   `DataPC.forge` **and** a WorldMap `_Split` base, and hang-on-load for edits GRB won't tolerate —
-   applies here too. Skeletons are shadowed the same way (e.g. `Player_Kilt_Addon` appears in both
-   `DataPC.forge` and `DataPC_TGT_WorldMap_Bootstrap_Split.forge`). **Override both.**
+4. ~~**Does a modified skeleton load at all?**~~ **Yes, with its blob unchanged** — 124 mod-edited
+   rigs on SylG5 (2026-09-20, second). Still open: a blob the game did not compile (the Hill test,
+   staged 2026-11-29, not run). Skeletons are shadowed like cloths (e.g. `Player_Kilt_Addon`
+   appears in both `DataPC.forge` and `DataPC_TGT_WorldMap_Bootstrap_Split.forge`). **Override
+   both** (back up each forge first). *Inferred:* which family's copy the game reads is not known.
 
 ---
 

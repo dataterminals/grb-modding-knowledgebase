@@ -4,10 +4,11 @@ skeleton_reflex.py - find GRB skeletons that carry Reflex3 bone-physics.
 
 Reflex3 is Anvil's per-bone secondary-motion system: swing/slide constraints with
 gravity and wind, evaluated on skeleton bones. It is what moves hair, ponytails,
-backpack straps, weapon slings, scarves - and the Bodark trench coat - with no
-cloth simulation at all. Unlike `.cloth` (welded to one mesh's vertices), bone
-physics is re-bindable by weight-painting, which makes it the practical route for
-putting an existing garment's motion onto a NEW mesh.
+backpack straps, weapon slings and scarves with no cloth simulation (the trench
+coat is cloth, not bones - corrected 2026-09-16). Unlike `.cloth` (bound to one
+mesh's vertices; re-encoding that binding is clothbind.py's job), bone physics is
+re-bindable by weight-painting, which makes it a route for putting motion onto a
+NEW mesh.
 
     # every skeleton in an install, ranked by how much physics it carries
     python skeleton_reflex.py "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint"

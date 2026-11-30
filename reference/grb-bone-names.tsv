@@ -2,7 +2,8 @@
 # evidence: literal = read verbatim from GRB.exe / a forge entry name /
 #           a skeleton payload;  family = member of a numbered run of >=3;
 #           context = name token matches a skeleton that uses the hash.
-# used_by:  physics = drives a Reflex3 constraint;  skeleton = declared in a bone list.
+# used_by:  physics = referenced by a Reflex3 record (as its bone or its parent; 2026-08-14 scan);
+#           skeleton = declared in a bone list. Method: reference/skeleton-reflex3-physics.md
 hash	name	evidence	used_by	context_skeleton
 3223589195	BURGESS_05	context	skeleton	Tsec_Head_Stephanie_Burgess
 3936136876	Door-FL_LOD0	literal	skeleton	

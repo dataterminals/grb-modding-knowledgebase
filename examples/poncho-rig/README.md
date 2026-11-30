@@ -1,8 +1,9 @@
 # A poncho on bones — the rig spec, generated
 
 *2026-11-29. Lane 2B of [`meta/next-session.md`](../../meta/next-session.md): a NEW mesh that moves
-like a garment, through Reflex3 bone physics instead of cloth. **Everything here is checked against
-ATK's own reader and writer. Nothing has been loaded in game.***
+like a garment, through Reflex3 bone physics instead of cloth. **The rig is checked against ATK's
+own reader and writer; the placeholder mesh only up to ATK's in-memory import. Nothing has been
+loaded in game.***
 
 This folder turns the inferred poncho recipe into a spec, and the spec into a skeleton the game
 could load. The rig is six strands of four links each — front, side and back, left and right —
@@ -21,18 +22,24 @@ what the rig takes from it and what it does not:
 
 You need the two vanilla containers, read out of `DataPC.forge` with no unpack:
 
-```powershell
-python -c "import sys; sys.path.insert(0,'tools'); import data_inspect as di; [open(f'{i}_-_{n}.data','wb').write(b) for i,n,b in di.forge_lookup(r'<install>\DataPC.forge', {'Addon_body_samFisher','Regular_Male_Body_Skl'})]"
-```
-
-Run that in a scratch folder, not the install. Put `oo2core_7_win64.dll` from the install next to
-the files, or pass `--oodle`. Then:
+Run everything below from a scratch folder, not the install. `<repo>` is this repository's path.
 
 ```powershell
-python examples\poncho-rig\make_spec.py 1934180672076_-_Addon_body_samFisher.data > examples\poncho-rig\rig.json
-python tools\skeleton_bones.py 1934180672076_-_Addon_body_samFisher.data --spec examples\poncho-rig\rig.json --out bones.data
-python tools\reflex3_write.py bones.data --generate examples\poncho-rig\rig.json --body 1536663479027_-_Regular_Male_Body_Skl.data --append --out 1_-_Addon_body_samFisher.data
+python -c "import sys; sys.path.insert(0, r'<repo>\tools'); import data_inspect as di; [open(f'{i}_-_{n}.data','wb').write(b) for i,n,b in di.forge_lookup(r'<install>\DataPC.forge', {'Addon_body_samFisher','Regular_Male_Body_Skl'})]"
 ```
+
+Copy `oo2core_7_win64.dll` from the install into the scratch folder: `make_spec.py` only looks
+next to the file and in its parent folders (`skeleton_bones.py` and `reflex3_write.py` also take
+`--oodle`). Then:
+
+```powershell
+python <repo>\examples\poncho-rig\make_spec.py 1934180672076_-_Addon_body_samFisher.data | Out-File -Encoding ascii <repo>\examples\poncho-rig\rig.json
+python <repo>\tools\skeleton_bones.py 1934180672076_-_Addon_body_samFisher.data --spec <repo>\examples\poncho-rig\rig.json --out bones.data
+python <repo>\tools\reflex3_write.py bones.data --generate <repo>\examples\poncho-rig\rig.json --body 1536663479027_-_Regular_Male_Body_Skl.data --append --out 1_-_Addon_body_samFisher.data
+```
+
+(`Out-File -Encoding ascii` rather than `>`: in Windows PowerShell 5.1, `>` writes UTF-16, and
+both tools read the spec as UTF-8.)
 
 The build is deterministic. From the live SylDesk install on 2026-11-29 it gives
 `1_-_Addon_body_samFisher.data`, 6,595 B, SHA-256 `8144d384…697220c`.
@@ -40,10 +47,10 @@ The build is deterministic. From the live SylDesk install on 2026-11-29 it gives
 The placeholder mesh, and the pre-flight check on it:
 
 ```powershell
-$env:PONCHO_SPEC = "examples\poncho-rig\rig.json"; $env:PONCHO_OUT = "<scratch>\placeholder_poncho.glb"
-python tools\blender\grbblend.py run --script examples\poncho-rig\placeholder_poncho.py
-python tools\rebind_check.py --skeleton 1_-_Addon_body_samFisher.data --mesh <scratch>\placeholder_poncho.glb --spec examples\poncho-rig\rig.json
-python tools\atk_bridge.py 1881031560047_-_Tpri_Top_SamFisher_LOD0.data --import <scratch>\placeholder_poncho.glb
+$env:PONCHO_SPEC = "<repo>\examples\poncho-rig\rig.json"; $env:PONCHO_OUT = "<scratch>\placeholder_poncho.glb"
+python <repo>\tools\blender\grbblend.py run --script <repo>\examples\poncho-rig\placeholder_poncho.py
+python <repo>\tools\rebind_check.py --skeleton 1_-_Addon_body_samFisher.data --mesh <scratch>\placeholder_poncho.glb --spec <repo>\examples\poncho-rig\rig.json
+python <repo>\tools\atk_bridge.py 1881031560047_-_Tpri_Top_SamFisher_LOD0.data --import <scratch>\placeholder_poncho.glb
 ```
 
 ## What was checked (2026-11-29)

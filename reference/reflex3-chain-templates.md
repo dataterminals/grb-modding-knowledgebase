@@ -30,8 +30,8 @@ A type-21 record drives **one bone**. The fields an author sets (full layout on 
 | gravity | m/s² | `9.8` everywhere |
 | gravity factor\*, wind factor\* | — | `1.0`, `1.0`; wind `0` on knives and one backpack |
 
-\* inferred name, from value distributions and ATK's Mirage field list. The four matrices per
-bone are derived, not authored: local bind twice, the parent's character-space frame, and the swing
+\* inferred name, from value distributions and ATK's Mirage field list. The five matrices of a
+physics record are derived, not authored: local bind twice, the parent's character-space frame, and the swing
 rest frame twice (equal to the local bind in 1,194 of 1,362 records). See the format page for how
 the character-space frame is computed.
 
@@ -43,7 +43,7 @@ the character-space frame is computed.
 
 ## Template 1 — a hair strand (`Tsec_Herzog_Hair_Skeleton`, 28 records)
 
-Seven strands of four bones and two of two, all hanging from bones the rig parents under `Head`.
+Six strands of four bones and two of two, all hanging from bones the rig parents under `Head`.
 Segment length ≈ 5 cm. Read root to tip:
 
 | depth | swing 1 | swing 2 | mass\* | `p3` | link length |
@@ -90,10 +90,11 @@ whole tail may swing 90° backward and not at all forward, and ±45° sideways.
 ## Template 4 — a single hanging panel (`Player_Kilt_Addon`, 1 record)
 
 One bone, **45.5 cm** long, hanging from a bone parented under `Hips`: ±15° / ±5°, mass 0.2,
-`p3` 0, gravity 9.8. The kilt also has a cloth; this record sits beside it. It is the only vanilla
-garment record, and it shows a panel can be one long bone rather than a chain.
+`p3` 0, gravity 9.8. The kilt also has a cloth; this record sits beside it. Like the trench rig, it
+moves no mesh (0 weight on its bone across the kilt's meshes, 2026-09-16), but it shows a panel can
+be one long bone rather than a chain.
 
-## Template 5 — straps, pulls and the pack itself (`BP_wStraps_Hill_MEDIUMVEST`, 6 records)
+## Template 5 — straps, pulls and the pack itself (`BP_wStraps_Hill_MEDIUMVEST`, 6 physics records of 22)
 
 | bone hangs from | swing 1 | swing 2 | mass\* | `p3` | what it is |
 | --- | --- | --- | ---: | ---: | --- |
@@ -112,7 +113,8 @@ Ten physics records with **swing 1 off** and swing 2 one-sided, `[−20°, 0]` o
 on five — panels allowed to fold one way — mass 0.2, `p3` 0. Their parents are the twelve bones a
 pose-driven orientation record (type 9) hangs under `Spine2` and the shoulders. Beside them sit 36
 hinge records (type 6), each blending a bone 50 % toward `T_SpineTrenchCoat` or one other bone. The
-coat *mesh* is not weighted to any of these bones (2026-09-16); what they move is still open. But as
+coat mesh carries no weight on the 48 record-head bones (2026-09-16); the 22 further bones of the
+type-9 records were not checked, and what the rig moves is still open. But as
 a *grammar* for a hanging garment it is the closest thing in the game: anchor bones under the spine,
 one-sided fore-aft limits, no side swing.
 
