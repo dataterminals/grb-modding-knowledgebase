@@ -7131,3 +7131,78 @@ needs it for a length change.
   unchanged.
 - [`../reference/cloth-section-types.md`](../reference/cloth-section-types.md): §4389–4393 and §4414
   decoded, the VisualMesh handle, the header rule, the extended editing rule.
+
+---
+
+## Entry — 2026-11-30 — Lane 1 resumes: spncryn's BuildTable tutorial was never in the forum; ten threads absorbed, the forum inventoried
+
+### What I did
+Resumed lane 1 after 16 weeks idle, under the hub's direction. This was read-only work on Discord through the maintainer's local bridge, and nothing was posted or reacted to. It never touched the GRB install. Server *Tier 1 Imports* (guild `1302392670181916722`). Every thread below was read **in full, replies included**, and its screenshots were read. Seven readers ran in parallel, one per thread or pair of threads, and each returned a digest with message IDs and verbatim transcriptions. The KB writing and every check below are mine.
+
+| Thread | Author | Messages | Landed in |
+| --- | --- | ---: | --- |
+| `1328500299387900066` *How To Change A Mods Model Choice?* — **in `#help-with-mods`** — spncryn's BuildTable tutorial `1328506746540658710`–`1328520406620966952` | Deef / spncryn | 684 | `reference/buildtable-xml.md` |
+| `1303186014897963068` DBContainer trigger swap | Tenebrae | 15 | `reference/hex-item-swaps.md` (variant B) |
+| `1382120711602307112` animation swap | spncryn | 68 | `reference/hex-item-swaps.md` (variant C) |
+| `1328554622906011718` + `1328557678490026065` adding scopes, parts 1 and 2 | Tenebrae | 66 + 130 | `reference/weapon-attachments.md` (new) |
+| `1345165233769025661` missing reticle | jur3uk | 340 | `reference/weapon-attachments.md` |
+| `1477499333900501133` gun laser via Siderails | SamiPuma | 17 | `reference/weapon-attachments.md` |
+| `1365050116020637786` solid-colour camo | SamiPuma | 57 | `docs/16-gear-colour-camo-and-dirt.md` (new) |
+| `1314963943357415475`, `1314964081773514782`, `1317088361084620850` dirt (three threads) | jur3uk | 8 + 18 + 1 | `docs/16` |
+| `1494826615329394799` removing dirt | Shadadi_ | 23 | `docs/16` |
+| `1536268485506637976` slings skeleton edit, + release thread `1490019701487697970` | MercerBlack™ | 1 + Q&A | `reference/skeleton-reflex3-physics.md` |
+
+I also inventoried `#mod-tutorials` (87 verified threads) and checked the three August threads for replies after 2026-08-10. The results are in `reference/community-tutorials.md`.
+
+### Method (new)
+- **The bridge can't list forum threads or show their titles.** `VesktopClaudeBridge` has `discord_threads` as an open TODO. A title shows only when the client has the thread cached. Search does return forum posts. A forum thread's ID equals its opener's message ID, so `discord_history channelId=<msg id>` succeeding is the opener test. The procedure is in `community-tutorials.md`, step 0.
+- **The "missing" tutorial wasn't missing from the server, only from the forum.** A guild-wide search for `buildcolumn` found it in `#help-with-mods`. Lesson recorded on the index page: when a practitioner cites a guide the forum lacks, search the guild.
+- `discord_fetch_attachment` returns only the first of two same-named attachments (`image.png` ×2). Each digest lists the ones it missed.
+- `discord_current_view` was gated by a pending confirmation in the maintainer's client. Left alone; not needed.
+
+### VERIFIED (new)
+- **ATK 1.3.1's BuildTable XML compiler, from its decompiled source** (`BuildTable`, `BuildRow`, `BuildColumn`, `Handle`, `PropertyReader`, `PropertyRegistry`, `ScimitarClassReader`):
+  - `Handle.ReadXml` reads only `Name` and the element text, so **`Path=` is ignored on compile**. spncryn is right.
+  - A row's components are a `Dictionary<int,…>` keyed by `Index`, so **a duplicate index in one row throws**. SamiPuma is right.
+  - Columns are a plain list, and **nothing checks column indexes for uniqueness or rows against columns**. spncryn's "same column index" and SamiPuma's "row without column" are therefore **not** Compile errors.
+  - Columns and rows are built with `Activator.CreateInstance(type, reader, …)`, so **every inner error surfaces as "Exception has been thrown by the target of an invocation."** in an "Import XML" box.
+  - `BuildTable.ReadXml` **swallows** that exception. The object is constructed anyway with what was read, and no failure flag is set. That matches "lost 80% of the code lines" and "it still replaces it for you but it's not gonna work". That the compile handler then writes it is inferred, not traced.
+  - `BuildRow.ReadXml` requires an `ID` attribute.
+  - The `Type` code table is `n << 16`: Bool 0 … Float 10, Vector2 11, Vector3 12, **Vector4 13** (`851968` in the solid-colour rows), ObjectID 0x11, Handle 0x12 … Reference 0x1C.
+- **`7F 06 A3 0F` = `CRC32("Animation")` LE**, so spncryn's animation swap overwrites the resource's own ClassID. Example IDs: `1648163489774` (knife back) and `1648163953579` (bush back).
+- **A weapon's attachments are `CompatibleAttachmentSet` objects.** `0x462172E1` resolves through ATK's name dictionary (`tools/atk_hashes.py`, 276,087 names) to `CompatibleAttachmentSet`. Layout read off three independent HxD dumps (Tenebrae's M4A1 Scout, his Paladin, UZZI-9013's M110): `u8 0 | u64 0xF80000nn | u32 0x462172E1 | u32 count | count × (u8 0 + u64 ID)`.
+  - Tenebrae's "count byte" is that `count`.
+  - His "ID string `[00 ## … 00 00]`" is a Handle, and it is byte-identical to the first 9 bytes of the attachment's own file.
+  - A swap overwrites one ID. An add increments `count` and inserts 9 bytes.
+  - Trigger-file hashes resolve the same way: `TriggerAttachmentDBEntry`, `…_SettingPerMode`, `TriggerModeDescriptor`, `StatModulation`, `WeaponAttachmentSmithData`.
+- **BuildTag `Tag` = `CRC32(TagName)`**, checked on five weapon tags (`WPN_AT_SCOPE_T5XI` = `288083099`, etc.). ATK 1.3.1 prints unknown tag names as `x<HEX>`, so text searches for "scope" fail in its exports.
+- **Material-parameter BuildTables exist.** The solid-colour columns use `Pass = PropertyModifications1 (4)` and a `PropertyPath` of two nodes: a `MaterialPropertyPathNodeSolver` (template `CHR_Cloth_V2` `1439948785395`, `Mask16`), then a `TargetPropertyID` that is `CRC32(parameter name)`. Verified: `Layer2-Detail1-zColor` = `2578555680` and `Layer2-Detail4-Color` = `3910700738`. Rows carry inline `Vector4`s with `DataType 0`. Also seen: `MaterialDisabled` = `2942651674` (a vest `_CFG` turning a pouch material off), `TextureBase` = `535104481` and `BoundingVolume` = `1256993910`, all CRC32 ✓.
+- **Row components can be `Reference`s.** The Index-2 `BuildTable` component in gendered rows is `Type 0x1C0000` + `FileReference` to `tag_MAL`/`tag_FEM`. This refines the 2026-09-16 "rows fill with Handles" note.
+- **Gendered gear = two rows**: male `Weight 1`, `PossibleTags 6356704`, → `tag_MAL`; female `Weight 0`, `1452062881`, → `tag_FEM`. Seen on a vest, pants and a backpack. The values are literal text; the selection semantics are inferred.
+- **ATK's Mesh Viewer Import Options**, read off a screenshot: Vertex Color 0–4 and UV 0–4, with 0–2 ticked by default for a modded top. Its vertex format is `Pos3s_Col1s_Norm3ub_Col1ub_Tan4ub_Binorm4ub_Tex2s_Tex2s_Tex2s_Joint8_Col4ub`. ATK's string table carries both `COLOR_` and `_COLOR_`, consistent with jur3uk's Blender names `Col`, `_COLOR_1`, `_COLOR_2`.
+- **Worn gear runs `LOD0`–`LOD4`**, from our own `.grbmod` donor analysis and the trench coat. `docs/08`, `docs/10` and `glossary.md` said `LOD3`, and are corrected. jur3uk's "all 5 LODs" was right.
+- **The KB misspelled `ForceBuilTableTOCOrder`** (ATK writes `Buil`). Corrected in `buildtable-xml.md`. The 2026-08-09 entries above keep the old spelling as written.
+
+### INFERRED (new)
+- The engine attaches a row's components whether or not a column declares them, at least `GraphicObject` handles. jur3uk's column-less reticle fix (`Index="88"`), KrautFritz's `77`, the glass components `22`/`33`, and a vanilla-derived VKS table with one column but `Index="88"` in every row all work in the field.
+- Forum users who see bare numbers instead of `Path`s ("my buildtables don't display like that") lack ATK's `Lists/GhostReconBreakpoint.gfl`, or are looking at mod-minted IDs (see 2026-09-09, Gate 7).
+- Shadadi_'s "remove dirt" round-trip works through what ATK writes back for the three colour streams. That round-trip is not identity: Scale 2→1, Vertices 4069→4064, Bones 69→68 on the one mesh shown.
+- spncryn's untested question — can an animation swap rename to `1_-_` instead of the old filename? — should be yes, by the 2026-09-16 ATK repack rule (lowest leading number per ClassID wins).
+- Backpack tables put their rig at `Index 3`, which weakens the old inference that Index 3 is specifically a holster column.
+
+### Contradictions recorded (not resolved)
+- **Row without column:** "can't get in" (SamiPuma, Darmflora, Gazza) vs. "without top buildcolumn" (jur3uk). ATK compiles both.
+- **New BuildRows:** forbidden (SamiPuma) vs. "duplicate the existing block" (spncryn's text). His screenshot adds a component inside the existing row.
+- **Dirt:** jur3uk paints Vertex Color 0–2 black on LOD0 to make gear *take* dirt. Shadadi_ re-imports an unedited LOD0 with the same three ticked to *remove* it. They also disagree on which channel (all three, or `_COLOR_2` shared with patches) and on LOD0-only.
+- Also: hoodie relinking (YMCH vs spncryn); the cause of pink textures (four explanations); hair via BuildTables vs direct mesh-ID swaps; the reticle reference mesh (`1377104419531` vs an unmodded sliced `1685318367003`); where `WI_ASR_R4C`'s SCOPES table lives; `W` in solid colours (untested).
+- **MercerBlack's female HEAVYVEST skeleton line repeats the male path and ID** (`1788224495147`). It is probably a typo, and nobody in either thread noticed.
+
+### Questions answered / opened
+- **Answered — "Locate spncryn's BuildTable tutorial"** (open since 2026-08-09). It is in `#help-with-mods`, not `#mod-tutorials`.
+- **Answered —** the BuildTable "second category" question. Material-parameter tables, weapon part tables, backpacks, hair CFGs and gendered rows are all now sampled.
+- **Answered for the cloth lane:** the forum has **no** cloth or physics tutorial. "physics" returns 0 hits, and "cloth" matches clothing textures only.
+- **Opened —** offline checks for the hub, listed in `meta/next-session.md` lane 1.
+- **Opened — lane 4 lead:** Tenebrae posted the DB files converted to XML (`1423456750438191154`, 2025-10-02).
+
+### Docs written this session
+New: `docs/16-gear-colour-camo-and-dirt.md`, `reference/weapon-attachments.md`. Extended: `reference/buildtable-xml.md` (spncryn's procedures, ATK compiler checks, disagreements, field notes), `reference/hex-item-swaps.md` (variants B and C; stale open question closed), `reference/skeleton-reflex3-physics.md` (sling field precedent), `reference/community-tutorials.md` (rebuilt: 13 absorbed, 87-thread inventory, method). Corrected: `docs/08`, `docs/10`, `glossary.md` (LOD4); `README.md` (docs 15 and 16 were missing from the table; weapon page).

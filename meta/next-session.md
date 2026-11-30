@@ -427,7 +427,7 @@ the same day.
 
 | Lane | State | What it is |
 | --- | --- | --- |
-| **1 — Community tutorial absorption** | idle since 2026-08-09; its open test **answered 2026-09-16** at ATK's repack layer | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
+| **1 — Community tutorial absorption** | **resumed 2026-11-30**: 13 threads absorbed (10 new), the forum inventoried (87 threads), spncryn's BuildTable tutorial found in `#help-with-mods` | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
 | **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18 | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. Next: a variable-length `.data` writer, then STEP 1 (does a cloth we wrote load?), which still gates shipping. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
 | **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE — as of 2026-08-14**; read side complete 2026-09-16 | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
@@ -479,7 +479,21 @@ five-step procedure for adding a thread. **Follow that procedure** — especiall
 replies, not just the opening post; the corrections live there) and step 2 (read the attached
 screenshots; several threads carry their key information only in images).
 
-Three threads are absorbed. The forum has many more. The user intends to work through all of it.
+**13 threads are absorbed** (2026-11-30). The other ~74 known threads are inventoried in the index with topic and category, and its *Suggested next picks* line says where to go next. The maintainer intends to work through all of it.
+
+### 2026-11-30 pass — done, and what to check offline
+
+Absorbed: spncryn's BuildTable tutorial (`#help-with-mods`, 684 messages), Tenebrae's trigger swap and scope tutorials, jur3uk's reticle fix and dirt threads, spncryn's animation swap, SamiPuma's solid colours and laser, Shadadi_'s dirt removal, and MercerBlack's sling rig edit. New pages: [`docs/16`](../docs/16-gear-colour-camo-and-dirt.md) and [`reference/weapon-attachments.md`](../reference/weapon-attachments.md). Full write-up: the 2026-11-30 research-log entry.
+
+**Offline checks this pass raised.** None needs the game running, and some need the base forge read-only:
+
+1. **Female HEAVYVEST rig.** Does `Female_BP_BHCyaneDynamic_HEAVYVEST.Skeleton` exist, and under what ID? MercerBlack's line repeats the male `1788224495147` ([`skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md#field-precedent-a-released-mod-that-re-points-rigs-this-way)). Also confirm the other five sling IDs resolve to the names posted.
+2. **ATK's compile handler.** Trace what *Compile* does after `BuildTable.ReadXml` swallows an exception. Does it write the partial table? The source read so far stops at the swallow ([`buildtable-xml.md`](../reference/buildtable-xml.md#what-atks-xml-compiler-checks--and-what-it-doesnt-verified-from-source)).
+3. **What `1377104419531` is.** It's the mesh jur3uk's reticle fix points at, and participants imply the T5XI sliced mesh. Resolve it against `DataPC.forge`.
+4. **Dirt round-trip.** Export → re-import a vanilla LOD0 and a modded LOD0 through ATK, then diff the three colour streams before and after. This tests whether jur3uk's "paint black" and Shadadi_'s "re-import unedited" land on the same data ([`docs/16`](../docs/16-gear-colour-camo-and-dirt.md#-where-they-contradict-each-other)).
+5. **`Layer2-Detail2/3/5-Color`.** Search the solid-colour tables for the precomputed CRC32s (`2328411128`, `750760012`, `1332708726`) to confirm the parameter names. Map which `VAR_*_solidColor_*` Index is primary in each slot.
+6. **A third DB hex dump decoded by tool, not eye.** Run a `GR_WeaponDBEntry` through the DB walker and confirm the `CompatibleAttachmentSet` layout and per-category counts ([`hex-item-swaps.md`](../reference/hex-item-swaps.md#what-the-bytes-are-verified-2026-11-30)).
+7. **Tenebrae's DB-as-XML zip** (`1423456750438191154`) — a lane 4 lead. Compare it with `db_inspect.py`'s decoding.
 
 ### ~~The one test worth doing before more reading~~ — ANSWERED 2026-09-16, at ATK's repack
 
@@ -521,9 +535,10 @@ only the embedded `ClassID` decides what the game replaces.
 
 ### Other open threads from 2026-08-09
 
-- **Locate spncryn's BuildTable tutorial.** Referenced by SamiPuma as the thorough method for
-  **cross-category** slot moves (scarf → face paint), where his quick copy-paste isn't safe. Would
-  extend [`buildtable-xml.md`](../reference/buildtable-xml.md). Thread not yet found.
+- ~~**Locate spncryn's BuildTable tutorial.**~~ **FOUND and absorbed 2026-11-30.** It's an answer
+  inside the `#help-with-mods` thread *"How To Change A Mods Model Choice?"*
+  (`1328500299387900066`), not a forum post. It now lives in
+  [`buildtable-xml.md`](../reference/buildtable-xml.md).
 - ~~**ID byte offset in DB resources.** spncryn says "bytes 1-8"; our
   [`resource-type-ids.md`](../reference/resource-type-ids.md) layout says a payload begins with a
   `FileHeader` byte, putting the ClassID at offset 1. Either these types write no header byte or
@@ -537,10 +552,10 @@ only the embedded `ClassID` decides what the game replaces.
   nothing relevant changed before treating 1.3.1 behaviour as current. *(Partly settled 2026-08-09:
   the build installed on this machine — `E:\Anvil Toolkit\` — **is 1.3.1**, so KB facts match the
   tool actually in use. A 1.3.4 build still hasn't been examined.)*
-- **BuildTable unknowns:** the `Type` UInt32 slot/usage code (`0x1C0000`, `0x120000`); whether
-  `ForceBuiltTableTOCOrder` is ever populated; resolve field-name hashes `x73B5D0A0` /
-  `x67660D91`. Only **one** export has been seen (pants, ATK 1.2.10) — a second category (weapons
-  via `dbcontainer`, or a solid-colour mod) would confirm which elements are universal.
+- **BuildTable unknowns:** ~~the `Type` code~~ (resolved 2026-09-16; Vector4 `0x0D0000` added
+  2026-11-30). Whether `ForceBuilTableTOCOrder` (ATK's spelling) is ever populated. Resolve
+  field-name hashes `x73B5D0A0` / `x67660D91`. ~~Only one export seen~~: weapons, solid colours,
+  backpacks, vests and hair CFGs are all sampled as of 2026-11-30.
 - **Can the item-wheel icon be re-pointed** by the same hex technique? This closes the
   "looks like a duck, quacks like a lion" gap that cost the swap tutorial's requester days.
 
@@ -1443,6 +1458,15 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
   without a known mechanism, that *is* the finding.
 - Don't test a hex item swap by looking at it. A swap changes an item's **function but not its
   item-wheel icon** — test by *using* the item.
+- Don't conclude a tutorial doesn't exist because `#mod-tutorials` lacks it. spncryn's BuildTable
+  tutorial sat in `#help-with-mods` for 22 months while this KB called it "not yet found". Search
+  the **guild** for a word from it.
+- Don't wait for the bridge to list forum threads: it can't (`discord_threads` is unbuilt), and
+  titles show only for cached threads. Find openers by search; a thread's ID is its opener's ID.
+  Procedure: `reference/community-tutorials.md`, step 0.
+- Don't grade a BuildTable "rule" by whether ATK compiles it. ATK's compiler checks almost nothing:
+  duplicate index within one row, a row `ID`, list types. Field rules like "a row needs a column"
+  are about the engine, and jur3uk's reticle fix is a working counter-example.
 - Don't edit one localization container and assume you're done. English (US) is split across
   **seven**, items may appear in more than one, and a partial edit silently fails. And `&` must be
   `&amp;` — a raw ampersand corrupts the file.

@@ -2,6 +2,8 @@
 
 Textures are the most commonly modded GRB asset (retextures, camos, face/skin edits). This doc covers the texture resource model and the practical rules for replacing one.
 
+> **Not everything that looks like a texture is one.** Solid colours, and which parts of an item take the primary or secondary colour, are set by **BuildTables writing material parameters** plus the item's `Mask1Map`. Environmental dirt is **mesh vertex colour**. See [`16-gear-colour-camo-and-dirt.md`](16-gear-colour-camo-and-dirt.md).
+
 ## The resource types
 
 | Type | What it is |

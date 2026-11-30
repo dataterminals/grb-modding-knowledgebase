@@ -555,6 +555,53 @@ with `python tools/atk_bridge.py <container.data> --xml out.xml --resource <Tabl
 **The rule that falls out: a garment's rig is assigned from the garment's own table.** The shared
 `PLAYER_SkelAddons` carries only player-wide rigs. *Inferred:* Index 3 is a holster column —
 vanilla assigns holster rigs at 3 from item tables, and the shared table's default holster is at 3.
+*(Weakened 2026-11-30: backpack tables also assign their **backpack** rig at Index 3 — see the
+next subsection — so 3 may simply be where these item tables put their one `Skeleton` column, not a
+holster-specific slot. Column numbers are per table.)*
+
+### Field precedent: a released mod that re-points rigs this way
+
+> **Source:** *Tier 1 Imports* `#mod-tutorials`, **MercerBlack**, thread `1536268485506637976`
+> (2026-08-10), for his *Improved Sling Positions* mod ([Nexus 1815](https://www.nexusmods.com/ghostreconbreakpoint/mods/1815));
+> Q&A in the mod's release thread `1490019701487697970`. **Field-reported** — the IDs below are
+> MercerBlack's, not yet checked against the skeleton corpus here.
+
+*Improved Sling Positions* moves the chest-slung weapon closer to the torso. Instead of shipping an
+edited copy of every backpack rig (which is what *Sling Positions* does — 124 overrides, above), its
+optional step **re-points each backpack's `Skeleton` handle** at one rig, the Blackhawk Cyane
+Dynamic backpack's: "Basically you using the BHCyane backpack skeleton." The edit is in the
+`TP_Backpack_<name>_{NOVEST,MEDIUMVEST,HEAVYVEST}` BuildTables inside `23_-_TEAMMATE_Template`, one
+male and one female line per table — export to XML, replace the line, Compile, repack TEAMMATE:
+
+| Table | Sex | Skeleton (Path as posted) | ID |
+| --- | --- | --- | ---: |
+| NOVEST | M | `BP_BlackhawkCyaneDynamic_NOVEST.Skeleton` | `1788224495057` |
+| NOVEST | F | `Female_BP_BHCyaneDynamic_NOVEST.Skeleton` | `1868610531333` |
+| MEDIUMVEST | M | `BP_BlackhawkCyaneDynamic_MEDIUMVEST.Skeleton` | `1588831238816` |
+| MEDIUMVEST | F | `Female_BP_BHCyaneDynamic_MEDIUMVEST.Skeleton` | `1868610541554` |
+| HEAVYVEST | M | `BP_BlackhawkCyaneDynamic_HEAVYVEST.Skeleton` | `1788224495147` |
+| HEAVYVEST | F | ⚠️ **identical to the male line** — same path, same ID | `1788224495147` |
+
+What the thread adds to this page:
+
+- **It is exactly the assignment record above.** A user's ATK export of the vanilla
+  `1564_-_TP_Backpack_Blackhawk_CyaneDynamic_NOVEST` (msg `1554206439231201350`) shows the row:
+  Index 2 `BuildTable` (a `FileReference` to `516281366872`, the `tag_MAL` table), Index 1
+  `GraphicObject` (`1588831236086`), and **Index 3 `Skeleton` = `1788224495057`** as a `Handle`
+  (`Type 1179648`). The donor already carries the NOVEST male rig — the mod copies its own donor's
+  handle into every other backpack.
+- **⚠️ The female HEAVYVEST line is probably a typo** — it repeats the male path and ID while the
+  other two female lines use `Female_BP_BHCyaneDynamic_*` rigs with `18686105…` IDs. Nobody in either
+  thread noticed, and MercerBlack says female is untested ("should work for female too"). Offline
+  check: does `Female_BP_BHCyaneDynamic_HEAVYVEST.Skeleton` exist, and under what ID?
+- **Install path matters.** A user for whom it only worked on one backpack had installed through the
+  *GRB Tweaks* modloader; a normal ATK unpack/repack fixed it.
+- **No table exists for "no vest, no backpack"** (MercerBlack: "Doesn't seem to be a no vest no np
+  buildtable"); that case is governed by the `no_backpack` resource instead.
+
+For lane 2B this is the cheapest possible proof of the mechanism in the wild: **a rig swap that is
+one 64-bit handle per row, done in XML, shipped to users** — the same edit a poncho rig would need to
+be worn from a garment's own table.
 
 ### Which rigs actually MOVE something — the donor shortlist
 

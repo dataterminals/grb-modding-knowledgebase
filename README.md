@@ -66,10 +66,12 @@ assets/      Diagrams and supporting images
 | [`docs/12-localization-and-text.md`](docs/12-localization-and-text.md) | Renaming items, weapons, and any in-game text via `LocalizationPackage` XML |
 | [`docs/13-blender-for-grb.md`](docs/13-blender-for-grb.md) | Blender from a standing start, for someone who has rigged a player model before |
 | [`docs/14-ai-and-npc-behaviour.md`](docs/14-ai-and-npc-behaviour.md) | The gameplay DB layer — enemy perception, fighting behaviour, reinforcement waves, health; how to read and patch it |
+| [`docs/15-runtime-and-photo-mode.md`](docs/15-runtime-and-photo-mode.md) | The runtime side — code and memory in the running game; the extended photo-mode project |
+| [`docs/16-gear-colour-camo-and-dirt.md`](docs/16-gear-colour-camo-and-dirt.md) | Solid colours as material-parameter BuildTables; environmental dirt as vertex colour — and where practitioners disagree |
 
 Lookup tables of note: [`reference/forge-inventory.md`](reference/forge-inventory.md) · [`reference/resource-types.md`](reference/resource-types.md) · [`reference/resource-type-ids.md`](reference/resource-type-ids.md) · [`reference/buildtable-xml.md`](reference/buildtable-xml.md) · [`reference/cloth-section-types.md`](reference/cloth-section-types.md) · [`reference/ai-db-records.md`](reference/ai-db-records.md) · [`reference/mod-anatomy.md`](reference/mod-anatomy.md) · [`reference/install-edit-classes.md`](reference/install-edit-classes.md) · [`reference/glossary.md`](reference/glossary.md)
 
-Techniques and sources: [`reference/hex-item-swaps.md`](reference/hex-item-swaps.md) (swap what an item *does*, in a hex editor) · [`reference/community-tutorials.md`](reference/community-tutorials.md) (index of absorbed Tier 1 Imports tutorials) · [`reference/crowdfund-history.md`](reference/crowdfund-history.md) (how the community funds mods, and why a third of the results never reach Nexus) · [live panel](https://dataterminals.github.io/t1-crowdfunds/)
+Techniques and sources: [`reference/hex-item-swaps.md`](reference/hex-item-swaps.md) (swap what an item *does*, a weapon's attachments, or an animation, in a hex editor) · [`reference/weapon-attachments.md`](reference/weapon-attachments.md) (add scopes, lasers and triggers: the DB half and the BuildTable half) · [`reference/community-tutorials.md`](reference/community-tutorials.md) (index of absorbed Tier 1 Imports tutorials) · [`reference/crowdfund-history.md`](reference/crowdfund-history.md) (how the community funds mods, and why a third of the results never reach Nexus) · [live panel](https://dataterminals.github.io/t1-crowdfunds/)
 
 ## Tools
 

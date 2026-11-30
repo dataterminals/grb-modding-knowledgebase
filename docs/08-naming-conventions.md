@@ -46,8 +46,8 @@ Resource names read roughly as **`<DomainPrefix>_<Subject>_<Identifier>_<Compone
 
 ## Detail-level suffixes (verified)
 
-### `LOD0` … `LOD3` — mesh Level Of Detail
-Lower number = higher detail. `LOD0` is what you see up close; `LOD3` is the distant/cheap version. A mesh resource typically exists as a **full LOD set**; a replacement should provide (or at least not break) all the LODs the original had, or the asset will pop/disappear at distance. See [`10-meshes-and-skeletons.md`](10-meshes-and-skeletons.md).
+### `LOD0` … `LOD4` — mesh Level Of Detail
+Lower number = higher detail. `LOD0` is what you see up close; the highest number is the distant/cheap version. **Worn gear usually has five tiers, `LOD0`–`LOD4`** — verified on vanilla tops, pants, hoods, helmets and vests (the `TP_Top_ScubaDiver` / `TP_Helmet_OpsCoreFastXP` donors in [`../reference/grbmod-package-format.md`](../reference/grbmod-package-format.md), and `Tsec_IanBlake_Trench_LOD0`…`LOD4`), while some items stop earlier (`TP_Shoes_RangerBoots`: `LOD0`–`LOD3`). *(Corrected 2026-11-30; this section said `LOD0`…`LOD3`. Practitioners say the same — "clothes should have all 5 LODs from LOD0 to LOD4", jur3uk; see [`10-meshes-and-skeletons.md`](10-meshes-and-skeletons.md).)* A mesh resource typically exists as a **full LOD set**; a replacement should provide (or at least not break) all the LODs the original had, or the asset will pop/disappear at distance. See [`10-meshes-and-skeletons.md`](10-meshes-and-skeletons.md).
 
 ### `Mip0` … `MipN` — texture mipmaps
 `Mip0` = full resolution; each higher number = half-size. Textures may also exist as a **base entry with no mip suffix** plus separate `Mip0`/`Mip1` entries (observed: `FTP_Head_Angel_NormalMap_PC` alongside `FTP_Head_Angel_NormalMap_PC_Mip0` and `…_Mip1`). ATK can generate the mip chain on import. See [`09-textures.md`](09-textures.md).
