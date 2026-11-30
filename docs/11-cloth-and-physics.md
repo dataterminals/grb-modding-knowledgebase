@@ -147,7 +147,21 @@ A flat struct of scalar/vector/bool fields (verified field order & defaults from
 
 A bank of booleans declaring **which solver features the cloth uses**: `UseStructuralConstraints`, `UseShearingConstraints`, `UseBendingConstraints`, `UseBackStopConstraints`, `UseMaxDistanceConstraints`, `UseStretchingConstraints`, `UseCollisionAgainstPrimitive/DeformableMesh/Cloth`, `UseWind`, `UseTearing`, `UseLod`, `UseClustering`, `UseClothOnGPU`, `UseStripsUntwisting`, `UseRegisteredColliders`, `MeshMappingsCount`, etc. (full list in the class).
 
-These flags must **agree with the sections present**: e.g. `UseWind=true` implies a `ClothPropertiesWind` (4397) section exists; `UseClustering=true` pairs with the clustering fields in `ClothProperties`. Flipping a flag without providing/removing the matching data is a likely source of in-game breakage.
+~~These flags must **agree with the sections present**: e.g. `UseWind=true` implies a `ClothPropertiesWind` (4397) section exists; `UseClustering=true` pairs with the clustering fields in `ClothProperties`. Flipping a flag without providing/removing the matching data is a likely source of in-game breakage.~~
+
+> **Measured 2026-11-30** on 108 vanilla bodies (56 cloths, `Extracted\DataPC.forge\`); byte map
+> from ATK's `ClothDefinition.Read`:
+> - **Two flags agree with the sections, both ways, in 108 of 108:**
+>   - `MeshMappingsCount` (byte 24) equals the number of §4374 mapping groups;
+>   - `UseAdditionalVerticesForCollision` (byte 18) is set exactly when §4561–4565 are present (20 bodies).
+> - **`UseWind` (byte 8) does not gate §4397:** `ClothPropertiesWind` is present in all 108 bodies,
+>   including the 16 with `UseWind` off.
+> - **Nothing in §4356 tracks §4414** (the per-record render index). Five cloths carry it in one LOD
+>   and not the other under byte-identical §4356.
+>
+> *Inferred, untested in game:* a body that breaks one of the two agreements is in a state vanilla
+> never ships. `clothbind.py bind` keeps the first and never touches the second. See the 2026-11-30
+> research-log entry.
 
 ## How ATK exposes cloth — for its *supported* games (⚠️ NOT GRB)
 

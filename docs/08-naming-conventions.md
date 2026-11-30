@@ -123,6 +123,14 @@ if (ReadIDs.TryGetValue(forgeEntry.ID, out value)) continue;                    
 > `1_-_TP_BalaclavaC-Nomad` over `1228_-_TP_BalaclavaC-Nomad`). No warning is printed for the files
 > left out. A file with no parseable number sorts as `0`, i.e. first.
 
+> **Which files a forge repack considers at all** *(verified 2026-11-30 in ATK 1.3.1's
+> `ForgeFile.Serialize`)*: the unpack folder's **top-level** files only, and of those only the ones
+> whose extension is `.data`, `.metafile`, `.prefetchinfo`, `.193`, `.4090`, `.4088`, `.rawmip`,
+> `.deletedfilesmanifest` or `.prefetchingmanifest`, case-insensitive. Subfolders (ATK's own
+> `Backups\` and `Extracted\` inside an unpack folder) and files renamed to anything else, e.g.
+> `….data.ignored`, are never packed. Renaming a file's extension is therefore a safe way to park it
+> in the folder. Leaving a stray `.data` there is not, whatever its number.
+
 So this is the case the practice actually guards against: you unpack, your folder already holds the
 vanilla `2984_-_TP_Hat_NomadCap`, and you drop in a mod's copy of the same resource under a
 **higher** number. The repack keeps vanilla and throws the mod away. Renumbering the mod's file to

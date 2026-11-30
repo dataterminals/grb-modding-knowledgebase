@@ -340,16 +340,17 @@ def hashed_string(value):
         .GetMethod("GetHashedString").Invoke(None, [System.UInt32(value)])
 
 
-def resources(path):
+def resources(path, oodle_dll=None):
     """Decompress a .data with THIS REPO's reader and list its typed resources
     as dicts: name, type_id, type_name, class_id, header, payload (bytes).
 
     `header` is the FileHeader that sits between a resource's name and its
     payload, counted by neither length; `payload` starts with the ClassID. Their
     concatenation is exactly what ATK's own unpack writes to a file. Deliberately
-    does not use ATK's DataFile - that one writes to disk."""
+    does not use ATK's DataFile - that one writes to disk. `oodle_dll` names the
+    game's oo2core_7_win64.dll when the .data is not inside the game folder."""
     di = _data_inspect()
-    oodle = di.Oodle(di.find_oodle(path))
+    oodle = di.Oodle(di.find_oodle(path, oodle_dll))
     _meta, files = di.read_container(path, oodle)
     res, end = di.walk(files)
     if end != len(files):
@@ -360,7 +361,7 @@ def resources(path):
              "header_len": len(r.header)} for r in res]
 
 
-def read_typed(path, type_name, atk_type, index=0, pad=0, atk_dir=None, name=None):
+def read_typed(path, type_name, atk_type, index=0, pad=0, atk_dir=None, name=None, oodle_dll=None):
     """Read one typed resource out of a .data using ATK's own reader.
 
     `type_name` selects the resource inside the container (as `data_inspect`
@@ -369,7 +370,7 @@ def read_typed(path, type_name, atk_type, index=0, pad=0, atk_dir=None, name=Non
     what is left. `atk_type` is the full ATK type to construct. ATK is handed the
     resource's FileHeader + payload, the same bytes its own unpack would write;
     `pad` zero bytes are appended after them (see the module docstring)."""
-    res = resources(path)
+    res = resources(path, oodle_dll)
     hits = [r for r in res if r["type_name"] == type_name
             and (name is None or r["name"] == name)]
     if not hits:
@@ -406,13 +407,13 @@ def read_object(header, payload, atk_type, pad=0, atk_dir=None):
     return System.Activator.CreateInstance(T(atk_type), [br, sc])
 
 
-def read_mesh(path, index=0, atk_dir=None):
+def read_mesh(path, index=0, atk_dir=None, oodle_dll=None):
     """Read one Mesh resource out of a .data using ATK's own reader.
 
     Returns the live AnvilToolkit Mesh object with Vertices/Faces populated."""
     mesh = read_typed(path, "Mesh",
                       "AnvilToolkit.FileTypes.AnvilNext.Models.Mesh",
-                      index=index, atk_dir=atk_dir)
+                      index=index, atk_dir=atk_dir, oodle_dll=oodle_dll)
     if not mesh.Vertices.Count:      # ReadFromFile populates these on success;
         mesh.ReadVertexData()        # on the failure path it may not have.
         mesh.ReadIndexData()

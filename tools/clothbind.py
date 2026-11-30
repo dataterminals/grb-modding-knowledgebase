@@ -17,6 +17,7 @@ Wildlands), so the encoder is checked against their output before anything runs.
     python clothbind.py bind   donor_Cloth.data --mesh MyPoncho_LOD0.data --lod 0 --out rebound.Cloth
                                [--bind near:0.03|all|mesh|donor] [--vis-name NAME] [--mesh-id ID]
                                [--tie first|last|inside] [--binormal signed|txn|mesh|nxt] [--no-guard]
+                               [--oodle oo2core_7_win64.dll]   (needed when the .data is outside the game tree)
 
 `check` re-encodes a SHIPPED mapping from its own mesh and reports how close the
 bytes and the rebuilt geometry come to Ubisoft's. `bind` writes a decompressed
@@ -78,7 +79,11 @@ HOW A RECORD IS COMPUTED. Every rule below was measured on vanilla (Walker, Blak
 NOT VERIFIED: that GRB loads a cloth written this way, and that the runtime drives
 the render mesh from it. Lane 2 STEP 1 (meta/next-session.md) still gates shipping.
 §4374's second i32 and its last byte are kept from the donor; their meaning is not
-known. Writing the result into a .data whose length changed is not done here.
+known. Writing the result into a .data is clothwrap.py's job, same length or not:
+    python clothwrap.py donor_Cloth.data --oodle oo2core_7_win64.dll --pack rebound.Cloth --out rebound.data
+§4356 (ClothDefinition) needs no change when §4414 comes or goes; its
+MeshMappingsCount must equal the §4374 group count, and `bind` refuses to write
+otherwise (definition_problems, 2026-11-30).
 """
 import sys, os, struct, math, re, random
 
@@ -609,6 +614,23 @@ def rebind_body(body, enc, vis_name):
     return mc.MotionBody(new)
 
 
+def definition_problems(body):
+    """Does the body's §4356 ClothDefinition agree with the sections present?
+
+    Measured 2026-11-30 on 108 vanilla bodies (56 cloths): `MeshMappingsCount`
+    (§4356 byte 24, ATK's ClothDefinition.Read) equals the number of §4374 mapping
+    groups in 108/108. No §4356 byte tracks §4414: five cloths carry §4414 in one
+    LOD and not the other under byte-identical §4356, and Ubisoft's Blake -> Bodark
+    rebind changed only byte 24 (3 -> 1, the two LOD groups it dropped). So adding
+    or removing §4414 needs no flag; adding or removing a mapping group would."""
+    d = body.find(4356)
+    groups = sum(1 for s in body.sections if s.type == 4374)
+    if d is None or len(d.payload) < 25:
+        return ["no §4356 ClothDefinition of the GRB length"]
+    mmc = struct.unpack_from("<b", d.payload, 24)[0]
+    return [] if mmc == groups else [f"§4356 MeshMappingsCount {mmc} != {groups} §4374 mapping groups"]
+
+
 def find_visual_mesh(buf, start, end, lod):
     """Offsets of `u8 0 | u64 id | i16 lod | i16 4 | i16 4` in a LOD tail (the VisualMesh handle)."""
     pat = struct.pack("<hhh", lod, 4, 4)
@@ -695,9 +717,9 @@ def encode_grw(cage, verts, tie_rule="first"):
 
 # ---------------------------------------------------------------- mesh inputs
 
-def verts_from_atk(path):
+def verts_from_atk(path, oodle=None):
     import atk_bridge as ab
-    mesh = ab.read_mesh(path)
+    mesh = ab.read_mesh(path, oodle_dll=oodle)
     sc = float(mesh.Scale)
     out = []
     for v in mesh.Vertices:
@@ -766,9 +788,9 @@ def rebuild_errors(m, verts):
     return pos, ang
 
 
-def check_grb(path, lod, mesh, tie_rule="first", binormal="signed", quiet=False, guard=True):
+def check_grb(path, lod, mesh, tie_rule="first", binormal="signed", quiet=False, guard=True, oodle=None):
     """Re-encode a shipped GRB mapping from its own mesh and compare. -> dict."""
-    buf = mc.load_resource_payload(path)
+    buf = mc.load_resource_payload(path, oodle)
     p = mc.locate_clothpackages(buf)[lod]
     ship = cm.read_mapping(buf, p.end)
     verts = mesh["verts"]
@@ -1092,13 +1114,14 @@ def main(argv):
     tie = _opt(args, "--tie", "first")
     binormal = _opt(args, "--binormal", "signed")
     guard = "--no-guard" not in args
+    oodle = _opt(args, "--oodle")          # oo2core_7_win64.dll, for a donor .data outside the game tree
     if not guard:
         args.remove("--no-guard")
     mesh_path = _opt(args, "--mesh")
     json_path = _opt(args, "--mesh-json")
     grw_path = _opt(args, "--grw-mesh")
     if mesh_path:
-        mesh = verts_from_atk(mesh_path)
+        mesh = verts_from_atk(mesh_path, oodle)
     elif json_path:
         mesh = verts_from_json(json_path)
     elif grw_path:
@@ -1111,7 +1134,7 @@ def main(argv):
             if grw_path:
                 check_grw(path, lod, mesh, tie)
             else:
-                check_grb(path, lod, mesh, tie, binormal, guard=guard)
+                check_grb(path, lod, mesh, tie, binormal, guard=guard, oodle=oodle)
         return 0
     if cmd == "bind":
         out = _opt(args, "--out")
@@ -1122,7 +1145,7 @@ def main(argv):
         if not args or not out:
             print("bind needs a donor cloth and --out <file.Cloth>")
             return 1
-        buf = mc.load_resource_payload(args[0])
+        buf = mc.load_resource_payload(args[0], oodle)
         p = mc.locate_clothpackages(buf)[lod]
         donor = cm.read_mapping(buf, p.end)
         cage = Cage.from_lod(buf, p)
@@ -1149,6 +1172,10 @@ def main(argv):
         if mine["problems"] or not all(chk.values()):
             print("REFUSING to write: the result does not re-read cleanly:", mine["problems"],
                   [k for k, v in chk.items() if not v])
+            return 2
+        defs = definition_problems(np_.bodies[0])
+        if defs:
+            print("REFUSING to write: " + "; ".join(defs))
             return 2
         open(out, "wb").write(newbuf)
         print(f"  bound {enc.bound} of {enc.render_count} render vertices ({policy}) to "

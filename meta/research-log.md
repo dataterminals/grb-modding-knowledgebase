@@ -7099,7 +7099,8 @@ quantization: ours rebuilds every mesh exactly, except where no exact root exist
 `write_data` compares the resource *with* its 1-byte FileHeader (what `load_resource_payload`
 returns since 2026-10-08) against the container's payload length. Nothing was written, and this
 session did not fix it. Any cloth `.data` this repo writes needs that writer, and a rebind also
-needs it for a length change.
+needs it for a length change. **→ Fixed 2026-11-30**, any length, byte-exact on vanilla (next
+entry).
 
 ### INFERRED
 - **Ubisoft's mappings were computed from inputs that differ from the shipped meshes.** Decoded,
@@ -7352,3 +7353,282 @@ Nothing was repacked or launched.
 stale. The forge-level one turned out byte-perfect, and the real gap was one level down: a DB
 container that was never unpacked. Hashing the folder against the forge turned "redo everything in
 ATK" into one unpack and two commands.
+
+---
+
+## Entry — 2026-11-30 (third) — Lane 2A unblocked: the cloth `.data` writer is byte-exact on vanilla, §4356 is answered, and STEP 1 is staged
+
+**Trigger:** the FTC hub's lane 2A card. The 2026-11-29 encoder entry found `clothwrap.py`'s `.data`
+writer aborting on every input, which blocked STEP 1 and the encoder's first in-game test. A work
+session on its own branch. **Read-only towards the GRB install.** Development ran on the existing
+`Extracted\DataPC.forge\` copies (files, not forges). The forge reads below were made after the
+hub's go, read-only and under a 1 GB Job Object cap. Nothing was written to the install, ATK's GUI
+was not run, nothing was repacked or launched. The staged files sit in
+`D:\GRB_Backups\2026-11-30_lane2a\`.
+
+### VERIFIED — why the writer broke, and the fix
+- **The cause is the one the task guessed.** `write_data` read `len` and `nameLen` from the files
+  block, spliced the new resource in **at the FileHeader byte**, and compared its length with `len`.
+  Since 2026-10-08, `motioncloth.load_resource_payload` returns the resource **with** its 1-byte
+  FileHeader (what an ATK-unpacked `.Cloth` file holds). So every input was `len + 1` bytes, and the
+  writer aborted on its own same-size check, `133337 != 133336` on Walker. It is the byte
+  `data_inspect.walk()` learned to skip on 2026-09-16; the writer never did. Read from the code.
+- **The new writer** (`clothwrap.rebuild_container`) walks the container with `data_inspect.walk()`.
+  It refuses an incomplete walk or a metadata table that disagrees with it. It rebuilds the Cloth
+  resource's frame with the new `len` and its metadata row with the new `recordSize`, and copies
+  every other frame and row byte for byte. It recompresses both blocks and reads the result back
+  before writing. The resource may change length. The 2026-10-09 header fix (`32768, 32768`) is
+  kept. A cloth container's metadata row `recordSize` is the whole frame,
+  `12 + nameLen + FileHeader + len`, in all three rows of both kilt containers (as the 2026-09-16
+  census found for every container).
+
+### VERIFIED — Ubisoft's compression rule, which makes a vanilla round trip byte-exact
+- **Every compressed block in vanilla is Oodle Mermaid at level 1 (SuperFast), byte for byte:**
+  1,610 of 1,610 compressed blocks in 461 vanilla containers from `Extracted\DataPC.forge\` (all
+  the cloth containers plus 400 picked at random). On the male kilt's 15 blocks, levels 2–4
+  reproduce 1 each and levels 5–9 none. The other compressor ids tried (8, 10, 11, 13), at any
+  level, match at most the 2 raw blocks. Level 1 reproduces all 15. The old writer used level 4.
+- **A block is stored raw unless SuperFast shrinks it by at least 10 %.** Over those 2,378 blocks,
+  the highest SuperFast ratio Ubisoft compressed is **0.89996**, and the lowest it left raw is
+  **0.90143**. `Cloth_FTP_Kilt`'s block 10 shows the rule: SuperFast saves 6 % (30,797 of
+  32,768 B), and Ubisoft stored it raw. Encoded as `10·n < 9·len`.
+- **So an unchanged vanilla cloth `.data` comes out of the writer identical to the input file.**
+  `clothwrap.py --selftest` runs five cases on each file:
+  - identity;
+  - a same-size gravity edit, re-read, then the original packed back;
+  - four resizes of the Cloth resource (+1, +3, +32,769 and −5 bytes), each re-read, then the
+    original packed back into the resized container.
+
+  Every case must end on the input file byte for byte. On **all 61 `*cloth*` containers** under
+  `Extracted\DataPC.forge\` it passes **361 of 361** (61 identity, 56 gravity, 244 resize). On the
+  four kilt containers read straight out of the live base forges, both families, it passes 24 of 24.
+- *Not shown:* that GRB loads a container written at level 1 rather than 4. It is the level of every
+  vanilla block, and a level-4 container already reached a live world on 2026-10-10.
+
+### VERIFIED — §4356 `ClothDefinition` and §4414 (parked lead 8)
+Field map from ATK's `ClothDefinition.Read` (decompiled, `ilspycmd -t`). The section is 40 B in GRB
+(108 of 108 bodies here):
+
+| byte | field | byte | field |
+| ---: | --- | ---: | --- |
+| 0–8 | Structural, Shearing, Bending, BackStop, MaxDistance, Blend, CollisionAgainstPrimitive, VerticesNormals, **Wind** | 24 | **`MeshMappingsCount`** (sbyte) |
+| 9 | a legacy byte ATK only uses when `MeshMappingsCount` is −1 | 25–28 | ClothOnGPU, Lod, StretchingConstraintsAttachedPointsCount, RigidGroups |
+| 10, 12 | skipped by ATK | 29 | MeshMappingTangentSpace |
+| 11 | Stretching | 30–32 | PermanentlyAttachedVertices, CollisionWithStrands, Clustering |
+| 13–19 | RayCast, ContinuousCollision, CollisionAgainstDeformableMesh, CollisionAgainstCloth, Tearing, AdditionalVerticesForCollision, RegisteredColliders | 33–36 | ClusteringGridResolution (f32) |
+| 20–23 | ResolutionForAdditionalVertices (f32) | 37–39 | StripsUntwisting, MappingOnGPU, ContactPointsForCollisions |
+
+Measured over **108 bodies in the 56 cloths** among those 61 containers (80 with §4414, 28 without):
+- **No §4356 byte separates bodies with §4414 from bodies without.** Every value the 28 bodies
+  without §4414 take also occurs among the 80 with it.
+- **Five cloths carry §4414 in one LOD and not the other, under byte-identical §4356:** ArcturusWarrior
+  JacketBody2 (and its `_ForHeavyVest` copy), `TP_WalkerCoat_Cloth`, SnowWoods GhillieHood and
+  GhillieBody. In the other two such cloths, the LODs' §4356 differ only in bytes unrelated to the
+  mapping:
+  - TopSniper Ghillie: `MeshMappingsCount` 3 vs 2;
+  - Blake's TrenchBelt MISSION: three collision bits.
+- **`MeshMappingsCount` equals the number of §4374 mapping groups in 108 of 108 bodies**
+  (3 ↔ 3: 27, 2 ↔ 2: 77, 1 ↔ 1: 4). **This is the flag↔section agreement that exists.** It also
+  explains Ubisoft's Bodark rebind: Blake → Bodark changes §4356 in byte 24 only, 3 → 1, the two LOD
+  groups it dropped. Both carry §4414.
+- **So `clothbind.py bind` needs no flag change when it adds or removes §4414.** It never adds or
+  removes a mapping group. It now refuses to write a body whose `MeshMappingsCount` disagrees with its
+  group count (`definition_problems`). That check flags 0 of the 108 vanilla bodies.
+- This supersedes the open question in `reference/cloth-section-types.md` §4395 ("why the count
+  exceeds the enabled-slot total"). `MeshMappingsCount` counts §4374 groups, the render mapping plus
+  each LOD↔LOD mapping. §4395 enables slots, and its relation to the count stays as recorded.
+- **Two more flags checked against the sections, same 108 bodies:**
+  - `UseAdditionalVerticesForCollision` (byte 18) is set exactly when §4561–4565 are present, both
+    ways (20 set, 88 not).
+  - `UseWind` (byte 8) does **not** gate §4397: `ClothPropertiesWind` is in all 108 bodies,
+    including the 16 with the flag off. That corrects `docs/11`'s example "`UseWind=true` implies a
+    §4397", which was never measured and holds only vacuously.
+
+### VERIFIED — `--gravity` edited one of four copies
+- **Each body stores its gravity four times:** §4357 (`ClothProperties`, a `Vector3` at offset 2 per
+  ATK's `ClothProperties.Read`) twice, and §4398 (`ClothPropertiesGravity`) twice. In **all 108**
+  vanilla bodies the four are equal. Both kilts carry `(0, 0, −10)` in all four.
+- `clothwrap.set_gravity` used `body.find(4398)`, which returns the **first** §4398 only. So every
+  gravity edit this tool made changed one copy of four, a state no vanilla cloth is in. It now sets
+  all four. On the male kilt, `(0,0,+10)` changes exactly 8 bytes: the sign byte of eight
+  `−10.0f`.
+- *Inferred:* the July in-game gravity nulls carry this confound as well as the forge shadow and the
+  header bug, **if** they were made with this function. The July entries say "staging/edit/verify
+  scripts" in a scratchpad, so which code made them is not recorded.
+
+### VERIFIED — the kilt pair, as STEP 1 and the encoder test use it
+| cloth | ClassID | LOD0 binds | LOD1 binds | sim / render / bound |
+| --- | --- | --- | --- | --- |
+| `Cloth_0X193A6210EB9` (male; `TP_PANT_Kilt` row Index 8) | `1733659004601` | `TP_Pants_Tactical_Kilt_LOD0` `0x193A62102EB` | `…_LOD1` `0x193A62103D0` | LOD0 262 / 6,727 / 6,098; LOD1 79 / 3,954 / 3,701 |
+| `Cloth_FTP_Kilt` (female) | `1733659031182` | `FTP_Pants_Tactical_Kilt_LOD0` `0x193A6212BC4` | `…_LOD1` `0x193A6212C1F` | LOD0 262 / 6,846 / 6,395; LOD1 120 / 4,071 / 2,395 |
+
+Each container holds three resources: the Cloth, a 192-byte `SoftBodySettings` and a 1,871-byte
+`LiteRagdoll` (`TP_/FTP_Pants_Tactical_Kilt_Ragdoll`). All four LODs carry §4414 and
+`MeshMappingsCount` 2.
+
+### VERIFIED — where the kilt cloths live after the 2026-10-08 update (SylDesk, read-only)
+The hub gave a go for index scans of six forges, 8 entry extracts, two streaming hashes and four
+table-145 reads. Each ran alone, under a 1 GB Job Object cap, after a check that no GRB process was
+running.
+- **Neither live patch forge holds a kilt cloth.** Both sit in base `DataPC.forge` (positions 34793 /
+  34800, ClassIDs as the table above) and base `DataPC_TGT_WorldMap_Bootstrap_Split.forge` (9171 /
+  9178), and in no patch forge. Bodark's cloth (`2055393899463`) is in all four, as the 2026-07-03
+  shadow study found. The kilt meshes are only in base `DataPC_Resources.forge` (positions 89766,
+  4412, 89769, 4423, the same as the old unpack). The Resources patch (1,437 entries) has none.
+- **The two base copies of each kilt cloth are not identical.** The container framing, the
+  `SoftBodySettings` and the `LiteRagdoll` match. In the Cloth resource, at equal length, exactly
+  **2 bytes** differ, both in its object header before the first ClothPackage (offsets in the
+  `.Cloth`, FileHeader included):
+
+  | offset | DataPC | Bootstrap_Split | position |
+  | ---: | :---: | :---: | --- |
+  | 18 | `00` | `04` | just before the u64 ID of the cloth's `SoftBodySettings` |
+  | 31 | `01` | `00` | just before `01 04` + the u64 ID of the garment's `LODSelector` |
+
+  Every section, the mapping and the paint are identical. The meaning of the two bytes is not
+  decoded.
+- **Ubisoft's two-forge cloth override keeps each family's bytes.** Bodark's cloth, read from the
+  unpack folders, has `00`/`01` in `Extracted\DataPC.forge\` and `Extracted\DataPC_patch_01.forge\`,
+  and `04`/`00` in `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\`. *Caveat:* the
+  last folder is the stale 2025-10-23 unpack, though its Bodark file has the live entry's size,
+  81,662 B. The hub reports the `DataPC_patch_01` unpack is in sync with the live forge.
+- **Table 145.** Each kilt cloth has a 15-byte record in **both** base tables, identical across
+  them: `u16 0 | u16 1 | u64 <its LODSelector> | 04 00 00`. The LODSelectors are
+  `TP_Pants_Tactical_Kilt` `0x193A62102E9` and `FTP_Pants_Tactical_Kilt` `0x193A6212BC2`. **Neither
+  patch table has them.** Bodark's cloth has the same shape of record, pointing at
+  `TP_Top_Bodark_Trench` (`0x1DE8F05F303`), byte-identical in all four tables. The tables:
+
+  | forge | records | wrapped table size |
+  | --- | ---: | ---: |
+  | `DataPC.forge` | 48,705 | 581,208 B |
+  | `DataPC_patch_01` | 2,407 | 157,240 B |
+  | `Bootstrap_Split` | 15,616 | 164,347 B |
+  | `Bootstrap_Split_patch_01` | 113 | 4,173 B |
+
+  Each is the forge's entry count minus the two sidecars, and each closes exactly.
+- **Hashes, 2026-11-30.**
+  - `DataPC_patch_01.forge`: 831,782,912 B, SHA-256
+    `754f960e5e7f89e136a7400ae494cbfc596f06162ba1efc1f3b029f9ecc98d75`, the value lane 4 reports
+    for the 2026-10-09 vanilla backup.
+  - `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge`: 42,663,936 B,
+    `fdc8ef0177ad7afa678e27c355848ad5d9ed7f45bd7324039bce016cb6fb84cc`.
+
+  Both are dated 2026-10-08 05:35.
+- **The unpack folders.**
+  - `Extracted\DataPC_patch_01.forge\` matches the live forge (its PrefetchInfo equals the live
+    table byte for byte). It also holds three 32 MB `0_-_Game Bootstrap Settings.data.*.ignored`
+    files from 2026-10-09. They are rebuilt variants of entry 0x800 (the 2026-10-09 controls and the
+    Ghost Room start world), all numbered `0_-_` like the real entry.
+  - **`Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` is stale.** Its files date from
+    2025-10-23, and its PrefetchInfo is 4,135 B against the live 4,173 B. It still holds July's
+    `90001_-_Cloth_FTP_Kilt.data` and `90002_-_Cloth_0X193A6210EB9.data`, written with the `0`
+    header. A repack from that folder would put them back in.
+- **What ATK's forge repack packs** (`ForgeFile.Serialize`, ATK 1.3.1, decompiled with `ilspycmd -t`):
+  - only the folder's **top-level** files (`GetFiles("*.*")`, no recursion);
+  - and of those, only the ones ending in `.data`, `.metafile`, `.prefetchinfo`, `.193`, `.4090`,
+    `.4088`, `.rawmip`, `.deletedfilesmanifest` or `.prefetchingmanifest`, case-insensitive;
+  - ordered by the integer before `_-_`.
+
+  So the three `.ignored` files and the `Backups\` / `Extracted\` subfolders are never packed. July's
+  `90001`/`90002` `.data` files are.
+
+### VERIFIED — STEP 1 and the encoder test, built and checked offline (not run)
+`D:\GRB_Backups\2026-11-30_lane2a\`:
+- `source\`: the 8 extracted containers, byte for byte as they sit in the live forges, and the four
+  145 tables.
+- `S1_gravity\`, `E1_encoder\`, `C0_vanilla\` (the control: the vanilla containers under the
+  drop-in names), `prefetch\`: the test files.
+- `build\`: `build_lane2a.py`, which rebuilds every test file from `source\` with the repo tools'
+  own CLIs and logs each command (a second run reproduced every file byte for byte), and
+  `verify_lane2a.py`.
+- `README.md` with the keyboard steps, and `SHA256SUMS.txt`, which covers 38 files.
+- **The steps start and end on IN SYNC folders**, at the hub's request: lane 4 repacks
+  `DataPC_patch_01` from the same unpack folder.
+  - Each test is "put in", repack, launch, "take out".
+  - "Take out" restores both forges, deletes the two cloths, and copies the vanilla PrefetchInfo
+    back from `source\prefetch\`, checking its hash.
+  - `forge_inspect.py --folder` (lane 4's check) is the bookend at both ends, and also the
+    landing check after a repack.
+  - Both blocks were dry-run on a mock install in a scratch folder. The folders came back identical,
+    and the undo hashes match.
+
+- **S1 (STEP 1):** both kilt cloths with gravity `(0,0,−10)` → `(0,0,+10)` in all 8 places per cloth,
+  one build per family, from that family's base copy. Each differs from its source in exactly **8
+  bytes** (the sign bytes).
+- **E1 (the encoder's first in-game test):** both kilt cloths with LOD0, then LOD1, re-encoded from
+  their own meshes (`clothbind.py bind --bind donor`) and packed with `clothwrap.py --pack`. One
+  build per family. Every length is unchanged.
+
+  | cloth | LOD | position median (max) | normal / tangent / binormal |
+  | --- | --- | --- | --- |
+  | male | 0 | 0.208 mm (0.50) | 0.51 / 0.41 / 0.40° |
+  | male | 1 | 0.263 mm (0.78) | 0.33 / 0.31 / 0.28° |
+  | female | 0 | 0.471 mm (1.92) | 0.54 / 0.40 / 0.37° |
+  | female | 1 | 0.391 mm (27.75) | 0.89 / 0.50 / 0.30° |
+
+  Rebuilt from the cage against the real meshes. The female LOD1 maximum is the one vertex the range
+  guard clamps (the 2026-11-29 entry's vertex; Ubisoft's record for it is 18.3 mm off). 167,289 bytes
+  of the male cloth and 154,224 of the female differ from vanilla, **all inside the mapping block or
+  its body sections**.
+- **Prefetch:** each patch forge's live table with the two kilt records copied in from its own base
+  forge (`prefetch_write.py`): 2,407 → 2,409 and 113 → 115 records. Every existing record is
+  byte-identical.
+- **`verify_lane2a.py`: 134 of 134 checks pass.** Among them:
+  - `C0_vanilla` is the source byte for byte, and the writer rebuilds each vanilla source exactly;
+  - container framing and the 32768 size fields;
+  - the metadata table matching the walk;
+  - `SoftBodySettings` and `LiteRagdoll` byte-identical to vanilla;
+  - the family header bytes kept;
+  - section order and sizes identical to vanilla;
+  - §4356 = §4374 group count;
+  - each E1 mapping re-reading 11/11 with vanilla's table and tail;
+  - the writer re-creating every staged file exactly from its own resource.
+
+### INFERRED
+- **A cloth override needs its prefetch record, as a world cell's does.** That is shown only for world
+  cells (2026-10-10, W2a/W2b). Ubisoft gives every patch entry one, Bodark's two-forge cloth
+  override included, so the staging does too. C0 in the README separates "override path refused"
+  from "edit refused" if S1a hangs.
+- **July's both-forge staging carried one family's header bytes into the other forge.** The
+  2026-07-09 entry calls the two folders' files "byte-identical pairs". So one of them held the other
+  family's bytes 18/31, a state Ubisoft's Bodark override avoids. Whether the game minds is unknown.
+- Bytes 18 and 31 read like a reference-kind byte and a flag in the cloth's object header, set
+  differently when each family's forge was built. Not decoded.
+
+### NOT verified / open
+- **Nothing was launched.** Whether GRB loads a cloth container compressed at SuperFast, a cloth as a
+  new patch entry with its prefetch record, the gravity edit, or our encoder's mapping: all of it is
+  STEP 1 / E1, at the keyboard.
+- Which family's copy the game reads (S1b answers it).
+- ~~Whether ATK's repack picks up the `*.ignored` files in the `DataPC_patch_01` unpack folder.~~
+  Answered above from ATK's source: it doesn't.
+- `forge_inspect.py --folder` is lane 4's addition, not on this branch. The README's bookends need it
+  merged first.
+- The Bodark Bootstrap-patch comparison used the stale unpack, not the live entry.
+- `clothwrap --diagnostic` changes the tail block's cage indices but not §4393's triangle per
+  record. A collapse test built with it may show nothing even if the mapping is read (noted at
+  parked lead 3).
+
+### Tooling
+- [`../tools/clothwrap.py`](../tools/clothwrap.py):
+  - the `.data` writer rewritten: `rebuild_container`, any length, Mermaid SuperFast with Ubisoft's
+    10 % rule, read back before writing;
+  - `--pack <.Cloth>`;
+  - `--selftest <vanilla .data …>`;
+  - `set_gravity` now sets all four copies.
+- [`../tools/clothbind.py`](../tools/clothbind.py):
+  - `--oodle`, for donors and meshes outside the game folder;
+  - `definition_problems()`, which makes `bind` refuse a body whose `MeshMappingsCount` ≠ its §4374
+    group count.
+- [`../tools/atk_bridge.py`](../tools/atk_bridge.py): `resources` / `read_typed` / `read_mesh` take
+  an optional `oodle_dll`.
+- `reference/cloth-section-types.md` (§4356, §4395, §4398), `docs/11-cloth-and-physics.md`
+  (`ClothDefinition` agreement, measured), `tools/README.md`, `meta/next-session.md` (STEP 1 staged,
+  parked leads 3 and 8).
+
+### Method note
+`data_inspect.walk()` was the right base for the writer. The container format now lives in one
+reader and one writer. Testing the writer **against Ubisoft's own files** found the compression
+rule. Comparing the two base copies before building found the family bytes. Reading table 145
+before staging found the missing records. None of the three shows up when you check a tool only
+against itself.

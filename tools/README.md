@@ -117,12 +117,28 @@ ClothPackage, walks sections by their real sizes, round-trips byte-for-byte),
 `cloth_inspect.py` (the plain-language report on top of it), `cloth_inspect_gui.py` (the
 window), and the two `.bat` launchers — these are **read-only**. Also here:
 `clothwrap.py` — an **experimental / research** tool that *writes* modified cloths (locates
-the render↔sim wrap; can set the dedicated gravity section `4398` for in-game tests;
-rebuilds a game-loadable **Oodle-compressed** `.data`). Because it edits cloth internals,
-**always work on a backed-up copy** — and note most cloths are *shadowed* (same ID in
-`DataPC.forge` **and** a WorldMap base forge), so an override must be repacked into **both**
-families' patch forges to take effect (a single-patch override hangs the load; see
-[`../docs/06-game-load-and-reassembly.md`](../docs/06-game-load-and-reassembly.md)). All documented.
+the render↔sim wrap; can set the cloth's gravity — all four places a body stores it, §4357 and
+§4398 twice each — for in-game tests; `--pack` puts a whole `.Cloth`, such as a
+`clothbind.py bind` result of any length, into its donor's container; rebuilds a
+game-loadable **Oodle-compressed** `.data`). **The `.data` writer was broken from 2026-10-08 to
+2026-11-30** (it aborted on every input with `resource length changed (N+1 != N)`). Since the
+fix it rebuilds both container blocks, compressing the way Ubisoft does (Mermaid SuperFast,
+blocks kept raw unless they shrink by 10 %). An unchanged vanilla cloth `.data` comes back
+**identical to the input file**:
+
+```
+python clothwrap.py --selftest <vanilla cloth .data …> --oodle "<install>\oo2core_7_win64.dll"
+python clothwrap.py <donor.data> --oodle <dll> --pack rebound.Cloth --out rebound.data
+```
+
+The selftest runs identity, a same-size gravity edit and four resizes on each file, and checks
+that every one packs back to the input file byte for byte. It passed 361 of 361 on 61 vanilla
+containers (2026-11-30). Because the tool edits cloth internals, **always work on a backed-up
+copy**. Most cloths are also *shadowed*: the same ID sits in `DataPC.forge` **and** a WorldMap
+base forge. An entry new to a patch forge also needs its own prefetch record
+(`prefetch_write.py`, below). ~~a single-patch override hangs the load~~ — that rule came from
+containers written with a since-fixed header bug; Lane 2 STEP 1 retests it. See
+[`../docs/06-game-load-and-reassembly.md`](../docs/06-game-load-and-reassembly.md).
 
 ---
 
@@ -1094,8 +1110,14 @@ The mesh comes from `--mesh` (a GRB mesh `.data`, read through ATK), `--grw-mesh
 
 ⚠️ **Nothing this writes has been loaded by the game.** Whether GRB accepts a cloth we wrote is lane 2
 STEP 1 in [`../meta/next-session.md`](../meta/next-session.md), and it still needs a launch. `bind`
-writes a `.Cloth`, not a `.data`: putting it back into a container whose length changed is a separate
-step that isn't written yet. READ-ONLY on every input.
+writes a `.Cloth`, not a `.data`. `clothwrap.py --pack` puts it into the donor's container, any
+length (2026-11-30). For a donor outside the game folder, pass `--oodle <oo2core_7_win64.dll>`.
+To rebind several LODs, chain the calls: the `.Cloth` from one `bind` is the donor of the next.
+
+`bind` keeps §4356 (`ClothDefinition`) as the donor's. Measured on 108 vanilla bodies, no flag in
+it tracks whether §4414 is present. Its `MeshMappingsCount` equals the number of §4374 mapping
+groups in 108 of 108, and `bind` refuses to write a body where that breaks. READ-ONLY on every
+input.
 
 ---
 
