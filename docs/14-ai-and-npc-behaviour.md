@@ -319,6 +319,12 @@ python tools/db_inspect.py "<install>/Extracted/DataPC.forge/5_-_DBContainerEntr
 > this install is in sync with the live forge (all 61,446 records reproduced), and a copy of it with
 > the edit dropped in predicts exactly one changed record on repack. No installed mod touches any
 > soldier config, so the edit is the only change. Steps: `meta/next-session.md`, lane 4.
+>
+> **Restaged 2026-11-30 for SylDesk** (post-2026-10-08-update vanilla, 61,462 records): the same
+> record, slot and 5 bytes, built from the live container. Before any repack there, unpack the DB
+> container fresh and check both levels: `forge_inspect.py <forge> --folder <forge folder>` and
+> `db_patch.py <DB folder> --sync <forge>`. `db_patch.py --compare <forge> <DB folder>` predicts the
+> container repack. Staged files: `D:\GRB_Backups\2026-11-30_lane4-omniscience\`.
 
 ---
 
@@ -334,9 +340,11 @@ python tools/db_inspect.py "<install>/Extracted/DataPC.forge/5_-_DBContainerEntr
 - ~~**Which cheat config does a given NPC use?**~~ **Answered 2026-09-16 — §10.** Not through
   `DBNpcGeneralConfig`, which holds no handles at all: a spawn descriptor points at a soldier config,
   and the soldier config holds the cheat config (@75) *beside* the general config (@15).
-- **What does the tier value scale?** MK1/2/3 is an int in `DBNpcGeneralConfig` (@25, *inferred*),
-  chosen through the soldier config (§10). `DBNpcHealth` is identical across tiers (§4), so the
-  scaling is applied somewhere that reads the int.
+- **What does the tier value scale?** *Data side answered 2026-11-30 (research log).* Across the
+  `SC_TGT_*` MK1/2/3 triples, tier swaps four slots: general, health, loot and weapon usage. Health
+  and loot are identical bodies. The only per-tier values are in `WeaponUsageData_*_Marks1/2/3`
+  (e.g. ASR 100 → 115 → 130, MG 150 → 160 → 180, a sniper pair 4–6 → 3–5; field names unknown) and
+  the eSkreds drop (15/20/30). **Still open:** what the engine reads the @25 int for.
 
 *(The "full copy or delta?" and "do two AI mods conflict?" questions that stood here were
 answered on 2026-09-16 — see §8. "What does `DBAICheatConfig` grant?" was answered too — §9.)*
@@ -516,7 +524,9 @@ everything in this document.)*
 
 *Inferred field meanings of `DBNpcGeneralConfig`:* @13 alignment (3 = hostile), @17 faction
 (1 regular army, 2 Wolves, 3 Homesteader, 4 Outcast, 5 Skell, 6 Bodark), @21 unit type, @25 tier
-(0/1/2 = MK1/2/3), @29 female.
+(0/1/2 = MK1/2/3; 3 on VIPs, `Walker` and Sam Fisher, 4 on the two bosses, 2 on Miter, so closer to
+a rank — values verified 2026-11-30), @29 female, @33 age class (2, or 0 on the two `Young`
+civilians).
 
 ## See also
 

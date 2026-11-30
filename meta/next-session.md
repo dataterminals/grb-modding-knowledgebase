@@ -387,6 +387,17 @@ the same day.
 >
 > See the 2026-11-29 (third) research-log entry.
 
+> **🎯 New (2026-11-30): lane 4's first write test is restaged for SylDesk, and is one ATK unpack
+> from running.** The 2026-09-23 staging was for SylG5's modded install. SylDesk's live
+> `DataPC_patch_01.forge` is the post-2026-10-08-update vanilla file (byte-identical to the
+> 2026-10-09 backup). Its forge-level unpack folder still matches it entry for entry. The DB container
+> inside was never unpacked. The edit is built from the live container, is the same 5 bytes at @75,
+> and is staged with checksums in `D:\GRB_Backups\2026-11-30_lane4-omniscience\`. `--compare` predicts
+> exactly one changed record. New checks for the run: `forge_inspect.py --folder` (is ATK's forge
+> folder still the forge?) and `db_patch.py --compare` with a folder on one side (what a container
+> repack will do, before running it). Steps in lane 4 step 2. **Also answered, offline:** what the
+> MK1/2/3 tier changes in the data (lane 4 item 3). See the 2026-11-30 research-log entry.
+
 > **📍 Where this leaves us — read this one if you read nothing else (2026-09-09).**
 >
 > **What now works.** Export a real GRB garment to GLB, move weights in Blender, check the
@@ -431,7 +442,7 @@ the same day.
 | **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18 | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. Next: a variable-length `.data` writer, then STEP 1 (does a cloth we wrote load?), which still gates shipping. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
 | **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE — as of 2026-08-14**; read side complete 2026-09-16 | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
-| **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **staged 2026-09-23** | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
+| **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **restaged for SylDesk 2026-11-30**, not yet run | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
 | **5 — Runtime / photo mode** | **opened 2026-10-13**; offline prep done, in-game recon next | The first work inside the running game: "unchain" vanilla photo mode as a Cheat Engine table, then a DLL with free camera, time control and character posing. No forge is touched. [`docs/15`](../docs/15-runtime-and-photo-mode.md) |
 
 Lane 1 is not a detour — it turns the only real primary documentation GRB modding has into
@@ -1085,8 +1096,8 @@ two drifted apart this time.** Update both in the same session, or write the deb
 ## Lane 4 — the gameplay / AI database
 
 **What it is.** How enemies see, hear, fight, call for backup and cheat lives in one forge entry,
-`DBContainerEntry_0X104634F921.data` — **61,426** records in the base container, 61,446 in this
-install's patch. Written up in [`docs/14-ai-and-npc-behaviour.md`](../docs/14-ai-and-npc-behaviour.md),
+`DBContainerEntry_0X104634F921.data` — **61,426** records in the base container, 61,446 in SylG5's
+modded patch (2026-09-23), **61,462** in SylDesk's post-update vanilla patch (2026-11-30). Written up in [`docs/14-ai-and-npc-behaviour.md`](../docs/14-ai-and-npc-behaviour.md),
 catalogued in [`reference/ai-db-records.md`](../reference/ai-db-records.md), read with
 [`tools/db_inspect.py`](../tools/db_inspect.py). It exists because the maintainer plays with AI overhaul
 mods installed (a forge-integrated Spartan port and Fear the Radio) and asked what else could be
@@ -1120,46 +1131,125 @@ changed. It is a second track in its own right, not a detour from lane 2.
    descriptors cheat at all; regular Wolves, Bodark and Sentinel troops are `NoCheat`. Also resolved:
    Fear the Radio's four `TGT_*_Marks*` files make Heavy MK1–3 and Rusher MK1 descriptors identical
    to `TGT_Caller`. See `docs/14` §10.
-2. **⭐ The first write test — STAGED 2026-09-23, ready to run on SylG5.** MK1 Sentinel riflemen
+2. **⭐ The first write test — RESTAGED 2026-11-30 for SylDesk; not yet run.** MK1 Sentinel riflemen
    (`SC_TGT_Rifleman_Marks1`, behind `TGT_Fighter` and its variants) get the Terminator-event
-   omniscience: cheat handle @75 `NoCheat` → `Miter_Omniscience`, 5 bytes of 463. Everything short
-   of the repack is verified — the unpack folder reproduces the live forge's 61,446 records exactly,
-   and with the edit dropped in a repack changes exactly that one record. Chosen over the radio slot
-   because calling looks confined to dedicated caller configs (229 of 237 are `NoCall`), so a
-   rifleman given `CallBodark` might do nothing even if the edit loads. ⚠️ Never edit the shared
-   `DBAICheatConfig_NoCheat` (`0x1BC67BF6BD2`) itself — 320 soldier configs use it.
+   omniscience: cheat handle @75 `NoCheat` → `Miter_Omniscience`, 5 bytes of 463. Chosen over the
+   radio slot because calling looks confined to dedicated caller configs (229 of 237 are `NoCall`),
+   so a rifleman given `CallBodark` might do nothing even if the edit loads. ⚠️ Never edit the shared
+   `DBAICheatConfig_NoCheat` (`0x1BC67BF6BD2`) itself: 193 `DBSoldierConfig` and 127
+   `DBCivilianConfig` records point at it (the "320" of docs/14 §10).
+
+   **Verified on SylDesk, read-only, 2026-11-30** (research-log entry of that date):
+   - The live `DataPC_patch_01.forge` is the post-update vanilla file, SHA-256 `754F960E…8D75`. It
+     is byte-identical to `D:\GRB_Backups\2026-10-09_pre-startworld\DataPC_patch_01.forge`.
+   - The forge-level folder `Extracted\DataPC_patch_01.forge\` (the fresh unpack from 2026-10-09)
+     still matches it: 2,409 of 2,409 entries byte-identical, nothing extra but three parked
+     `.ignored` files. **The DB container inside it has never been unpacked**, so there is no DB
+     folder to repack yet.
+   - The live DB container has 61,462 records. `SC_TGT_Rifleman_Marks1` is `0x18bdbf04bae` at index
+     9638, identical to base, with @75 = `NoCheat 0x1bc67bf6bd2`, exactly as on 2026-09-23.
+   - The edit was built from that container with `db_patch.py --record/--repoint`, unchanged, on
+     an ATK-style unpack of it in scratch (`--sync`: IN SYNC, all 61,462). It is staged in
+     `D:\GRB_Backups\2026-11-30_lane4-omniscience\` with `SHA256SUMS.txt`, a byte copy of the vanilla
+     DB `.data`, the proof logs and a README. `--compare` of the vanilla container against that
+     folder with the edit dropped in: **changed 1, `SC_TGT_Rifleman_Marks1`, 5 bytes at @75..@79**,
+     nothing added or removed. Repointing back reproduces the vanilla record byte for byte.
+
+   The 2026-09-23 SylG5 steps are retired. That install was modded and pre-update, and its folder,
+   backups and record count (61,446) don't carry over. Restage on SylG5 before running it there.
+
+   **Steps — SylDesk, GRB and ATK closed, from the repo root:**
 
    ```powershell
-   # from the repo root
-   $G  = "D:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
-   $DB = "$G\Extracted\DataPC_patch_01.forge\Extracted\1_-_DBContainerEntry_0X104634F921.data"
-   $BK = "D:\GRB_KnownGood_ForgeBackup_2026-09-24"
-   # 1. back up YOURSELF - ATK's Backups\ hold the pristine originals and it will not refresh them
-   New-Item -ItemType Directory -Force $BK
-   Copy-Item "$G\DataPC_patch_01.forge", "$G\Extracted\DataPC_patch_01.forge\1_-_DBContainerEntry_0X104634F921.data" $BK
-   # 2. still in sync? (expect IN SYNC)
-   python tools\db_patch.py $DB --sync "$G\DataPC_patch_01.forge"
-   # 3. make the edit and drop it in
-   python tools\db_patch.py $DB --record SC_TGT_Rifleman_Marks1 --repoint DBAICheatConfig_NoCheat=DBAICheatConfig_Miter_Omniscience --out $BK\edit
-   Copy-Item "$BK\edit\1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig" $DB
+   $G  = "H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
+   $X  = "$G\Extracted\DataPC_patch_01.forge"                       # ATK's forge-level unpack folder
+   $DB = "$X\Extracted\1_-_DBContainerEntry_0X104634F921.data"      # the DB folder step 3 creates
+   $ST = "D:\GRB_Backups\2026-11-30_lane4-omniscience"              # staged edit, checksums, proof
+   # 1. still as staged?
+   (Get-FileHash "$G\DataPC_patch_01.forge").Hash                    # 754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75
+   python tools\forge_inspect.py "$G\DataPC_patch_01.forge" --folder $X    # IN SYNC, 2,409 entries
+   # 2. back up the live forge YOURSELF
+   New-Item -ItemType Directory -Force "$ST\backup" | Out-Null
+   Copy-Item "$G\DataPC_patch_01.forge" "$ST\backup\"
+   (Get-FileHash "$ST\backup\DataPC_patch_01.forge").Hash            # the same 754F960E...
+   (Get-FileHash "$X\1_-_DBContainerEntry_0X104634F921.data").Hash   # D0C9A3A7...C624 = $ST\vanilla's copy
    ```
-   4. **ATK: repack the `1_-_DBContainerEntry_0X104634F921.data` folder**, let it finish, then
-      `python tools\db_patch.py --compare "$BK\1_-_DBContainerEntry_0X104634F921.data" "$G\Extracted\DataPC_patch_01.forge\1_-_DBContainerEntry_0X104634F921.data"`
-      → expect **changed 1**, `SC_TGT_Rifleman_Marks1`, 5 bytes at @75..@79. Anything else: stop.
-   5. **ATK: repack `DataPC_patch_01.forge`**, then `--compare` the new `.data` against
-      `"$G\DataPC_patch_01.forge"` → expect **changed 0**: the edit is in the forge.
-   6. **Launch.** At a Sentinel patrol or outpost, stay hidden and out of line of sight at 50–150 m.
-      MK1 riflemen should find you anyway; heavies, snipers and MK2/MK3 at the same site should
-      not — the built-in control. *(What omniscience does in play is inferred from docs/14 §9.)*
-   7. **Undo:** delete `1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig` from the folder and repeat 4–5
-      (compare should then show the record back to vanilla), or copy the backed-up forge back.
+   1. **Still as staged?** A different forge hash means something has written the forge since
+      2026-11-30: stop and restage. `NOT IN SYNC` means the forge folder has drifted. Rename `$X`
+      aside, unpack `DataPC_patch_01.forge` fresh in ATK (as on 2026-10-09), and re-run the check.
+   2. **Why back up by hand:** ATK's own `Backups\DataPC_patch_01.forge` is from 2025-10-20
+      (831,750,144 B), *before* the 2026-10-08 update. With `AddDateToBackups` off, ATK never
+      refreshes it, so restoring it would roll the update back. The DB `.data` needs no copy of
+      its own: `$ST\vanilla\` already holds it, hash-checked.
+   3. **The fresh unpack, in ATK:** in `Extracted\DataPC_patch_01.forge\`, unpack
+      `1_-_DBContainerEntry_0X104634F921.data`. Expect ~61,462 files in `$DB`, starting with
+      `0_-_DBContainerEntry_0X104634F921.DBContainerEntry`, with the rifleman at
+      `9638_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig`. Then
+      `python tools\db_patch.py $DB --sync "$G\DataPC_patch_01.forge"` → expect **IN SYNC, 61,462**.
+      **Why it must be fresh:** ATK rebuilds a container from its folder, not from the container, so
+      anything the folder lacks is silently reverted ("Don't repeat → On repacking"). **Never unpack
+      into, or repack from, `Extracted\DataPC_patch_01.forge.stale-2026-07-03\`.** Its DB folder
+      (61,848 files) is the July state, with the mods' `1_-_`/`01_-_` drop-ins. It lacks at least the
+      update's `SNR_Victrix_Wolves_25thAnniversary`. A repack from it would put July back without an
+      error.
+   4. **Drop the edit in and predict the repack:**
+      `(Get-FileHash "$ST\edit\1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig").Hash` → `25851B6A…F540`;
+      `Copy-Item "$ST\edit\1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig" $DB`;
+      `python tools\db_patch.py --compare "$G\DataPC_patch_01.forge" $DB` → expect **changed 1**,
+      `SC_TGT_Rifleman_Marks1`, 5 bytes at @75..@79. Leave the vanilla `9638_-_…` where it is: ATK
+      packs the lower-numbered `1_-_` copy and skips it.
+   5. **ATK: repack the `$DB` folder**, let it finish. It overwrites
+      `$X\1_-_DBContainerEntry_0X104634F921.data`. Then
+      `python tools\db_patch.py --compare "$ST\vanilla\1_-_DBContainerEntry_0X104634F921.data" "$X\1_-_DBContainerEntry_0X104634F921.data" --oodle "$G\oo2core_7_win64.dll"`
+      → expect **changed 1**, `SC_TGT_Rifleman_Marks1`, 5 bytes at @75..@79, added 0, removed 0.
+      Anything else: stop, and copy `$ST\vanilla\…data` back into `$X`. (`--oodle`: a `.data` on
+      `D:` can't find the game's Oodle DLL by itself.)
+   6. **ATK: repack `DataPC_patch_01.forge`.** Then
+      `python tools\db_patch.py --compare "$X\1_-_DBContainerEntry_0X104634F921.data" "$G\DataPC_patch_01.forge"`
+      → expect **changed 0**, meaning the edit is in the forge. Also run
+      `python tools\forge_inspect.py "$G\DataPC_patch_01.forge" --folder $X` → expect **IN SYNC**:
+      the forge is exactly the folder. Step 1 showed the folder matched the old forge, and only its
+      DB `.data` was rewritten, so no other entry moved. Don't read anything into the forge's size.
+      ATK writes one FileSet (830,308,352 B on 2026-10-09), and the DB entry may grow if ATK
+      writes the container raw (as on SylG5, docs/14 §6 item 7). The two checks are what count.
+   7. **Launch.** At a Sentinel patrol or outpost where MK1 riflemen stand with heavies, snipers or
+      MK2/MK3 troops, stay hidden and out of line of sight, 50–150 m out (inside the ~250 m the
+      cheat profile's @28 float suggests). No shots, no drone. MK1 riflemen should turn to you,
+      close in or fire anyway. The other units at the same site should stay unaware. That is the
+      built-in control: same site, same moment, one unit type changed. If every unit reacts, or none
+      does, note which units and how far. *(What omniscience does in play is inferred from docs/14
+      §9. Telling an MK1 rifleman apart in play is untested; use the class shown when tagged.)*
+   8. **Undo** (GRB closed): `Copy-Item "$ST\backup\DataPC_patch_01.forge" $G`;
+      `Copy-Item "$ST\vanilla\1_-_DBContainerEntry_0X104634F921.data" $X`;
+      `Remove-Item "$DB\1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig"`. Then the forge hash is
+      `754F960E…` again, and `forge_inspect.py … --folder $X` says IN SYNC. Or undo through ATK:
+      delete the edit from `$DB` and repeat 5–6, and step 5's compare should show **changed 0**.
+      **Never restore ATK's `Backups\DataPC_patch_01.forge`** (pre-update).
 
    Whatever happens, it answers something: **it works** → every behaviour slot in a soldier config
    is a tested lever (docs/14 §10 lists all 45); **no visible change but compare says it landed** →
    the edit loads and omniscience is subtler than inferred — try `NoPerception` on the same slot for
    the loud opposite; **hang or crash** → restore the backup and write down which step.
-3. **What the tier int scales.** MK1/2/3 is `DBNpcGeneralConfig` @25 *(inferred)*, chosen per
-   soldier config; `DBNpcHealth` is identical across tiers, so whatever scales is keyed on the int.
+3. ~~**What the tier int scales.**~~ **Answered in the data, offline, 2026-11-30.** The engine side
+   is still open. Verified on SylDesk's live container:
+   - `DBNpcGeneralConfig` is six int32 at @13..@33. @25 is **0/1/2** on every `_MK1/2/3` record of
+     the six tiered unit types. It is **3** on the VIP records, `Walker` and `VIP_SamFisher`, **4** on
+     the two `_Boss` records, **2** on `Miter`, and 0 on plain `Fighter`/`Officer`/`Caller`/Wolves/
+     Bodark. So it is a rank more than a tier *(meaning inferred)*. @33 is 2 everywhere except the
+     two `Young` civilians (0), probably an age class *(inferred)*.
+   - Across the eight `SC_TGT_*` MK1/2/3 triples, tier changes only four slots: general (@15),
+     health (@25), loot (@45) and weapon usage (@85), plus spawned-item usage (@315) on the drone
+     carrier. **The per-tier health and loot records are byte-identical** apart from embedded IDs.
+   - **The only per-tier values are in `WeaponUsageData_*_Marks1/2/3`.** ASR `_Reload`: 100 → 115 →
+     130, and a pair 4.2–5.0 → 4.4–5.2 → 5.0–5.8. SNR: a pair 4–6 → 3.5–5.5 → 3–5, and 52 → 53 → 54.
+     MG: 150 → 160 → 180. Every other differing byte is a sub-object ID. What the values mean is
+     not known.
+   - `DBLootableCurrency_eSkreds_NMEdrops_MK1/2/3` hold 15/20/30 at @173. No DB record points at
+     them except the container's index, and the loot configs are identical across tiers, so the
+     drop is chosen outside the DB. Plausibly that's by the @25 int *(inferred)*.
+   - **Next:** name the `WeaponUsageData` fields (1,078 B for ASR; diff against a `_NoX` variant or
+     a mod that edits one). Whatever else the engine keys on the int (accuracy, damage, perception)
+     is not in this data.
 4. **The 1,557 `[MVET] AI_*` / `[VECN] AI_*` records** the old walker never reached. Unexamined;
    the names match the `[VE] AI_…` voice events seen on 2026-08-14, so dialogue plumbing is more
    likely than behaviour.
@@ -1366,7 +1456,9 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
 - **Don't repack a folder you haven't checked against the live container.** ATK rebuilds from the
   folder; anything written to the container since the unpack is silently reverted.
   `db_patch.py --sync` answers it for the DB container in half a minute; the same replay would work
-  for any container.
+  for any container. For a forge's own unpack folder, `forge_inspect.py <forge> --folder <dir>` is
+  the byte check (added 2026-11-30). On SylDesk, ATK's `Backups\` copy is from *before* the
+  2026-10-08 update, so restoring it rolls the game back as well.
 
 **On the cloth work:**
 
