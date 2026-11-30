@@ -35,7 +35,7 @@ GRB uses **multiple, specific vertex formats** (ATK "Rewrote all GRB Vertex Form
 
 ## LODs (Level of Detail)
 
-Meshes ship as a **LOD set**: `LOD0` (highest detail, close-up) through `LOD3` (lowest, distant). See [`08-naming-conventions.md`](08-naming-conventions.md). Rules of thumb:
+Meshes ship as a **LOD set**: `LOD0` (highest detail, close-up) through `LOD4` on most worn gear (some items stop at `LOD3`). See [`08-naming-conventions.md`](08-naming-conventions.md). Rules of thumb:
 
 - Provide the LODs the original had. If you only replace `LOD0`, the asset reverts to the *old* shape at distance (or pops/disappears).
 - A quick-and-dirty mod sometimes copies the high-detail mesh into all LOD slots; correct mods author progressively simpler LODs.
@@ -66,6 +66,8 @@ The Mesh Viewer can **generate a BuildTable** from a scene, a mesh, or a skeleto
 ## Common failure modes
 
 - **Vertex colors read as UVs / corrupted shading** → vertex-format or vertex-color-naming mismatch.
+- **Modded gear never gets dirty, or turns white the instant it snows** → its vertex colours. GRB drives environmental dirt from them. Practitioners have three techniques, and they disagree about the mechanism; see [`16-gear-colour-camo-and-dirt.md`](16-gear-colour-camo-and-dirt.md).
+- **Scale reads 1 after a Mesh Viewer *Replace*, where it was 2** → set it back before saving (field-reported, Shadadi_). The same round-trip also changed the vertex and bone counts on the one mesh shown.
 - **"Invalid Tangent" / crash on import** → bad/missing tangents or UVs in the source.
 - **Asset reverts at distance** → missing LOD replacements.
 - **Hair looks wrong only with certain headgear** → unhandled `For…` variant.

@@ -20,7 +20,7 @@ Short definitions of the terms used throughout this knowledgebase. Cross-referen
 | **TextureSet** | Named bundle mapping material slots (DiffuseMap, NormalMap…) to TextureMaps. |
 | **Material** | Shader parameters + texture references. |
 | **Skeleton** | Bone hierarchy for skinned meshes. |
-| **LOD** (Level of Detail) | A mesh detail tier. `LOD0` = highest/closest, `LOD3` = lowest/distant. |
+| **LOD** (Level of Detail) | A mesh detail tier. `LOD0` = highest/closest; worn gear usually runs to `LOD4` (some items stop at `LOD3`). |
 | **Mip / Mipmap** | A precomputed half-resolution texture level. `Mip0` = full res. |
 | **Repack** | Writing an unpacked working folder back into a `.forge` (or `.data`). |
 | **Patch forge** | A `*_patch_01.forge` the game loads on top of base forges, overriding by ID. Mods ship these. ⚠️ *Override-by-ID assumes one base copy per ID; for **shadowed** IDs (same ID in two base forges — most cloths, see **Forge shadow**) a patch in one family alone is insufficient.* See [`docs/05-three-forge-model.md`](../docs/05-three-forge-model.md). |
