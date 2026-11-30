@@ -15,6 +15,10 @@
 
 Then repack normally: the inner container first (`TEAMMATE_Template`), then the outer forge (`DataPC_patch_01`). See [`../docs/07-modding-workflow.md`](../docs/07-modding-workflow.md).
 
+> ⚠️ **Back up `DataPC_patch_01.forge` yourself before any repack on this page.** ATK's `Backups\`
+> holds the oldest state it ever saved, not your modded one, so it is not a restore point on a
+> modded install ([`docs/14` §6](../docs/14-ai-and-npc-behaviour.md)).
+
 ## Document skeleton (verified — names as they appear)
 
 ```xml
@@ -146,7 +150,7 @@ So a `DynamicProperty` is *"a slot of type T, pointing at resource R"*. See [`re
 | `Pass` = `PropertyModifications2` (`5`) | Enum `BuildColumnPass`; which build pass the column applies in. *(inferred)* |
 | `PropertyPath` / `Nodes` / `TargetMustBeUnique` / `SetWholeArray` | Addresses the target property the column writes into. `Nodes` empty in this sample. *(inferred)* |
 | `HasTableRef` (Byte) | `1` on the columns seen; flags that the column references another table. *(inferred)* |
-| `DynamicProperty` `Index` | Observed `13`, `18` on rows. **Verified 2026-09-16:** the Index of the column the component fills (above). In the binary it is an `i32` written **before** the property; column components carry an unused `u32` there instead (ATK writes `0x2CECF817`). ⚠️ ATK's `BuildRow.Read` keeps it only as a dictionary key, so a binary re-save through ATK would write `0` — edit through XML *(read in source, untested)*. |
+| `DynamicProperty` `Index` | Observed `13`, `18` on rows. **Verified 2026-09-16:** the Index of the column the component fills (above). In the binary it is an `i32` written **before** the property; column components carry an unused `u32` there instead (ATK writes `0x2CECF817`). ⚠️ ATK's `BuildRow.Read` keeps it only as a dictionary key, so a binary re-save through ATK would write `0` — edit through XML *(read in source, untested)*. The XML round trip itself is verified byte-exact: 2,443 of 2,444 base `TEAMMATE_Template` BuildTables recompile byte-identical (2026-09-17). |
 | `Type` (UInt32) | **Resolved 2026-09-16 — the property's value type**, from ATK's `PropertyRegistry` (the byte in `<byte> << 16`): `0x00`–`0x10` scalars, vectors and matrices; `0x110000` ObjectID (u64); **`0x120000` Handle** (`u8` ignored + `u64` ID — a real target); `0x130000` Object; `0x140000` ObjectPtr; `0x150000` BaseObjectPtr; `0x160000` BaseObject; `0x190000` Enum; `0x1A0000` String; `0x1B0000` LString; **`0x1C0000` Reference** (`u8` kind + `u8` IsGlobal + `u64` ID). Columns declare their type with a `Reference`; rows fill them with a `Handle`. |
 | `Unk00` | Named `Unk00` by ATK itself, i.e. unknown to the tool too. `0` throughout. |
 | `Reference` / `FileReference IsGlobal="0" Path="0">0` | An **empty/null** reference — the "no target" form, contrasted with `Handle` which carries a real one. **Verified 2026-09-16** for skeleton columns: 2,046 of 2,046 `Skeleton` References across `PLAYER_Template` and `TEAMMATE_Template` are column declarations with ID 0. |

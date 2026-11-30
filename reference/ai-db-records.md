@@ -1,7 +1,8 @@
 # Reference — AI / NPC gameplay DB records
 
 > **Status:** Machine-generated inventory — 2026-09-16. Every row was read from the **base**
-> `DBContainerEntry_0X104634F921.data` of a live GRB install with
+> `DBContainerEntry_0X104634F921.data` of SylG5's install (2026-09; SylDesk's post-update base
+> gives the same 61,426 records) with
 > [`../tools/db_inspect.py`](../tools/db_inspect.py). Counts, payload sizes and type ids are
 > **verified**; the grouping and any reading of what a type *does* is **inferred from its name**.
 > Background and method: [`../docs/14-ai-and-npc-behaviour.md`](../docs/14-ai-and-npc-behaviour.md).
@@ -16,6 +17,11 @@ The container holds **61,426 records** — 23,914 `DB*`-named across **1,012 typ
 others (`TGT_*`, `WaveSetting_*`, `*_SpawnEntityDescriptor`, quest/dialogue plumbing, effects,
 store and UI records). This file lists the **217 types** whose names place them in the AI / NPC /
 combat / drone area: **2,674 instances** in total.
+
+Only `DB*`-named records are catalogued. Some of the most useful levers are not `DB*`-named and
+so are not listed here: the `SC_TGT_*` soldier and civilian configs (which cheat, health and
+weapon-usage configs a unit gets — [`docs/14` §10](../docs/14-ai-and-npc-behaviour.md)), the
+`TGT_*` spawn descriptors, and the per-tier `WeaponUsageData_*_Marks1/2/3` (docs/14 §7).
 
 ## How to read the table
 
@@ -59,8 +65,8 @@ below was produced by the same walker; re-run it after a title update to catch n
 | How long they **hunt you after losing contact** | `DBSoldierInvestigateSearch` (220 B), `DBAIChaseConfig` (54 B), `DBBushSearch` (55 B) |
 | Whether downed enemies get **revived** | `DBSoldierRevivalConfig` (19 B) |
 | **Toughness** | `DBNpcHealth` (408 B — but see the tier caveat in the main doc), `DBArmorType`, `DBHumanBodyPartType` |
-| AI **knowing what it should not** | `DBAICheatConfig` (162 B; one instance is `_Miter_Omniscience`) |
-| **Drones / Behemoths** | the `DBDroid*` and `DBAutonomousElement*` families (19 types, 186 instances) |
+| AI **knowing what it should not** | `DBAICheatConfig` (162 B; one instance is `_Miter_Omniscience`) — but which one a unit uses is the @75 slot of its `SC_TGT_*` soldier config (docs/14 §10); never edit the shared `NoCheat` |
+| **Drones / Behemoths** | `DBAutonomousElement*` (19 types, 186 instances) and `DBDroid*` (23 types, 266 instances) |
 | **Difficulty presets** | `DBPredatorSettings` (`Conquest_Easy/Medium/Hard`), `DBDifficultyLevelBonusSettings` |
 
 ---

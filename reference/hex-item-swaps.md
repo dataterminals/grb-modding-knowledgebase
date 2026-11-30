@@ -28,7 +28,7 @@ The three IDs used in the worked example decode as **little-endian uint64**, and
 | `HealingItemEssence_HealingSyringes.HealingItemEssence` (Mk. 1) | `51 77 EB 97 43 01 00 00` | `1389823227729` |
 | `HealingItemEssence_HealingSyringesUpgraded.HealingItemEssence` (Mk. 2) | `5B B4 BE B4 89 01 00 00` | `1690954544219` |
 
-Compare verified ClassIDs from elsewhere in the KB: `1707208440119`, `1778867967382`, `1661865036083`. Same space, same encoding, same order of magnitude — **independent corroboration of the ID model from a completely different direction.** Note the shape: the high bytes are `00 00`, so every ID is ~10¹²–10¹³ and the last two bytes of the 8 are always zero. That's what makes them easy to spot by eye in a hex dump.
+Compare verified ClassIDs from elsewhere in the KB: `1707208440119`, `1778867967382`, `1661865036083`. Same space, same encoding, same order of magnitude — **independent corroboration of the ID model from a completely different direction.** Note the shape: the high bytes are `00 00`, so IDs are typically ~10¹¹–10¹³ and the last two bytes of the 8 are always zero. That's what makes them easy to spot by eye in a hex dump.
 
 > **✅ Offset — resolved 2026-09-16: spncryn is exactly right.** An ATK-unpacked resource file is `[FileHeader][payload]`, and the FileHeader is one `0x00` byte for almost every resource, so the ClassID occupies **bytes 1–8** (counting from 0). Verified from ATK's source and on real files: ATK's unpacked `1_-_PLAYER_SkelAddons.BuildTable` is a `00` byte followed byte-for-byte by the resource's payload. The one exception is a resource whose header starts `0x01` (it carries an object-block-allocator table — seen on 17 `Animation` records); there the header is `8 + 12N` bytes and the ClassID follows it. Layout: [`resource-type-ids.md`](resource-type-ids.md).
 
@@ -43,9 +43,13 @@ Two locations, and knowing which is which is most of the battle:
 
 Both sit inside `DataPC_patch_01.forge\Extracted`. `0_-_Game Bootstrap Settings.data` is the same entry documented in [`../docs/03-data-and-resources.md`](../docs/03-data-and-resources.md); this is the first place in the KB it's had a *purpose* attached.
 
-Observed resource extensions, new to the KB: **`.DBToolSetting`**, **`.HealingItemEssence`**. Note also `DBContainerEntry_0X104634F921` — ATK printing an **unresolved name hash** as `0X<HEX>` ([`resource-type-ids.md`](resource-type-ids.md)).
+Observed resource extensions, new to the KB: **`.DBToolSetting`**, **`.HealingItemEssence`**. Note also `DBContainerEntry_0X104634F921`: the `0X…` suffix is the entry's **own 64-bit ID** (`0x104634f921`), which ATK writes into the name when the resource has none — not a name hash. (The kilt's `Cloth_0X193A6210EB9` is ClassID `1733659004601` = `0x193A6210EB9` the same way.)
 
 ## The procedure
+
+> ⚠️ **Before any repack on this page, copy the live forge somewhere safe yourself.** ATK's
+> `Backups\` is not a restore point on a modded install ([`docs/14` §6](../docs/14-ai-and-npc-behaviour.md)).
+> For a DB container, first check the unpack folder with `db_patch.py <DB folder> --sync <forge>`.
 
 Worked example: make the bandage slot dispense the **Syringe Mk. 2**. (In the original the slot has already been swapped to the Mk. 1 by the *Various Tweaks* mod's "Item wheel swap" component; the files are near-identical without it.) The only tool needed is a hex editor — **HxD** in the original.
 

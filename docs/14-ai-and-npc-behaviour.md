@@ -1,9 +1,11 @@
 # 14 — AI and NPC behaviour: the gameplay DB layer
 
 > **Status:** First map of GRB's gameplay-logic layer — 2026-09-16. Everything in §1–§4 was
-> **read out of the live install on this machine** with [`../tools/db_inspect.py`](../tools/db_inspect.py)
-> (written for this pass), and the §5 worked example is a byte-level diff of an installed mod
-> against the vanilla records it replaces. Field *semantics* are inferred and flagged as such.
+> **read out of SylG5's live install** (modded, before the 2026-10-08 game update) with
+> [`../tools/db_inspect.py`](../tools/db_inspect.py) (written for this pass), and the §5 worked
+> example is a byte-level diff of a mod installed on SylG5 against the vanilla records it replaces.
+> SylDesk's post-update figures are added where they differ (2026-11-30). Field *semantics* are
+> inferred and flagged as such.
 > Provenance: [`../meta/research-log.md`](../meta/research-log.md) (2026-09-16 entry).
 >
 > ⚠️ **Corrected later on 2026-09-16.** The first walk of the container stopped at its first
@@ -28,13 +30,15 @@ DataPC.forge            / <N>_-_DBContainerEntry_0X104634F921.data     ← base
 DataPC_patch_01.forge   / <N>_-_DBContainerEntry_0X104634F921.data     ← patch (override here)
 ```
 
-That single 13.9 MB entry decompresses to ~57 MB and holds **61,426 named records**.
+That single 13.9 MB entry decompresses to ~57 MB and holds **61,426 records** in base
+(308 of them unnamed).
 
-> **Verified (2026-09-16).** `python tools/db_inspect.py <DBContainerEntry…data>` on the base
-> container of this install reports: 61,426 records — 23,914 `DB*`-named, 37,512 other —
+> **Verified (2026-09-16).** `python tools/db_inspect.py <DBContainerEntry…data>` on SylG5's
+> base container reports: 61,426 records — 23,914 `DB*`-named, 37,512 other —
 > spanning **1,012 distinct DB types** over 830 type ids, and the walk ends exactly on the last
-> byte of the block, agreeing with the container's own metadata index. The modded, pre-update
-> patch copy measured then held 61,446. **SylDesk's post-2026-10-08-update vanilla patch holds
+> byte of the block, agreeing with the container's own metadata index. SylDesk's base reads the
+> same 61,426 (2026-11-30). SylG5's modded, pre-update patch copy held 61,446 on 2026-09-16; that
+> figure belongs to that install only. **SylDesk's post-2026-10-08-update vanilla patch holds
 > 61,462** (2026-11-30): against base, 105 changed, 36 added, none removed.
 
 The records are simply this container's **resources**, framed like any other `.data`'s. The layer
@@ -113,8 +117,8 @@ DBSoldierSoundDetectionConfig_Default  vs  DBSoldierSoundDetectionConfig_NoDetec
   (49 differing float-plausible fields)
 ```
 
-Every value is a clean human-scaled number, laid out in **runs of seven** — seven repetitions
-of 10, of 25, of 100, of 1.
+Every value is a clean human-scaled number, laid out in **runs**: 10 ×8, 25 ×7, 100 ×7
+(research log, 2026-09-16).
 
 > **Inferred:** these are hearing radii in metres, banded across seven levels (alert states, or
 > sound classes). The run-of-seven shape is verified; the meaning of the seven is not. The
@@ -152,10 +156,10 @@ it means you can make a change that hits *one faction at one tier* rather than t
 ### Two findings that save wasted effort
 
 > **Verified — NPC tier is not in `DBNpcHealth`.** `DBNpcHealth_Rifleman_MK1` and
-> `DBNpcHealth_Rifleman_MK3` differ by **2 bytes**, both inside the record's own ClassID. The
-> MK1/MK2/MK3 records are otherwise identical. Tier scaling is resolved elsewhere — the
-> `TGT_*_Marks1/2/3` spawn descriptors are the obvious candidate, and Fear the Radio edits
-> exactly those, but that is unverified. **Do not go hunting for a health multiplier in
+> `DBNpcHealth_Rifleman_MK3` differ only in IDs: the record's own ClassID (@0) and an embedded
+> object ID (@13). No values differ (re-read 2026-11-30). Tier is chosen by which `SC_TGT_*`
+> soldier config a spawn descriptor points at, and the only per-tier values found are in
+> `WeaponUsageData_*_Marks1/2/3` (§7). **Do not go hunting for a health multiplier in
 > `DBNpcHealth`.**
 
 > **Verified — some "different" configs are byte-identical.** `DBSoldierVisualDetectionConfig_Wolves`
@@ -169,7 +173,7 @@ it means you can make a change that hits *one faction at one tier* rather than t
 
 ## 5. Worked example — what "Fear the Radio" actually does
 
-The installed `FearTheRadio_DBContainer` mod ships five records into
+The `FearTheRadio_DBContainer` mod, installed on SylG5 (read 2026-09-16), ships five records into
 `DataPC_patch_01.forge / DBContainerEntry_0X104634F921.data`:
 
 ```
@@ -224,8 +228,8 @@ Vanilla `CallPMC` has one entry — floats (20, 180), count −1 — pointing at
 > **Not referenced:** the four `TGT_*_Marks*` spawn descriptors the mod also ships are **not**
 > what `CallPMC` points at — none of the six handles is theirs. They are a separate edit.
 >
-> **Resolved (2026-09-16, evening) — they turn heavies and rushers into radio callers.** In the live
-> container `TGT_Heavy_Marks1/2/3` and `TGT_Rusher_Marks1` are **byte-identical to vanilla
+> **Resolved (2026-09-16, evening) — they turn heavies and rushers into radio callers.** In SylG5's
+> modded live container `TGT_Heavy_Marks1/2/3` and `TGT_Rusher_Marks1` are **byte-identical to vanilla
 > `TGT_Caller`** apart from their ClassIDs (`TGT_Rusher_Marks2`, which the mod does not ship, is
 > not). A descriptor picks its unit through a soldier config (§10), so these four now resolve to
 > `SC_TGT_Caller_Default` → `Caller_MK1`. *Inferred:* Heavy MK1–3 and Rusher MK1 spawns become
@@ -240,7 +244,7 @@ Vanilla `CallPMC` has one entry — floats (20, 180), count −1 — pointing at
 
 > **Verified.** A 64-bit handle inside a record is the **ClassID of its target**, and every
 > record's payload *begins* with its own ClassID. So index `payload[0:8]` across the container —
-> 61,452 ClassIDs between base and patch — and every handle becomes a name by lookup. No schema
+> 61,452 ClassIDs across base and SylG5's 2026-09-16 patch — and every handle becomes a name by lookup. No schema
 > needed, and it works for any record type.
 
 ### The generalisable technique
@@ -269,11 +273,12 @@ against an offset map you got from `--diff` (§3). No size change means no conta
 1. **Back up first — yourself.** [`../CLAUDE.md`](../CLAUDE.md) rule 1 is not optional, and
    **ATK's automatic backup will not cover a modded install.** With `AddDateToBackups` off (ATK
    1.3.1's shipped default) it copies a forge or `.data` into `Backups\` only when no backup is
-   there yet, so on an install that has been modded before, `Backups\` holds the *pristine*
-   original and restoring it wipes every mod. *(Verified 2026-09-23 in `ForgeFile` /
-   `DataFile.CreateBackup` source; on this install both `Backups\DataPC_patch_01.forge` and the
-   DB `.data` backup are the unmodded originals.)* Copy the live `DataPC_patch_01.forge` somewhere
-   safe before repacking it.
+   there yet, so `Backups\` holds the **oldest** state ATK ever saved, and restoring it wipes
+   every mod made since. *(Verified 2026-09-23 in `ForgeFile` / `DataFile.CreateBackup` source.
+   On SylG5 both `Backups\DataPC_patch_01.forge` and the DB `.data` backup are the 2023
+   originals. On SylDesk `Backups\DataPC_patch_01.forge` is a 2025-10-20 copy from before the
+   2026-10-08 game update, so restoring it would also roll the update back.)* Copy the live
+   `DataPC_patch_01.forge` somewhere safe before repacking it.
 2. In ATK, open `DataPC_patch_01.forge` → unpack → find `DBContainerEntry_0X104634F921.data` →
    unpack **that** too. You get one file per record, named `<N>_-_<name>.<TypeName>` (a
    decimal type id where ATK has no name for the type), in
@@ -281,11 +286,17 @@ against an offset map you got from `--diff` (§3). No size change means no conta
 3. **Check the folder is in sync with the live container** before changing anything:
    `python tools/db_patch.py <that folder> --sync <install>\DataPC_patch_01.forge`. ATK rebuilds the
    container from the folder, not from the container, so a folder that has fallen behind (the GRB
-   Mod Manager writes containers directly) would silently revert whatever it missed.
-4. **Make the edit.** For a handle — which config a unit uses — `db_patch.py --record <name>
-   --repoint OLD=NEW --out <dir>` writes a checked `1_-_` copy (same type only, one occurrence
-   only). For a field, edit the bytes in a hex editor, using `tools/db_inspect.py --diff` first to
-   know which offsets matter.
+   Mod Manager writes containers directly) would silently revert whatever it missed. Check the
+   forge-level folder the forge repack reads too:
+   `python tools/forge_inspect.py <install>\DataPC_patch_01.forge --folder <install>\Extracted\DataPC_patch_01.forge`
+   should say IN SYNC. An unpack folder from before a game update puts the old database back. On
+   SylDesk, never unpack into or repack from `Extracted\DataPC_patch_01.forge.stale-2026-07-03\`:
+   its DB folder (61,848 files) is the July state with mod drop-ins.
+4. **Make the edit.** For a handle — which config a unit uses — `db_patch.py <DB folder> --record
+   <name> --repoint OLD=NEW --out <dir>` writes a checked `1_-_` copy (same type only, one
+   occurrence only). For a field, edit the bytes in a hex editor, using `tools/db_inspect.py --diff`
+   first to know which offsets matter. Every @offset on this page and from these tools is a
+   **payload** offset: in an ATK-unpacked file add 1 for the FileHeader byte (@75 is file offset 76).
 5. **Mind the number in front of the file.** ATK's repack keeps the **lowest-numbered** file per
    ClassID and silently drops the rest — so if you save your edit as a copy beside the vanilla file
    (rather than overwriting it), give the copy a lower number, the way installed mods ship
@@ -296,17 +307,18 @@ against an offset map you got from `--diff` (§3). No size change means no conta
    `Dbcontainer` — see [`../reference/mod-anatomy.md`](../reference/mod-anatomy.md) §5. The
    container repack overwrites `Extracted\DataPC_patch_01.forge\1_-_DBContainerEntry_0X104634F921.data`
    — copy that file aside first, and `db_patch.py --compare <copy> <new>` afterwards should show
-   exactly the records you meant to change. After the forge repack, `--compare <new .data>
+   exactly the records you meant to change (add `--oodle <install>\oo2core_7_win64.dll` when the
+   copy sits outside the install). After the forge repack, `--compare <new .data>
    <install>\DataPC_patch_01.forge` should show no changes at all: that is the edit in the forge.
 7. Compression: the cloth work found raw/uncompressed blocks hang GRB at load
-   ([`../meta/research-log.md`](../meta/research-log.md), 2026-07-02) — but this install's DB
+   ([`../meta/research-log.md`](../meta/research-log.md), 2026-07-02) — but SylG5's DB
    container is already fully raw after ATK's repack and reportedly plays, so the rule is narrower
    than it sounds (§8).
 
 To read a record without ATK:
 
 ```bash
-python tools/db_inspect.py "<install>/Extracted/DataPC.forge/5_-_DBContainerEntry_0X104634F921.data" --grep '^DBSoldier' --out ./out
+python tools/db_inspect.py "<install>/Extracted/DataPC.forge/<N>_-_DBContainerEntry_0X104634F921.data" --grep '^DBSoldier' --out ./out
 ```
 
 > **Untested:** nothing in this document has been repacked and launched. The read path is
@@ -319,20 +331,23 @@ python tools/db_inspect.py "<install>/Extracted/DataPC.forge/5_-_DBContainerEntr
 > from `NoCheat` to `Miter_Omniscience`: 5 bytes of 463 change, type-checked. The unpack folder on
 > SylG5 was in sync with its live forge (all 61,446 records reproduced), and a copy of it with
 > the edit dropped in predicts exactly one changed record on repack. No installed mod touches any
-> soldier config, so the edit is the only change. Steps: `meta/next-session.md`, lane 4.
+> soldier config, so the edit is the only change. *Retired 2026-11-30:* that install was modded
+> and pre-update; restage before running it there.
 >
 > **Restaged 2026-11-30 for SylDesk** (post-2026-10-08-update vanilla, 61,462 records): the same
 > record, slot and 5 bytes, built from the live container. Before any repack there, unpack the DB
 > container fresh and check both levels: `forge_inspect.py <forge> --folder <forge folder>` and
 > `db_patch.py <DB folder> --sync <forge>`. `db_patch.py --compare <forge> <DB folder>` predicts the
-> container repack. Staged files: `D:\GRB_Backups\2026-11-30_lane4-omniscience\`.
+> container repack. Staged files: `D:\GRB_Backups\2026-11-30_lane4-omniscience\` (SylDesk).
+> **Not yet repacked or launched.** Steps: `meta/next-session.md`, lane 4 step 2.
 
 ---
 
 ## 7. Open questions
 
-- **Where does MK1/2/3 tier scaling live?** Not `DBNpcHealth` (§4). Check `TGT_*_Marks*`
-  (`GR_SpawnNpcDescriptor`, 54 records, 278–483 B) — Fear the Radio shipped exactly these.
+- ~~**Where does MK1/2/3 tier scaling live?** Not `DBNpcHealth` (§4). Check `TGT_*_Marks*`
+  (`GR_SpawnNpcDescriptor`, 54 records, 278–483 B) — Fear the Radio shipped exactly these.~~
+  **Answered in the data 2026-11-30** — see *What does the tier value scale?* below.
 - **What are the 1,557 `[MVET] AI_*` and `[VECN] AI_*` records?** 940 and 617 of them, one type id
   each, named per mission (`[MVET] AI_TU_2E4_MIS_Z03_…`, `[VECN] AI_TGT_SYS_NME_SPE_INT_…`). The
   first walk never reached them. Their naming matches the `[VE] AI_…` voice events found on
@@ -354,14 +369,18 @@ answered on 2026-09-16 — see §8. "What does `DBAICheatConfig` grant?" was ans
 
 ## 8. The patch container is a FULL COPY — and what that means for stacking
 
+> **Which install:** every "live" and "pristine" figure in this section is **SylG5's** modded,
+> pre-update install, read on 2026-09-16. SylDesk's post-update patch is vanilla and compressed
+> (the last table row).
+
 > **Verified (2026-09-16), three ways.** The patch `DBContainerEntry` carries the entire
 > database, not a set of overrides:
 >
 > | Container | Records | Entry size | Blocks |
 > | --- | ---: | ---: | --- |
 > | base `DataPC.forge` | 61,426 | 13,908,748 B | all Oodle-compressed (ratio 0.24) |
-> | **pristine** `DataPC_patch_01.forge` (Sept 2023 backup, pre-modding) | **61,452** | 13,911,655 B | all Oodle-compressed (ratio 0.27) |
-> | **live, modded** `DataPC_patch_01.forge` | **61,446** | 57,688,741 B | **all raw/uncompressed** (ratio 1.00) |
+> | **pristine** `DataPC_patch_01.forge` (SylG5's Sept 2023 backup, pre-modding) | **61,452** | 13,911,655 B | all Oodle-compressed (ratio 0.27) |
+> | **live, modded** `DataPC_patch_01.forge` (SylG5) | **61,446** | 57,688,741 B | **all raw/uncompressed** (ratio 1.00) |
 > | **post-update vanilla** `DataPC_patch_01.forge` (SylDesk, 2026-10-08 update; read 2026-11-30) | **61,462** | 13,908,044 B | compressed (Oodle, as shipped) |
 >
 > Matched by ClassID against base, the live patch container reproduces **61,030 records
@@ -516,7 +535,7 @@ Only **119 of 639** spawn descriptors get a cheat body other than `NoCheat`. Dro
 their cheat configs through their own records (`DBDroidConfig` @65, `DBAutonomous*ElementConfig` @55).
 
 > ⚠️ **There are two byte-identical `DBAICheatConfig_NoCheat` records.** Soldiers use
-> **`0x1BC67BF6BD2`** — 320 soldier configs point at it; `0x1BC67BF6B7F` serves three drones.
+> **`0x1BC67BF6BD2`** — 320 configs point at it (193 `DBSoldierConfig`, 127 `DBCivilianConfig`; recounted 2026-11-30); `0x1BC67BF6B7F` serves three drones.
 > Pasting an omniscient body over the shared record would change all 320 at once.
 
 **So, to make one unit type omniscient:** repoint offset 75 of *its* soldier config

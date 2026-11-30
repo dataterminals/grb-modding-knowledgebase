@@ -49,6 +49,11 @@ Note the mod's container is named `DDM4V7` while its tables are `WG_ASR_M4A1_TAC
 
 ## Procedure — add a scope option (Tenebrae)
 
+> ⚠️ **Every procedure on this page ends in a repack. Copy each forge you will repack somewhere
+> safe yourself first.** ATK's `Backups\` is not a restore point on a modded install
+> ([`docs/14` §6](../docs/14-ai-and-npc-behaviour.md)). For the DBContainer, check the unpack
+> folder with `db_patch.py <DB folder> --sync <forge>` before you edit.
+
 Worked example: add the MSR's **Specter** to the **Paladin SNR**. Tools: ATK, HxD, a text editor.
 
 **Part 1 — the DB (allow it).**
@@ -142,7 +147,7 @@ His screenshot shows the shape: a row with `Weight 0.2`, a `GraphicObject` → `
 
 1. **Row-only components.** "Must match a column" (Darmflora, Gazza, SamiPuma) against "without top buildcolumn" (jur3uk, KrautFritz, the glass fix, and a VKS SCOPES table that declares only column 1 yet carries `Index="88"` in all seven rows). ATK compiles both. The game honours at least the latter.
 2. **Where `WI_ASR_R4C`'s SCOPES table lives.** jur3uk's opener says `DataPC_patch_01`. Others found 28741 only in `DataPC.forge`, with no SCOPES table in it. The SCOPES table's own `AssociatedEntityBuilder` path names `WI_ASR_R4C_Brown`, a variant. "Usually … DataPC_Patch_01 … depends on mod" (jur3uk).
-3. **Copy the weapon file into the patch forge, or not.** Step 8 says copy it from `DataPC`. Nemesis warns a vanilla copy in patch01 overrides the mod's. Tenebrae later says a copy already in Resources "probably not" needs copying.
+3. **Copy the weapon file into the patch forge, or not.** Step 5 says to take it from `DataPC.forge` if needed. Nemesis warns a vanilla copy in patch01 overrides the mod's. Tenebrae later says a copy already in Resources "probably not" needs copying.
 4. **`Type` vs `Index`.** To fix a mis-filled component, k210. proposed changing `Type 1179648` to `1835008`; Gazza changed the `Index` instead, and that worked. The rule from bytes is that columns declare with `1835008` (Reference) and rows fill with `1179648` (Handle), so Gazza's was the right lever.
 5. **Does the source weapon matter?** Tenebrae: "No", but he stays within one archetype. R_ got a glitched EXPS3 copying from the Mk14 to the SRS-A1, and it was fixed by copying from the Mk14 *Assault*, which has a riser.
 

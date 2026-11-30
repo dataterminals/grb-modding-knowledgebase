@@ -25,7 +25,7 @@ time control, then posing and animating the character.
 
 ## The build you are touching
 
-> **Verified (memory-mapped string search, 2026-10-13):** both executables embed the same build
+> **Verified (memory-mapped string search, SylDesk, 2026-10-13):** both executables embed the same build
 > string:
 >
 > ```
@@ -94,8 +94,8 @@ Constraints, because the goal is a public release:
   exe. Vulkan comes later.
 
 **A data-side alternative for poses:** write a static pose into an emote's `Animation` clip, so that
-triggering the emote plays the pose. Animation clips have already been edited in place by installed
-mods ([`install-edit-classes.md`](../reference/install-edit-classes.md): 22 clips). The `Animation`
+triggering the emote plays the pose. Animation clips have already been edited in place by mods
+installed on SylG5 ([`install-edit-classes.md`](../reference/install-edit-classes.md): 22 clips). The `Animation`
 binary format is not decoded here yet; ATK's source is where to start.
 
 ## Recon recipe (Phase 0)

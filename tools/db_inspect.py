@@ -8,6 +8,7 @@ of small named records inside ONE forge entry:
 
     DataPC.forge / <N>_-_DBContainerEntry_0X104634F921.data      (61,426 records)
     DataPC_patch_01.forge / <N>_-_DBContainerEntry_0X104634F921.data
+        (61,462 records in the post-2026-10-08-update vanilla patch, SylDesk 2026-11-30)
 
 The records are simply that container's resources - the same framing as any
 `.data`, walked by `data_inspect.walk()`. This tool adds what a database needs on
@@ -44,15 +45,16 @@ HOW IT WORKS
     `DB*StrafeBehaviour` / `DB*FightingBehaviour` families pair up this way), so
     trust the id for layout and the name for meaning.
 
-WHY FIXED SIZES MATTER: 775 of the 1,008 DB types have a single record size
+WHY FIXED SIZES MATTER: 777 of the 1,012 DB types have a single record size
 across every instance. Two records of one type are therefore field-aligned, so
 `--diff` shows you the schema without a schema: diff a live variant against the
 game's own "off" variant (`_NoDetection`, `_NoCall`, `_NoConfidence`) and the
 differing offsets ARE the tunable fields. ATK cannot help here - it ships no
 `DB*` classes at all, so there is no XML round-trip for these records.
 
-Verified 2026-09-16 against the 1.4 TU base container on this machine; the
-Fear the Radio mod's own unpacked records byte-match the records this walker
+Verified 2026-09-16 against the 1.4 TU base container on SylG5 (61,426 records;
+SylDesk's base is the same); the Fear the Radio mod's own unpacked records
+byte-match the records this walker
 extracts. See `docs/14-ai-and-npc-behaviour.md` and `meta/research-log.md`.
 """
 import sys, os, re, struct, collections
