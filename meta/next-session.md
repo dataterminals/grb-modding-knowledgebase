@@ -423,7 +423,7 @@ the same day.
 
 ---
 
-## Five lanes. Know which one you're in.
+## Six lanes. Know which one you're in.
 
 | Lane | State | What it is |
 | --- | --- | --- |
@@ -433,6 +433,7 @@ the same day.
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
 | **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **staged 2026-09-23** | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
 | **5 — Runtime / photo mode** | **opened 2026-10-13**; offline prep done, in-game recon next | The first work inside the running game: "unchain" vanilla photo mode as a Cheat Engine table, then a DLL with free camera, time control and character posing. No forge is touched. [`docs/15`](../docs/15-runtime-and-photo-mode.md) |
+| **6 — Bolivia port (Wildlands → Breakpoint)** | **opened 2026-10-10**; W7 loads in game; W8 to block9t built offline, **none tested** | Transplanting Wildlands' Bolivia cells into Breakpoint's world: meshes, entities, re-IDs, materials, collision, terrain heights. Assembled by `tools/grw_cell.py`; [lane 6](#lane-6--the-bolivia-port-wildlands--breakpoint) |
 
 Lane 1 is not a detour — it turns the only real primary documentation GRB modding has into
 something durable, and it produced independent corroboration of the 64-bit ID model from a
@@ -1185,6 +1186,56 @@ every patch can be switched back to vanilla.
 
 **Then:** the CE table (Phase 1), in a separate repo whose name hasn't been chosen. Engine findings
 stay in this KB.
+
+---
+
+## Lane 6 — the Bolivia port (Wildlands → Breakpoint)
+
+*Added to this file 2026-11-30. The lane was worked on 2026-10-10 and until now was recorded only in
+the research log and the `meta/notes-*.md` files. Lanes have gone missing from this file that way
+before.*
+
+**What it is.** Wildlands' Bolivia is ported into Breakpoint's world one cell at a time. Both games
+use the same forge format and one 128 m cell grid (research-log 2026-10-08 (second)), and most asset
+layers convert:
+- meshes: `grw2grb.py`, `grw_mesh.py`
+- entities: `grw_entities.py`
+- materials: `grw_materials.py`
+- ClassID collisions: `id_census.py`, `grw_reid.py`
+- collision: `havok_tag.py`
+- terrain heights: `tbf_patch.py`
+
+`tools/grw_cell.py` assembles a build from them. The record is the research-log entries 2026-10-10
+(second) to (ninth), plus [`notes-entities.md`](notes-entities.md),
+[`notes-id-collisions.md`](notes-id-collisions.md), [`notes-materials.md`](notes-materials.md) and
+[`notes-terrain-tbf.md`](notes-terrain-tbf.md). The (ninth) entry ends with a layer-by-layer table:
+navmesh needs a format decode, and GI doesn't carry over.
+
+**Verified in game:** **W7**, a whole Wildlands cell (Cell02757) transplanted into GRB's Cell45147,
+loads and plays. Its groups float about 860 m up, from a snap bug that is fixed for W8.
+
+**Built offline and never tested.** All of these are in `D:\GRB_Backups\2026-10-10_bolivia-world\`
+on SylDesk, next to a vanilla copy of the patch forge:
+
+| Build | What it is |
+| --- | --- |
+| `w8` | Cell02757 on Auroa ground (groups move rigidly, census re-IDs), no collision |
+| `w9c` | w8 plus MeshShape collision |
+| `block9` | the 3×3 block around Cell02757, no collision |
+| `block9c` | block9 plus collision |
+| `block9t` | block9c placed with `--shift`, for patched terrain; needs `terrain_block9` applied first |
+
+**Keyboard order:** w8 → w9c → block9 → block9c → apply `terrain_block9` → block9t. In that order, a
+crash at a collision build points at physics. `terrain_block9` rewrites GRB's `.tbf` files. It
+reverts byte for byte, and a vanilla copy with checksums is in `tbf_vanilla\`, but applying it needs
+the maintainer's explicit OK.
+
+> ⚠️ **The install is not vanilla here (checked 2026-11-30, file metadata only).** SylDesk's live
+> `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is 829,652,992 B and was written 2026-10-10
+> 14:06. That is W7, not the 779,780,096 B vanilla copy in the backup folder. The `.tbf` files are
+> untouched (2025-09-30). Restore the vanilla forge if the maintainer wants to play normally.
+> Hash-check the live forge before staging the next build. W8 was left staged in the ATK unpack
+> folder on 2026-10-10, so compare that folder with `w8\` before repacking.
 
 ---
 

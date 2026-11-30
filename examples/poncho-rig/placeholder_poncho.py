@@ -1,4 +1,4 @@
-"""
+r"""
 placeholder_poncho.py - a throwaway poncho mesh weighted to the rig in rig.json.
 
 Runs INSIDE Blender through the bridge (no window):
