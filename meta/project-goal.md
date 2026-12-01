@@ -29,4 +29,18 @@ Sami reports a **separate** GRB physics path that DOES transfer to new meshes: *
 > new hand-authored chain rig — now generated in [`../examples/poncho-rig/`](../examples/poncho-rig/README.md),
 > untested in game. Current state: the lane table in [`next-session.md`](next-session.md).
 
+## Where this is going
+
+The poncho is the current concrete objective, not the knowledgebase's only end goal. Since 2026-12-01
+the KB has a long-term arc in three horizons:
+
+1. **Research how GRB really works, through the lens of modding.** The cloth and bone-physics work
+   above is the deepest part of it so far.
+2. **A textbook that teaches it.** The verified knowledge, put in an order a stranger can learn from.
+3. **Our own GRB-specific dev tooling.** ATK-like, but entirely ours. The readers and writers built
+   for this goal ([`../tools/README.md`](../tools/README.md)) are its first pieces.
+
+The rebind is the arc's current test case: a new mesh moving like a garment in game, which needs
+the research to be right and the tools to work. The same arc opens [`../README.md`](../README.md).
+
 **Next-session note:** when resuming, re-read this file first, then [`../docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and the research log. Orient work around **(A) rebind** and **(B) skeleton**, not parameter tuning.
