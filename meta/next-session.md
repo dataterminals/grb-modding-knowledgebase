@@ -1136,8 +1136,8 @@ files for the MaungaNui patch's unpack folder. The vanilla patch has 1,404 entri
 prefetch table (145) at position 1403 (read from the vanilla copy's index, 2026-12-01). So a build
 overwrites `1403_-_PrefetchingFileInfos.PrefetchInfo` and adds everything from `1404_-_` up: the
 host cell `Cell45147_DataBlock`, then the new entries (`tools/grw_cell.py` numbers them that way).
-Copy only the `*_-_*` files: each build folder also holds a `_build.log` and a
-`_grw_cell_snapshot.py`, which `--folder` would report as extra. GRB and ATK closed, from the repo
+Copy only the `*_-_*` files: `w9c` and the three block builds also hold a `_build.log` and one or
+two `_…_snapshot.py` files, which `--folder` would report as extra (`w7` and `w8` hold entries only). GRB and ATK closed, from the repo
 root:
 
 ```powershell
