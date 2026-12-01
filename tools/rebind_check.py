@@ -52,7 +52,7 @@ WHAT IT CHECKS
 
 HOW BONE NAMES ARE MATCHED - the bit that makes this work at all
 Reflex3 addresses bones by **CRC32 of the exact-case bone name**. Most of GRB's
-per-garment dangle bones are NOT in ATK's dictionary (820,037 hash entries over 276,087 names, inferred) (only 8 of 30
+per-garment dangle bones are NOT in ATK's dictionary (820,037 hash entries: its 276,087 lines keyed three ways, verified 2026-12-01) (only 8 of 30
 resolve on the Walker coat), so ATK writes those glTF nodes with the *number* as
 the name - `HashedData.GetHashedString` falls back to `id.ToString()`.
 

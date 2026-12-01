@@ -371,7 +371,7 @@ from **435 supporters**.
 | 28 | **Steyr** | Modder J | 119 | **84** | 64 |  | 20 | Public |
 | 19 | **"Warfare" movie outfits** | Modder B | 205 | **80** | 53 | 22 | 5 | Public |
 | 23 | **Commando Diving Drysuit** | Modder B | 117 | **74** | 36 | 38 | 0 | Supporters |
-| 32 | **Bad Boys** ° | Modder B | 131 | **72** |  | 40 |  | Supporters |
+| 32 | **Bad Boys** ° | Modder B | 131 | **72** | 32 | 40 |  | Supporters |
 | 52 | **Time 'n Tide** | Modder O | 109 | **72** | 48 | 24 |  | Public |
 | 4 | **Shadow Company Heavy Outfit** | Modder B | 119 | **71** | 63 |  | 8 | Public |
 | 25 | **AKM w/ KPYK parts** | Modder J | 87 | **64** | 50 |  | 14 | Public |
@@ -398,7 +398,9 @@ from **435 supporters**.
 | 3 | **MCX Spear LT** | Modder D | 14 | **10** | 10 |  |  | Public |
 | | **40 crowdfunds** | | **4,936** | **2,991** | | | | |
 
-> **Verified:** **4,936 supporters and 2,991 votes across 40 crowdfunds.** Median
+> **Verified:** **4,936 supporters and 2,991 votes across 40 crowdfunds.** *(A 41st crowdfund, #2, has a
+> membership count, 14, but no readable vote, so it is outside this table: 4,950 members across 41. Checked
+> against the panel's `data/crowdfunds.json` on 2026-12-01.)* Median
 > participation is **63 %** — but it scales inversely with size. The twelve crowdfunds with 150+
 > members vote at a median of **59 %**; the twelve under 60 members vote at **71 %**, topping out at
 > 89 % (Kalashnikov SR1, 25 of 28). A small crowdfund is close to a plebiscite of everyone who supported it.
@@ -446,7 +448,9 @@ supporters, and Pastaslov (10-02) to the public.
 
 **Evidence grade, which the panel shows and this table must not blur:** **39** come from a release
 vote (11 read here, 28 from the moderator), **13** from a creator or moderator stating an outcome
-outright, and **1** from members only. A **solid** pill on the
+outright, and **1** from members only. *(The vote table above has 40 rows. The one it adds is #3 MCX Spear
+LT: the panel's data grades #3's destination "strong", from the moderator's list and its Nexus link,
+not from its 10-vote tally. Why it wasn't graded by its vote isn't recorded. Checked 2026-12-01.)* A **solid** pill on the
 [live panel](https://dataterminals.github.io/t1-crowdfunds/) is a vote; a **dashed** one is
 reconstructed.
 
@@ -518,6 +522,8 @@ meaning the reward that makes the role worth holding, so voting that way costs a
 **Each creator distributes differently**, which is why a single house format cannot be counted on: Modder L keeps one Google Drive folder and updates it in place (*"All mod files and updates will be in the Gdrive, as usual"*); Modder O ships versioned drops (MPX V1 → V1.1 → V2.0); Modder B, Modder M, Modder C and Modder A post discrete `MOD RELEASE` items.
 
 > **Method caveat:** a "drop" is a post from the crowdfund's principal creator carrying a download link or a replacement statement. An earlier count keyed on the literal `MOD RELEASE` heading and scored Crowd Control, Enfield Tea Set, Dual Sig and Door Kicker as **zero** — all four had in fact delivered, in other formats. That was a measurement artefact and is corrected here.
+>
+> **Modder Q appears only in this table.** Modder Q posted Enfield Tea Set's drops. Its announced creator was never recorded (§4 shows `—`, and the panel's data leaves it blank), so the drops' poster stands in as "principal creator" here. It is the only row in this table where the poster isn't a recorded creator. *(Checked against the panel's delivery records, 2026-12-01.)*
 
 ### Cadence
 
@@ -528,7 +534,7 @@ meaning the reward that makes the role worth holding, so voting that way costs a
 
 **The rate did not change when the system did** — which is worth noting, because everything else about the funding model did. It arrives in bursts. The five weeks from 08-19 to 09-22 carried six posts, twice the long-run rate. Then nothing went up for **36 days**, 09-22 → 10-28, the second-longest gap in System 2 after the 39 days from 07-11 to 08-19. Then four posts came in seventeen days, 10-28 → 11-14.
 
-**Creator concentration:** Modder B has run **19 of the 65 — 29 %**, nearly a third of every crowdfund the server has held. Quartermaster (#64) went up seventeen days after their JSOC supporter release. Nine fall in era 1 and ten in era 2, so the share held steady across the changeover rather than being a legacy of the early days. Modder B also owns the largest sign-up on record (Rangers Lead The Way, **420** when its post came down). Next is Modder O with 6, then Modder L with 5, then Modder A, Modder J and Modder K with 4 each. Modder A counts four only since the 2026-11-29 correction that folded "Modder F" into them (§4). **None of the four newest crowdfunds is a debut.** Modder S (Spiritus Invictus, September) is still the most recent new creator.
+**Creator concentration:** Modder B has run **19 of the 65 — 29 %**, nearly a third of every crowdfund the server has held. *(§4's tables name Modder B on a 20th row: #5 Price Ghillie, which may never have been made. The panel's data leaves #5's creator blank, and so does this count.)* Quartermaster (#64) went up seventeen days after their JSOC supporter release. Nine fall in era 1 and ten in era 2, so the share held steady across the changeover rather than being a legacy of the early days. Modder B also owns the largest sign-up on record (Rangers Lead The Way, **420** when its post came down). Next is Modder O with 6, then Modder L with 5, then Modder A, Modder J and Modder K with 4 each. Modder A counts four only since the 2026-11-29 correction that folded "Modder F" into them (§4). **None of the four newest crowdfunds is a debut.** Modder S (Spiritus Invictus, September) is still the most recent new creator.
 
 ---
 
@@ -575,7 +581,7 @@ Consequences:
 1. **👍 counts exist only for crowdfunds still on the board — unless someone read them first.** For **26** System 2 crowdfunds the commitment count went with the post, and System 1 never used this channel at all, so it has none. For three more — Rangers Lead The Way (420), GWOT Classics (357) and Pastaslov (145) — the panel holds the last count read before the post came down, only because `tools/refresh.py` happened to run on 08-30 and 09-10. That is ask A8 in [`../meta/crowdfund-asks.md`](../meta/crowdfund-asks.md) working by accident; on a schedule it would work on purpose. **The 2026-11-29 pass shows what the accident costs.** Four more posts came down inside a seven-week gap between reads. Dealer's Choice, Flash Point, Spiritus Invictus and JSOC survive only at their 10-13 counts, which are floors. Over the same weeks the posts that stayed grew by 23 to 91 each. A weekly run would have caught most of that. The figures in §5 are an eight-project snapshot taken at one moment, not a history, and they move: six reads between 2026-08-23 and 2026-11-29 are recorded above and none of them agree.
 2. ~~**Five System 2 crowdfunds cannot be named**~~ — **closed 2026-08-24**, and **#3 closed 2026-08-30** from the moderator's list (MCX Spear LT). **Exactly one crowdfund in the catalogue is now unnamed: #7** (Modder B, *"a new weapon"*, msg `1316621603978874991`), which appears nowhere in that list either.
 3. **System 1 has no reliable count.** `#crowdfund-projects-legacy` (`1302441788585279570`) and `#crowdfund-votes` (`1303906293219856477`) both return `forbidden`; individual System 1 project channels are either `forbidden` (`1370158615473946667`) or **deleted outright** — `1309056687801503805`, linked as a live crowdfund on 2024-11-21 (msg `1309130622513577984`), now 404s. The 24 rows in §4 are what could be reconstructed, and at least two of them are the same project (#6/#8); **the true figure is higher** all the same. Six were found only because someone mentioned them in passing, and **#58 was not found at all until a moderator listed it on 2026-08-30** — direct evidence that the era-1 count is still a floor.
-4. ~~**Role membership is not readable.**~~ **Answered 2026-08-30 for 41 crowdfunds.** Discord still does not expose role-member counts to a member account, but a moderator can read the confirmed channel's membership and supplied it. "How many people hold the Lioness role" was bounded at ≥275; it is **435**. See §5.
+4. ~~**Role membership is not readable.**~~ **Answered 2026-08-30 for 41 crowdfunds** (membership; 40 of them also have a vote, which is why §5 counts 40). Discord still does not expose role-member counts to a member account, but a moderator can read the confirmed channel's membership and supplied it. "How many people hold the Lioness role" was bounded at ≥275; it is **435**. See §5.
 5. ~~**The coverage caveat.**~~ **Retired for votes, kept for delivery, 2026-08-30.** §4 is the population — 65 crowdfunds. **§5's vote table covers 40** and destination **53**, after a moderator supplied the figures a role would have exposed. **The delivery table is still 11**, because a drop leaves no public trace and nobody tallies them the way they tally a vote. Quote the two with that difference in mind; they no longer have the same reach.
 
 ### How the last five names were recovered

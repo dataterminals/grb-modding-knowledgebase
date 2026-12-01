@@ -150,6 +150,8 @@ The footer shows the vertex format of the mesh being replaced, a modded top's LO
 Pos3s_Col1s_Norm3ub_Col1ub_Tan4ub_Binorm4ub_Tex2s_Tex2s_Tex2s_Joint8_Col4ub
 ```
 
+Note the **`Joint8`**: eight bone influences per vertex. Every vanilla garment this KB has read carries `Joint4` ([`10-meshes-and-skeletons.md`](10-meshes-and-skeletons.md)). Whether this top is `Joint8` because of how the modder exported it, or because some vanilla tops are `Joint8` too, wasn't checked.
+
 That is **three colour streams** (`Col1s`, `Col1ub`, `Col4ub`) and three UV sets, which is consistent with Vertex Color 0–2 and UV 0–2 being the ticked boxes. *(The stream→checkbox mapping is inferred.)* In Blender the first three colour attributes arrive as **`Col`**, **`_COLOR_1`** and **`_COLOR_2`** (jur3uk). ATK's string table carries both `COLOR_` and `_COLOR_` prefixes, which fits glTF's `COLOR_0` plus application-specific `_COLOR_n` attributes. *(Verified as strings in `AnvilToolkit.dll` 1.3.1; the naming behaviour itself is from [`10-meshes-and-skeletons.md`](10-meshes-and-skeletons.md).)*
 
 ### Technique A: make modded gear *take* dirt (jur3uk, December 2024)
@@ -185,6 +187,8 @@ His screenshots show snow and mud on the outfit with a shoulder patch still visi
 
 There is **no Blender step and no painting**. The before/after property panels in the screenshots show more than the scale changing: **Vertices 4069 → 4064** and **Bones 69 → 68**.
 
+> Both drops match importer behaviour this KB has verified. `RemapBuffers` rebuilds the vertex list by walking the faces, so a vertex that no face uses is dropped: the Madera coat went 12,502 → 12,498 ([research log 2026-09-09](../meta/research-log.md#entry--2026-09-09--the-dropped-colour-channel-is-an-unset-global-and-the-importer-does-not-reconstruct-a-vertex-format-at-all)). The importer also keeps only bones that carry weight: the Walker coat went 30 → 25 ([2026-09-08](../meta/research-log.md#entry--2026-09-08--live-blender-bridge-installed-atks-gltf-importer-called-for-the-first-time-the-cloth-gate-is-load-bearing)) and the samFisher top 87 → 31 ([2026-11-29](../meta/research-log.md#entry--2026-11-29-second--samfisher-is-a-deformation-rig-and-the-poncho-rig-is-generated-into-it)). So C's 4069 → 4064 and 69 → 68 are most likely five unused vertices and one weightless bone, not changes to the shape. *(Inferred: the modded mesh itself wasn't read.)*
+
 ### Field reports
 
 | Who | Item | Result |
@@ -205,7 +209,7 @@ These are recorded as findings, not resolved:
 3. **LOD0 only, or not.** A says "ONLY IN LOD0". B says apply it to other LODs for distant teammates. C says LOD0 only, except headsets.
 4. **Tooling.** A was done in Blender 4.0.3 ("newer seems to have problems"). C needs no Blender.
 
-**What this KB can say:** technique C is an ATK round-trip, and the round-trip is **not identity**. It changed vertex count, bone count and scale on the one mesh shown. Whatever C does, it does through what ATK writes back for the three colour streams, and it's plausible that A and C land on similar colour data from different directions. *(Inferred, untested.)* The check is cheap and offline: export, re-import, and diff the three colour streams of a vanilla LOD0, a mod's LOD0, and both after the round-trip. It's on the lane-1 check list in [`../meta/next-session.md`](../meta/next-session.md).
+**What this KB can say:** technique C is an ATK round-trip, and the round-trip is **not identity**. It changed vertex count, bone count and scale on the one mesh shown. The vertex and bone drops match two verified importer behaviours (see [technique C](#technique-c-remove-dirt-shadadi_-via-flawlyboy-2026-04-17)), so the scale and the colour streams are what's left to explain. Whatever C does, it does through what ATK writes back for the three colour streams, and it's plausible that A and C land on similar colour data from different directions. *(Inferred, untested.)* The check is cheap and offline: export, re-import, and diff the three colour streams of a vanilla LOD0, a mod's LOD0, and both after the round-trip. It's on the lane-1 check list in [`../meta/next-session.md`](../meta/next-session.md).
 
 ### Related, not yet absorbed
 

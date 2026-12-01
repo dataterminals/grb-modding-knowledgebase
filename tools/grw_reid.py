@@ -17,7 +17,8 @@ shared ID. Only the "different object" class must be re-IDed.
 THE SCHEME (2026-10-10, see the notes for the census behind it):
 - Plain IDs (bit 63 clear): every GRB plain ID is below 2^42, as are the GRW ones,
   so bits 42..62 are unused by both games. reid(i) = i | (1 << 46). It is
-  reversible (clear bit 46) and can never land on a GRB or GRW ID.
+  reversible (clear bit 46), and it can't land on a GRB or GRW ID for as long as
+  both games' plain IDs stay below 2^42 (every one in the 2026-10-10 census does).
 - Derived IDs (bit 63 set; 0x8000.. | base << 20 | k): GRB never sets bit 62 on
   them, and neither does GRW. reid(i) = i | (1 << 62).
 - An ID is only re-IDed if it is in the remap you pass to rewrite(). reid() alone

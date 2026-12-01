@@ -1,6 +1,6 @@
 # The studied mod corpus
 
-This knowledgebase was built partly by examining a working library of **150+ GRB mods** in `Extracted\GRBMods\` on the research machine. The mods themselves are **not** in this repo (they're third-party content and large) — this is a *map* of what was studied, to show the breadth of the corpus and to give examples per category.
+This knowledgebase was built partly by examining a working library of **150+ GRB mods** in `Extracted\GRBMods\` on the research machine (SylDesk's GRB install on `H:`, per the research log's 2026-06-30 environment snapshot). The mods themselves are **not** in this repo (they're third-party content and large) — this is a *map* of what was studied, to show the breadth of the corpus and to give examples per category.
 
 Folder naming in the corpus follows two patterns (see [`docs/08-naming-conventions.md`](../docs/08-naming-conventions.md)):
 - **Nexus-style**: `<Name>-<modID>-<version>-<unixTimestamp>` e.g. `Strix face V2-1550-V2-1757740151`.

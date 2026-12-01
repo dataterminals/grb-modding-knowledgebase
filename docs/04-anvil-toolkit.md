@@ -104,7 +104,7 @@ ATK also auto-detects installed games from the registry and Steam library (1.3.0
 | `…AnvilNext.Models.*` | Mesh, Skeleton, vertex formats, bone modifiers. |
 | `…AnvilNext.Common.DynamicProperties.*` | The dynamic-property system used throughout BuildTables/Materials. |
 
-The `Game` enum drives per-title behavior: GRB (`GhostReconBreakpoint`) shares the **version-27 forge serializer** with Black Flag/AC3/Unity/Syndicate/Origins/Odyssey/Steep, which is why those games' tooling transfers. Many format methods branch on this enum (e.g. cloth fields truncate for Unity/Syndicate).
+The `Game` enum drives per-title behavior: GRB (`GhostReconBreakpoint`) shares the **version-27 forge serializer** with Black Flag/AC3/Unity/Syndicate/Origins/Odyssey/Steep, which is why those games' tooling transfers. Origins and Odyssey forges carry version number 28 on disk, but the layout is the same: `ForgeFile.Serialize27` writes 28 for those two games and 27 for the rest, and `Deserialize27` reads all of them (ATK 1.3.1, decompiled 2026-12-01; see [`02-forge-file-format.md`](02-forge-file-format.md)). Many format methods branch on this enum (e.g. cloth fields truncate for Unity/Syndicate).
 
 > **For AI agents:** if you need a definitive answer about any GRB binary format, the fastest path is to decompile `AnvilToolkit.dll` and read the relevant `Read`/`Write`/`Serialize`/`Deserialize` method. The decompiled source is the ground truth this knowledgebase is built from.
 

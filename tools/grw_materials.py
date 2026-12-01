@@ -657,7 +657,7 @@ def learn(twins, names=None, labels=None, min_share=0.5):
         templates[str(g)] = dict(name=names.get(g, f"#{g}"), n=total,
                                  targets=[(str(t), names.get(t, f"#{t}"), k) for t, k in c.most_common()])
     drop = [k for k, (g, b) in sorted(slot_all.items()) if g >= 3 and b / g < min_share]
-    return dict(about="Learned by grw_materials.py learn from GRW/GRB conversion twins; see meta/notes-materials.md",
+    return dict(about="Learned by grw_materials.py learn from GRW/GRB conversion twins: material pairs that share a TextureMap, i.e. Ubisoft's own conversions, not every Mesh ID the two games share; see meta/notes-materials.md",
                 twins=len(twins), unparsed=bad, drop_slots=drop,
                 slots={TS_SLOTS[k]: f"{b}/{g} kept" for k, (g, b) in sorted(slot_all.items())},
                 templates=templates, targets=targets,
