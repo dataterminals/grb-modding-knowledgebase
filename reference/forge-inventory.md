@@ -16,8 +16,15 @@ The `.forge` files present in a GRB install (Steam), with sizes and inferred rol
 > sidecars), no skeletons (2026-11-29); `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` 42,663,936 B
 > (2026-11-30). SylG5's modded Resources patch was 36.9 GB on 2026-10-07.
 
-| `DataPC_extra.forge` | 70.3 MB | Base "extra" data (gameplay `WG_` defs, etc.). |
-| `DataPC_extra_patch_01.forge` | 36.9 MB | Patch layer. **Mod target for gameplay (`WG_`) defs.** |
+| `DataPC_extra.forge` | 70.3 MB | Base "extra" data: UI textures and `PhoenixData` widgets, the gunsmith's `WG_` skeletons, builders and materials, weapon sound banks (index read, SylDesk, 2026-12-01). |
+| `DataPC_extra_patch_01.forge` | 36.9 MB | Patch layer. **Mod target for the gunsmith (`WG_`) builders and UI.** Post-update vanilla: 2,621,440 B, 281 entries (196 `WG_` `EntityBuilder`s, 68 `PhoenixData`). |
+
+> **One update, two dates.** The "2026-09-29 update" ([`grbmod-package-format.md`](grbmod-package-format.md)) and
+> the "2026-10-08 update" (docs/14 and this page) are the same Steam build, **25349072**. It was
+> community-reported on 2026-09-29 and was queued on SylG5 as `TargetBuildID` 25349072 on 2026-10-07
+> (research log). SylDesk installed it on 2026-10-08 05:36 EDT: its `appmanifest_2231380.acf` reads
+> `buildid` 25349072, `LastUpdated` 1791452209, and the patch forges are dated 05:35 (read
+> 2026-12-01). The SylG5 install was still on build 12284183 when the package page was checked.
 
 ## Render-backend variants
 
@@ -78,4 +85,4 @@ The install carries backup copies of forges (created by ATK and/or by modders), 
 > 2025-10-20 pre-update copy on SylDesk). Restoring it wipes every installed mod. Make your own dated backup.
 - `Extracted\` — ATK's unpacked working folders (per forge), plus `Extracted\GRBMods\` holding 150+ mod working folders.
 
-> The **three primary mod targets** are highlighted above: `DataPC_patch_01.forge` (items), `DataPC_extra_patch_01.forge` (gameplay), `DataPC_Resources_patch_01.forge` (meshes/textures). See [`docs/05-three-forge-model.md`](../docs/05-three-forge-model.md).
+> The **three primary mod targets** are highlighted above: `DataPC_patch_01.forge` (items), `DataPC_extra_patch_01.forge` (gunsmith `WG_` + UI), `DataPC_Resources_patch_01.forge` (meshes/textures). See [`docs/05-three-forge-model.md`](../docs/05-three-forge-model.md).

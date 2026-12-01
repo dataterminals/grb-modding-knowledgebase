@@ -43,7 +43,7 @@ Two locations, and knowing which is which is most of the battle:
 
 Both sit inside `DataPC_patch_01.forge\Extracted`. `0_-_Game Bootstrap Settings.data` is the same entry documented in [`../docs/03-data-and-resources.md`](../docs/03-data-and-resources.md); this is the first place in the KB it's had a *purpose* attached.
 
-Observed resource extensions, new to the KB: **`.DBToolSetting`**, **`.HealingItemEssence`**. Note also `DBContainerEntry_0X104634F921`: the `0X…` suffix is the entry's **own 64-bit ID** (`0x104634f921`), which ATK writes into the name when the resource has none — not a name hash. (The kilt's `Cloth_0X193A6210EB9` is ClassID `1733659004601` = `0x193A6210EB9` the same way.)
+Observed resource extensions, new to the KB: **`.DBToolSetting`**, **`.HealingItemEssence`**. Note also `DBContainerEntry_0X104634F921`: the `0X…` suffix is the entry's **own 64-bit ID** (`0x104634f921`), and the whole string is the name stored in the forge's own index, not something ATK adds (verified 2026-12-01) — not a name hash. (The kilt's `Cloth_0X193A6210EB9` is ClassID `1733659004601` = `0x193A6210EB9` the same way.)
 
 ## The procedure
 

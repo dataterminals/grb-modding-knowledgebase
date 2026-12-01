@@ -71,7 +71,8 @@ STRIP = {"RigidBodyComponent", "cGameplayDestructibleComponent", "MergedPhysicsC
 # --collision keeps the static-collision components (destructibles still go: their debris Parts are never activated)
 COLLISION_KEEP = {"RigidBodyComponent", "MergedPhysicsComponent", "InertComponent"}
 # --collision: primitive shapes go inline into the host cell like GRB's own; MeshShapes become their own entries like
-# GRB's 9,409 _RT entries, their Havok blob converted 2016.1 -> 2018.2 by havok_tag.convert (verified offline only)
+# GRB's _RT entries (15,600 MeshShape entries over 8,676 IDs in SylDesk's world-map forges, index read
+# 2026-12-01), their Havok blob converted 2016.1 -> 2018.2 by havok_tag.convert (verified offline only)
 SHAPES = ("BoxShape", "CapsuleShape", "ConvexVerticesShape", "ReferenceListShape")
 # GRB keeps GRW's GRN collision-material library under the same IDs (census 2026-10-10: GRN_Rock 0x11f1a6a643 and
 # Physics_GRN_Rock in 2,069 entries, GRN_Wood_Weak 4,121, GRN_Metal_Fence 2,867, ...), embedding copies next to the

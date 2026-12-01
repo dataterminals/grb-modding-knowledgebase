@@ -35,7 +35,7 @@ Import your authored asset into the game's data via ATK. Mechanically:
 2. Find the target resource by name/ID in the Game Explorer.
 3. **Replace** it: double-click a texture to open the Texture Viewer and *Replace*, or drag-and-drop the new file onto the entry; for meshes, use the **Mesh Viewer** to import the GLB (it can replace a mesh with a matching ID, or load a standalone GLB).
 4. For new content, **mint IDs** (Hash Converter) and create the entries; generate/patch the **BuildTable** so the game knows how to assemble your asset. The Mesh Viewer can export a BuildTable from a scene/mesh/skeleton. To edit one by hand, double-click it in ATK to get an XML export and right-click → **Compile** to go back — the format, and the standard "move a mod to another gear slot" copy-paste, are documented in [`../reference/buildtable-xml.md`](../reference/buildtable-xml.md).
-5. Keep the three layers consistent (item / gameplay / resources) — see [`05-three-forge-model.md`](05-three-forge-model.md).
+5. Keep the three layers consistent (item / gunsmith / resources) — see [`05-three-forge-model.md`](05-three-forge-model.md).
 
 > **Why it's more than a copy:** the raw Blender output isn't game data; ATK *converts and embeds* it — quantizing vertices into the game's vertex format, packing the DDS into a TextureMap with the right header/mips/gamma, and writing it into the container with a file ID. That conversion-and-embedding is what "import" means here.
 

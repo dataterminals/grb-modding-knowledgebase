@@ -26,7 +26,7 @@ A finished asset-replacement mod is, in practice, a small set of **entries** rep
 | Forge | Holds |
 | --- | --- |
 | `DataPC_patch_01.forge` | Item / inventory definitions (`WI_…`), BuildTables, entity data |
-| `DataPC_extra_patch_01.forge` | Gameplay definitions (`WG_…`) |
+| `DataPC_extra_patch_01.forge` | Gunsmith definitions (`WG_…`, the menu weapon model) and UI |
 | `DataPC_Resources_patch_01.forge` | The heavy resources: meshes (`…_LOD0–4`) and textures (`…_Mip0–N`) |
 
 The authoring loop is: **model/texture in Blender → export to glTF/DDS → import into the forge with ATK → repack the forge in place in your install.** (You point ATK at your GRB install and repack its forges directly — there's no separate "drop a file in" step; a modded install just accumulates mods in its forges over time.) See [`docs/07-modding-workflow.md`](docs/07-modding-workflow.md).

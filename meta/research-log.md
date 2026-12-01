@@ -1996,7 +1996,7 @@ ATK export click is "locate and pass the garment's `Skeleton` resource", not "ma
 work."** ⚠️ Still unproven end to end: no GLB has been written yet, and nothing has been diffed
 against a GUI export.
 
-**VERIFIED — ATK's embedded dictionary is 820,037 names, ~3× what we extract by hand.**
+**VERIFIED — ATK's embedded dictionary is 820,037 names, ~3× what we extract by hand.** *(Corrected [2026-12-01](#fact-check-2026-12-01).)*
 [`atk_hashes.py`](../tools/atk_hashes.py) pulls **276,087** names out of `hashes.hl`; ATK's own
 loader on the same install produces **820,037**. Our extractor is getting well under half of it.
 Worth re-checking whether the missing ~544 k changes the 4 % GRB bone-hash resolution rate quoted
@@ -7756,3 +7756,194 @@ hand-rolled CLIs; Joint8 donors in `rebind_check`; the add-on's `bl_info` minimu
 Nine commits on the audit branch, one per area: AI DB and runtime; skeleton and Reflex3; cloth; entry
 points, core docs and glossary; authoring and examples; reference and crowdfunds; tools; next-session;
 and this entry. Nothing outside the repo was written except the session's own scratch files.
+
+---
+
+<a id="fact-check-2026-12-01"></a>
+## Entry — 2026-12-01 — Fact-check: the reader audit's open facts, settled from ATK's source, the panel's data and the log
+
+**Trigger:** the 2026-11-30 (fourth) audit left a list of "facts the files can't settle". The
+maintainer accepted the hub's split of the follow-ups into three sessions (structure, this
+fact-check, tool fixes). This session took the facts. It worked offline first: ATK 1.3.1 decompiled
+with `ilspycmd -t`, ATK's own dictionary and game file list read from `E:\Anvil Toolkit\`, the
+crowdfund panel's `data/crowdfunds.json` (the `t1-crowdfunds` repo, commit `22f887b`), and this log.
+It then took **one read-only window on SylDesk from the hub**: four jobs, run one at a time, each
+under a 2 GB Job Object cap, with the process list checked for GRB and ATK before every job. Jobs 1
+and 2 read forge indexes only. Job 3 read the lane-4 backup copy of the DB container, not the
+install's file, and loaded the install's Oodle DLL read-only. Job 4 ran Blender 5.2.1 headless and
+wrote only to the scratchpad. Nothing was written to either install or to `D:\GRB_Backups\`.
+
+### VERIFIED — from ATK 1.3.1's source
+- **Origins and Odyssey use the v27 serializer.** `ForgeFile.Serialize` and `Deserialize` send
+  Origins, Odyssey, Steep, GRB and the AC games from Black Flag to Syndicate to
+  `Serialize27`/`Deserialize27`. `Serialize27` writes version 27, or 28 when the active game is
+  Origins or Odyssey. docs/02's "Origins/Odyssey = 28" and docs/04's "the v27 serializer" were both
+  right; both pages now say how they fit.
+- **An unpack name is the stored name, not a dictionary lookup.** `ForgeEntry.ReadInfo` reads the
+  127-byte `Name` from the index and uses it, after stripping illegal characters. Only an empty name
+  calls `GameFileList.GetOriginalFileName(id)`, which looks the 64-bit ID up in ATK's **Game File
+  List** (`Lists\<Game>.gfl`, LZMA, downloaded from ATK's resources repository on first use) and
+  otherwise returns the ID as 16 hex digits. Valhalla and Mirage forges carry no names, so they
+  always go through the list. Inside a `.data`, `DataFile` names a typed resource by its own stored
+  name string, with ` (0)` … ` (49)` suffixes removed. The CRC32 dictionary (`hashes.hl`) supplies
+  only the **extension**, the type id resolved by `GetHashedString`.
+- **ATK's GRB game file list** (`E:\Anvil Toolkit\Lists\GhostReconBreakpoint.gfl`, 6,763,362 B,
+  dated 2025-10-20) decodes to 61,817,363 B: 27 forges, 413,452 `.data` paths, 1,053,342 ID → name
+  entries. It names `0x104634F921` `DBContainerEntry_0X104634F921` and `0x193A6210EB9`
+  `Cloth_0X193A6210EB9`, the same strings the unpack folders show.
+- **ATK's dictionary is 820,037 entries over 276,087 lines.** `HashedData.CheckStrings` keys every
+  line of `hashes.hl` three ways: as written, `ToLower()`, and that `ToUpper()`. Each key is
+  `CRC32(ASCII bytes)`, and the first one in wins. Two counts agree:
+  - Simulating `CheckStrings` on the 276,087 lines `atk_hashes.py` extracts gives exactly
+    **820,037** keys.
+  - Loading ATK's own table through `atk_bridge.prime_hashes()` gives `HashedStrings.Count` =
+    **820,037**. Its 820,037 values fold to **275,110** case-insensitive names: 977 lines differ from
+    another only by case.
+
+  So the 2026-09-01 reading, "~3× what we extract … our extractor is getting well under half", was
+  wrong. The extractor gets every name. The 2026-11-30 (fourth) entry's inference is now verified.
+  `README.md`, `atk_bridge.py` and `rebind_check.py` drop "inferred".
+- **technique C's count drops** (docs/16) match two importer behaviours already in this log.
+  `RemapBuffers` drops orphan vertices (2026-09-09: the Madera coat went 12,502 → 12,498). The
+  importer keeps only weighted bones (2026-09-08: 30 → 25; 2026-11-29 (second): 87 → 31).
+
+### VERIFIED — against the crowdfund panel's data (`data/crowdfunds.json`, 2026-11-29 refresh)
+- **#32 Bad Boys: public = 32.** Its vote, read first-hand and corroborated by the moderator, was
+  "Publicly?" 32 against "Tier 2" 40, a total of 72. It covers only the Exfil helmets, police vests and belt.
+- **40 vs 41.** 41 crowdfunds have a membership count, 4,950 people in all. 40 of them also have a
+  vote. #2 has 14 members and no readable vote, which is how 4,936 supporters come to sit across
+  the 40 votes.
+- **39 vs 40.** The vote table has 40 rows. The destination grade "vote" covers 39. The 40th, #3 MCX
+  Spear LT, is graded "strong", from the moderator's list and its Nexus link. The data doesn't say
+  why it wasn't graded by its own 10-vote tally.
+- **Modder B: 19.** The data credits Modder B with 19 crowdfunds, 9 in era 1 and 10 in era 2. §4's
+  tables name them on a 20th row, #5 Price Ghillie, which the data leaves without a creator.
+- **Modder Q** is #31 Enfield Tea Set's drop poster in the delivery records. #31's announced creator
+  was never recorded. It is the only one of the 11 delivery rows where the poster isn't a recorded
+  creator.
+
+### VERIFIED — from this log and git
+- **The level-4 container's first live world was 2026-10-09** (the 2026-10-09 (fourth) entry, run 4),
+  as `reflex3_write.py` says. `clothwrap.py`'s comment said 2026-10-10 and is fixed. The 2026-11-30
+  (third) entry repeats 10-10; it's left as history and corrected here.
+- **The mod corpus is SylDesk's** (the 2026-06-30 environment snapshot puts `Extracted\GRBMods\` on
+  the `H:` install).
+- **Base `DataPC.forge` is launch vanilla.** Ubisoft's patches override base by ID: 2,321 / 1,961 /
+  268 shared IDs (2026-06-30), and 61,426 base vs 61,452 pristine-patch DB records (2026-09-16).
+  `buildtable-xml.md` now carries that caveat beside spncryn's "vanilla versions of every file".
+- **Size-changing records have precedents.** Fear the Radio's `CallPMC` grew 54 → 224 B
+  (2026-09-16) and runs on SylG5. Tenebrae's scope add inserts a 9-byte Handle.
+  `install-edit-classes.md`'s "every precedent keeps the same length" was wrong.
+- **The Nexus claims in docs/15** were written with the 2026-10-13 (second) entry, but that entry
+  doesn't record the reads (commit `4641d9b`). Re-read today in the maintainer's Chrome. Mod 532,
+  *First Person View*, is a Cheat Engine `.ct`: launch DirectX 11, not Vulkan, then attach to
+  `GRB.exe`. Mod 2053, *Easy First Person*, installs through Vortex with a FOMOD. Its description
+  doesn't say how it hooks the game, and its scan badge now reads "Some manually verified files".
+  The Files tab sat behind a Cloudflare bot check and wasn't read.
+
+### VERIFIED — the install window (SylDesk, 2026-12-01)
+- **`DataPC_extra_patch_01` is the gunsmith and UI layer, not "gameplay".** The post-update vanilla
+  file is 2,621,440 B, written by the update at 2026-10-08 05:35 and not since. Its 281 entries:
+  - 196 `WG_` `EntityBuilder`s (`WG_HDG_P227`, `WG_SMG_MP5`, `WG_ASR_AK74`, …)
+  - 68 `PhoenixData` UI records
+  - 13 `TextureMapSpec`s and 2 materials
+  - no `DB*` or `GR_*` record
+
+  The base `DataPC_extra` (15,437 entries) holds:
+  - 9,150 `TextureMapSpec`s, 6,328 of them `UI_`
+  - 4,907 `PhoenixData`
+  - 493 sound banks
+  - the gunsmith's 463 `WG_` skeletons, 196 builders and 177 materials
+
+  `CLAUDE.md:18`, `docs/05`, the glossary, `forge-inventory`, `README` and `docs/07` now say
+  gunsmith/UI. `DataPC_patch_01` also carries the gameplay database.
+- **`PhotoModeDescription` (`0x1b350c11c72`) is Ubisoft's override.** The same ID sits in that
+  vanilla `extra_patch_01` and in base `extra`. Type `#3683486083` is `PhoenixData`, by CRC32.
+- **Forge entry names are stored, not filled in.** `DataPC.forge` has 48,707 entries and
+  `DataPC_patch_01` 2,409, and none of them has an empty `Name`. `DBContainerEntry_0X104634F921` and
+  `Cloth_0X193A6210EB9` are in the index as written. So the `0X<HEX>` names are Ubisoft's own. The
+  2026-08-09 (second) note "ATK renders unresolved *name* hashes as `0X<HEX>`" is wrong, and so is the later
+  wording "ATK writes the ID into the name" (docs/02, resource-types, hex-item-swaps; all fixed).
+- **One update, two dates.** SylDesk's `appmanifest_2231380.acf` reads `buildid` 25349072,
+  `StateFlags` 4 and `LastUpdated` 1791452209 (2026-10-08 05:36 EDT). 25349072 is the
+  `TargetBuildID` SylG5 had queued on 2026-10-07 for the update the community reported on 09-29. So
+  the "2026-09-29 update" and the "2026-10-08 update" are the same build. One sentence in
+  `forge-inventory` says so. (The MaungaNui patch's 2026-10-10 mtime is W7, the Bolivia port's
+  write, not the update.)
+- **`_RT` entries: 15,600, all `MeshShape`, over 8,676 distinct IDs** (8,555 distinct names), across
+  the TGT world-map forges:
+
+  | Forge | `_RT` entries |
+  | --- | ---: |
+  | MaungaNui | 7,905 |
+  | Golem | 2,770 |
+  | Darkwood | 2,644 |
+  | Windy | 1,643 |
+  | Egg | 493 |
+  | OrphanCells | 141 |
+  | Bootstrap | 3 |
+  | Golem patch | 1 |
+
+  All are base forges except Golem's patch. The modded MaungaNui patch holds none. havok-meshshape's
+  "9,409" matches no count and is replaced. `grw_cell.py`'s comment too.
+- **The GRW poncho IDs.** Read from the Wildlands `DataPC.forge` index (29,640 entries):
+
+  | Entry | Type | ID |
+  | --- | --- | ---: |
+  | `Cloth_UNP_ElYayo_Poncho` | Cloth | `1232441844093` |
+  | `CN_Primary_ElYayo_Poncho_LOD0` | Mesh | `406584141038` |
+  | `Cloth_bol_E_PonchoPlastic` | Cloth | `372745116739` |
+  | `bol_E_PonchoPlastic_LOD0` | Mesh | `372745115222` |
+
+  So `tools/README.md` and `data_inspect.py` each passed a *mesh* ID as a second selector, one per
+  poncho; neither is the cloth. The 2026-10-08 entry's line, "(mesh `CN_Primary_ElYayo_Poncho_LOD0`,
+  1232441844093)", reads as if the number were the mesh's; it is the cloth's.
+- **The real `db_inspect.py --diff`.** The two records came from the vanilla patch container
+  (61,462 records, both 303 B), and the output now stands in docs/14 unedited: 125 differing bytes,
+  49 float-plausible fields. It adds what the condensed block left out:
+  - a fourth run, `1` ×7 at @135–@159
+  - singletons at @44 and @90
+  - `15` ×4 at @267–@279
+  - an `@1` artefact inside the ClassID
+- **Blender 5.2.1 drops colours with this repo's export settings.** The glTF operator has no
+  `export_colors` any more, so `op_kwargs` drops the repo's flag without a word. The defaults left in
+  charge are `export_vertex_color='MATERIAL'` and `export_all_vertex_colors=True`. A traced cube
+  carried `Col` = red, `_COLOR_1` = green and `_COLOR_2` = blue (byte colours, corner domain). Through
+  `export_glb()` it came out as:
+
+  | Variant | `COLOR_n` in the GLB | `_COLOR_n` in the GLB |
+  | --- | --- | --- |
+  | repo settings, no material | 0 white, 1 white, 2 blue | 1 green, 2 blue |
+  | repo settings, a material | 0, 1, 2 white; 3 blue | 1 green, 2 blue |
+  | `export_vertex_color='ACTIVE'` + `export_all_vertex_colors=False` | 0 red | 1 green, 2 blue |
+
+  `export_vertex_color='NAME'` with the name `Col` gives the same as the last row. ATK 1.3.1's
+  `AnvilGLTF.GetVertexColor(n)` tries `COLOR_n`, then `COL.00n`, then `_COLOR_n`. So with the repo
+  settings ATK reads white for sets 0–1, or for all three sets when the mesh has a material. The last
+  row's setting gives ATK red, green and blue in order. Red, `Col`'s colour, is missing from every
+  repo-settings export.
+  - *Not run:* an ATK import of these GLBs, and a re-export of a real ATK GLB (whose colour attributes
+    may arrive with another type or domain).
+  - The fix is in the tool-fix session's files (`_inside.py` `export_glb()`,
+    `grb_blender_addon.py`), and so is the docs note. Both are handed to the hub.
+
+### INFERRED
+- docs/08's 259-of-259 TEAMMATE measurement is SylG5's. The 2026-09-16 entry names no machine; the
+  same day's night entry walks "the SylG5 install".
+- Easy First Person being "DLL-style" (docs/15): nothing on its page today says so.
+
+### Not settled
+- **install-edit-classes: 278 added skeletons vs 277 compared.** The 2026-09-20 entry gives both
+  numbers and nothing between them. A recount on SylG5 with that diff would settle it; SylDesk's
+  patch forges were reset by the 2026-10-08 update.
+- **havok-meshshape's "22 of 50 in 40 samples"** has no source in the log or the commit that added
+  it (`2e6c66e`). Re-sampling 40 `_RT` containers would settle it. That's a payload read.
+- **The changelog's "around 35000 new hashes"**: which table it grew isn't stated. The name suggests
+  `hashes.hl`.
+
+### Left alone, as the brief asked
+`reference/community-tutorials.md:16`, `docs/06:84`, `reference/hex-item-swaps.md:102`,
+`GRB-Installed-Mods.md`, the crowdfund page's "On names" callout and line 193, `CLAUDE.md:5`, the
+top and the closing table of `tools/README.md`, and the rest of `clothwrap.py`. One lead for the
+maintainer's `docs/06:84` decision: `DataFile`'s unpack loop strips ` (0)` … ` (49)` from resource
+names (above). Whether that is the community's "(2)" trick isn't known.

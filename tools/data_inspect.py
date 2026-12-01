@@ -13,7 +13,9 @@ and prints, for each resource: its name, 64-bit ClassID, and its resource TYPE
 ATK cannot unpack Wildlands, so a container can also be read straight out of a
 forge, by entry name or decimal ID (read-only on the forge):
 
-    python data_inspect.py --forge DataPC.forge Cloth_UNP_ElYayo_Poncho 372745115222
+    python data_inspect.py --forge DataPC.forge Cloth_UNP_ElYayo_Poncho 406584141038
+        (two selectors: the cloth by name, then its mesh CN_Primary_ElYayo_Poncho_LOD0 by
+         ID; the cloth itself is 1232441844093 - Wildlands index, read 2026-12-01)
     python data_inspect.py --forge DataPC.forge Cloth_UNP_ElYayo_Poncho --extract out_dir
 
 `--extract` also copies each matched entry's container bytes, unchanged, to

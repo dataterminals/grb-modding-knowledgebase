@@ -52,7 +52,7 @@ Item, tool, and gadget definitions — the records behind the item wheel, class 
 | **DBToolSetting** | Slot / tool setting — the wrapper binding a wheel slot to an item object. | Observed as `DBItemSetting_HealingItemEssence_Bandages.DBToolSetting` in `0_-_Game Bootstrap Settings.data`. |
 | **HealingItemEssence** | A healing-item object (bandage, syringe tiers). | Observed in `DBContainer`; e.g. `HealingItemEssence_HealingSyringes` / `…SyringesUpgraded`. Sibling `*Essence` types for other item classes are implied but unenumerated. |
 | **GR_WeaponDBEntry** | Weapon item definition. | Appears on disk as an **empty named directory** — see [`mod-anatomy.md`](mod-anatomy.md). |
-| `DBContainerEntry_0X…` | The gameplay DB container entry ([`docs/14`](../docs/14-ai-and-npc-behaviour.md)). | The `0X<HEX>` suffix is the entry's own 64-bit ID (`0x104634F921`), which ATK writes into the name when the resource has none — not a name hash. |
+| `DBContainerEntry_0X…` | The gameplay DB container entry ([`docs/14`](../docs/14-ai-and-npc-behaviour.md)). | The `0X<HEX>` suffix is the entry's own 64-bit ID (`0x104634F921`), and the whole string is the name stored in the forge's own index (verified 2026-12-01; ATK does not add it) — not a name hash. |
 
 > *(observed, not enumerated)* — these come from community tutorials and one live folder listing, not from a dump of `ScimitarClassRegistry`. Their type ids are not yet recorded in [`resource-type-ids.md`](resource-type-ids.md); CRC-32 the type name to derive one.
 

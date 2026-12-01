@@ -67,9 +67,11 @@ ACTIVITY_SPECTATE
 | --- | --- | --- | --- |
 | `DataPC_extra` | `PhotoModeGameContext` (`0x1b350c06014`) | `#3683486083` | UI game context |
 | `DataPC_extra` | `PhotoModeMainContainer`, `PhotoModeMenu`, `PhotoModeGrid`, `PhotoModeSubCategoryItemList`, `PhotoModeListButtonContainer*`, `PhotoModeNonEditableButtonsLoader`, `PhotomodeTabNav*` | `#3683486083` | UI widgets. Each name carries a GUID suffix |
-| `DataPC_extra` + `DataPC_extra_patch_01` | `PhotoModeDescription` (`0x1b350c11c72`) | `#3683486083` | Overridden in the patch forge. Not checked whether by Ubisoft or by an installed mod |
+| `DataPC_extra` + `DataPC_extra_patch_01` | `PhotoModeDescription` (`0x1b350c11c72`) | `#3683486083` | Overridden in the patch forge **by Ubisoft**: the same ID sits in SylDesk's post-update vanilla `DataPC_extra_patch_01` (written by the 2026-10-08 update and not since; index read 2026-12-01) |
 | `DataPC_extra` | `UI_ICO_PhotoMode_{Camera,Effects,Shutter,WorldSettings}_MapDesc` | `TextureMapSpec` | Tab icons |
 | `DataPC` | `Entity_ObserverCamera` (`0x132c56d5d30`) | `Entity` | Not opened |
+
+Type `#3683486083` is **`PhoenixData`**, the UI records' type (CRC32 of the name, checked 2026-12-01).
 
 > **Inferred:**
 > - The icon names suggest four photo-mode tabs: Camera, Effects, Shutter and World Settings.

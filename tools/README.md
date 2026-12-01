@@ -201,6 +201,10 @@ python data_inspect.py --forge "D:\...\Wildlands\DataPC.forge" Cloth_UNP_ElYayo_
 python data_inspect.py --forge "D:\...\Wildlands\DataPC.forge" Cloth_UNP_ElYayo_Poncho --extract grw
 python motioncloth.py grw\Cloth_UNP_ElYayo_Poncho.data --roundtrip
 ```
+The first line selects **two** entries: the cloth by name, and `406584141038`, which is the poncho's
+*mesh* (`CN_Primary_ElYayo_Poncho_LOD0`). The cloth's own ID is `1232441844093`. (The other GRW
+poncho: `Cloth_bol_E_PonchoPlastic` is `372745116739`, its mesh `bol_E_PonchoPlastic_LOD0`
+`372745115222`. All four from a read of the Wildlands `DataPC.forge` index on SylDesk, 2026-12-01.)
 `--forge` works on GRB forges too. `motioncloth.py`, `cloth_inspect.py` and `clothmap.py` read
 Wildlands cloth, and [`grw_mesh.py`](grw_mesh.py) reads Wildlands meshes. Background: the
 2026-10-08 entries in [`../meta/research-log.md`](../meta/research-log.md).
