@@ -7756,3 +7756,103 @@ hand-rolled CLIs; Joint8 donors in `rebind_check`; the add-on's `bl_info` minimu
 Nine commits on the audit branch, one per area: AI DB and runtime; skeleton and Reflex3; cloth; entry
 points, core docs and glossary; authoring and examples; reference and crowdfunds; tools; next-session;
 and this entry. Nothing outside the repo was written except the session's own scratch files.
+
+---
+
+## Entry — 2026-12-01 — The maintainer's calls on the reader audit, and the KB's long-term arc in its entry points
+
+**Trigger:** on 2026-12-01 the maintainer accepted the recommendation on every judgement call the
+2026-11-30 (fourth) reader audit left open, and set the KB's long-term arc: research how GRB really
+works through the lens of modding, then a textbook that teaches it, then our own GRB-specific dev
+tooling, ATK-like but entirely ours. The poncho rebind (`meta/project-goal.md`) is the current
+concrete objective inside that arc. This session applied the structure and pseudonymity calls and put
+the arc into the entry points. **Offline only:** nothing in the install was read or written, nothing
+was repacked or launched. Machine: SylDesk. The reads below are of backup and staging copies under
+`D:\GRB_Backups\`, not of the install.
+
+### What changed, by item
+- **The arc.** `README.md` opens on it (a *Where this is going* section in place of "we do not have
+  one single end goal"), and presents the poncho as the current objective rather than the only end
+  goal. `meta/project-goal.md` gains the same arc in a short section. `CLAUDE.md`'s dated status line
+  is now one line on the arc and a pointer to `next-session.md`'s *Start here* block. README also
+  names the five tools on the poncho path (clothmap, clothbind, clothwrap, rebind_check,
+  reflex3_write) and links the tools table. The arc's planning files are other sessions' work and are
+  not linked from here.
+- **Pseudonymity, approved by the maintainer for old entries too, as typo-class fixes.** Modder A's
+  raw Discord user id is redacted in `reference/crowdfund-history.md` (the 2026-11-29 correction) and
+  in this log's 2026-11-29 crowdfund entry (two lines); message ids stay, so every claim is still checkable. Modder
+  O's display name is replaced with "Modder O" in the 2026-08-25 and 2026-08-30 (second) entries
+  (once inside a quoted post title, as `[Modder O]`). crowdfund-history's "On names" callout now says
+  the labels make individuals less prominent but don't anonymize them, and that crowdfund titles are
+  public product names, so they stay.
+- **`meta/next-session.md`.** In order of the commits:
+  - a cross-lane keyboard order (2A STEP 1 → E1; 2B Hill → R1 → R2; lane 4 MK1; lane 6 w8 → … →
+    block9t; lane 5 photo-mode recon), with the reason 2A and 4 never interleave: both repack
+    `DataPC_patch_01` from the same unpack folder;
+  - the 2026-08-14 "(B) … ⭐ START HERE" struck, its text kept;
+  - "vanilla" claims now read "vanilla except MaungaNui's split patch, which carries W7 (live since
+    2026-10-10)", and lane 6 no longer proposes restoring the vanilla forge;
+  - take-out blocks and IN SYNC start/end bookends for lane 2B and lane 6, in lane 4's shape;
+  - SCUBA CoD as lane 2B's cheaper fallback confirmation (2026-10-07);
+  - parked lead 11: a test in a fresh `_patch_02` forge (2026-10-04);
+  - the dated callouts of the top ~420 lines moved, text unchanged, to a *Provenance* section at the
+    end. The machine table stays on top, because `CLAUDE.md` and `README.md` point at it.
+- **`tools/README.md`** is titled "Tools" and opens on a one-line-per-tool table (33 rows: area, read
+  or write, what it does, a link to its section). The cloth inspector is its own section. The
+  `linkcheck.py` row is unlinked, because the tool arrives with the 2026-12-01 tool-fix branch.
+- **Docs.** `docs/11`'s *A practical approach* keeps its order but says reshape-in-place and the
+  encoder route are both untested in game, and that the order gets revisited after STEP 1 and E1; the
+  July 2026 wrap model and its three dated notes are folded into `<details>`. `docs/10`'s skeleton
+  section gains the two-rig export note (2026-09-01 (second)) and the importer's bone-table shrink
+  (2026-09-08; 2026-11-29 (second)). `docs/07` takes a stance: after every game update, re-extract,
+  and never repack a pre-update `Extracted\`, citing lane 2A's stale Bootstrap unpack (2026-11-30
+  (third)), the 2026-10-09 (third) stale `DataPC_patch_01` unpack, and the community's habit of
+  repacking the old folder (2026-10-04).
+- **`assets/` removed.** No Markdown link reached it; it held only a README pointing at "research-log
+  next steps". README's repo map lost its line. The `.gitignore` allowances for `assets/` images stay.
+
+### VERIFIED — read from the staging and backup copies, 2026-12-01
+- **The Hill test file:** `D:\GRB_Backups\2026-11-29_poncho-rig\H_hill\1_-_BP_wStraps_Hill_MEDIUMVEST.data`
+  is **20,474 B**, SHA-256 `bed130816f2ac4f2c4570379a9e474e7051b3704c15db7e85097010c00751f8c`, the same
+  as the staging folder's `SHA256SUMS.txt` and the `bed13081…751f8c` quoted in `next-session.md`
+  lane 2B. This is the log line that size and hash lacked.
+- **The vanilla MaungaNui split patch copy:**
+  `D:\GRB_Backups\2026-10-10_bolivia-world\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is
+  779,780,096 B, SHA-256 `20BA95E350852BD5A48658F928F2B6B01C5BC224FE818C5131B0F82CFD088638`, the
+  full form of the `20BA95E3…8638` in the 2026-10-10 (fourth) entry. Its index (read with
+  `forge_inspect.forge_entries`) has **1,404 entries**: GlobalMetaFile (16) at position 1402,
+  PrefetchingFileInfos (145) at 1403, and no `Cell45147_DataBlock` (the host cell's override is a
+  new entry).
+- **The Bolivia builds are drop-in sets that start at 1403.** `w7` and `w8` hold 89 entry files each
+  and nothing else, starting `1403_-_PrefetchingFileInfos.PrefetchInfo`, `1404_-_Cell45147_DataBlock.data`.
+  `w9c` holds 89, `block9` 164, `block9c` and `block9t` 179, each with a `_build.log` and one or two
+  `_…_snapshot.py` files beside them. That matches `tools/grw_cell.py`'s docstring: the 145 file
+  under its vanilla index, then the host cell, then one file per new entry.
+- **`tbf_vanilla\SHA256SUMS.txt`** lists the three vanilla `PCtgt_terrainlin0/1/2.tbf`, and
+  `terrain_block9\manifest.json` targets `H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint`.
+
+### INFERRED
+- **Lane 6's put-in and take-out.** "Remove every top-level file numbered 1404 and up, then copy a
+  build's `*_-_*` files in" puts the unpack folder on exactly one build, and doing it with `w7\`
+  returns it to the live W7 state. It rests on the index and the folder listings above and on
+  `grw_cell.py`'s numbering, but no build has been put in or taken out this way yet: the first clean
+  start's `forge_inspect.py --folder` check is what tests it. The KB has no W7 hash; the first backup
+  records it.
+- **Lane 2B's bookends** copy lane 4's verified pattern onto the Resources patch. They have not been
+  run either.
+
+### Not done here, and why
+- The four items still waiting on the maintainer are untouched: `reference/community-tutorials.md:16`,
+  `docs/06:84`, `reference/hex-item-swaps.md:102` and `GRB-Installed-Mods.md`.
+- `CLAUDE.md:18` is the fact-check session's. The arc's planning files are linked by the hub at merge.
+- `next-session.md` still quotes the 2026-08-14 pre-update skeleton counts (2,469 / 512) as current,
+  and doesn't yet carry the tool-fix session's `rebind_check --donor` result for the placeholder
+  poncho. Both rest on other 2026-12-01 branches, and the hub's merge notes take them.
+- Heading: this entry uses the log's house form, `## Entry — 2026-12-01 — …`, like the other
+  2026-12-01 entries, so the hub can number them at merge.
+
+### Files
+Sixteen commits on this branch: the redactions; the tools table; the arc in the entry points;
+`assets/`; one each for docs/11, docs/10 and docs/07 (and a second for docs/07's community citation);
+six for `next-session.md` (order, vanilla wording, bookends, SCUBA, the `_patch_02` lead, the move)
+and one correction to it; and this entry. `linkcheck.py` reports 0 problems.
