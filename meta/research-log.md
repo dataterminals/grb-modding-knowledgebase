@@ -7756,3 +7756,80 @@ hand-rolled CLIs; Joint8 donors in `rebind_check`; the add-on's `bl_info` minimu
 Nine commits on the audit branch, one per area: AI DB and runtime; skeleton and Reflex3; cloth; entry
 points, core docs and glossary; authoring and examples; reference and crowdfunds; tools; next-session;
 and this entry. Nothing outside the repo was written except the session's own scratch files.
+
+---
+
+## Entry — 2026-12-01 — A coverage map of the game, a textbook outline, and what ATK 1.3.1 really reads for GRB
+
+**Trigger:** the FTC hub's card for the long-term arc the maintainer set on 2026-12-01: keep
+researching how all of GRB works (horizon 1), and turn it into a textbook (horizon 2). This session
+starts both. **New files only**, because three audit sessions are editing the existing pages:
+[`coverage-map.md`](coverage-map.md), [`textbook-outline.md`](textbook-outline.md) and this entry.
+**Read-only towards both installs:** no forge was read and nothing was launched. ATK 1.3.1 was
+decompiled from SylDesk's `E:\Anvil Toolkit\AnvilToolkit.dll` into the session scratch
+(`ilspycmd -p`, 896 source files, 23 s).
+
+### What was done
+- **The coverage map.** 50 subsystem rows in ten bands, from containers and loading to the runtime.
+  Each row gives a coverage level, where the KB covers it, what a modder could change through it,
+  what is open, and one offline first step. A row counts as **verified in game** only for a claim one
+  of our launches tested, as this log records. Community proof of load (SylG5's installed mods) is
+  noted beside the level, not counted as verification.
+- **The tally:** 11 rows have at least one claim verified in game, 21 are documented, 17 are only
+  mentioned, and 1 (saves) is not covered at all.
+- **The textbook outline.** 36 chapters in nine parts, in teaching order from "what is a forge" to the
+  cloth mapping, Reflex3 chains, AI records and the world. Each chapter lists goals, the pages that
+  feed it, a worked example from real KB work, exercises on copies, and the map rows that block it.
+  Delivery options are compared, and teaching-safety notes are drafted.
+
+### VERIFIED — what ATK 1.3.1 reads for GRB (decompile)
+- `ScimitarClassRegistry` maps 322 type ids to classes; for 316 the id is `CRC32(class name)`.
+- 66 classes carry a `SupportedGames` gate, and **only 12 include GRB:** `TextureMap`,
+  `CompiledTextureMap`, `CompiledMip`, `Material`, `TextureSet`, `Mesh`, `Skeleton`, `BuildTable`,
+  `EntityBuilder`, `EntityGroupBuilder`, `LocalizationPackage` and `Universe`. 54 gates leave GRB out,
+  among them `LODSelector`, `HairMesh` (Unity and Syndicate only), `Animation`, the `TagRules`
+  family, the `UIInventory*` classes and `LineIdToSoundLengthPackage`. The other 256 classes have no
+  gate; they are nested objects read through a parent.
+- **`Animation`'s list is empty** (as are `ConvexVerticesShape`'s and `CustomActionPack`'s): ATK has a
+  full animation reader with XML export, and it runs for no game.
+- **ATK has no GRB schema.** It embeds 14 `.schema` files, and `DataStorage.SchemaFileNames` maps ten
+  games (AC1 through Syndicate) to them. For any other game `LoadSchema` leaves `ActiveSchema` null.
+  So the schema-driven XML path and the shader-graph exporter cannot run for GRB. This settles the
+  question `docs/11` left open ("not confirmed to work for GRB `Cloth`").
+- ATK still ships two GRB shader operators as OSL snippets (`OSL_GhostReconBreakpoint_DynamicRamp`,
+  `…_FX_TimeSource`), which `ShaderCustomOperator` loads by game name.
+- Against the game: the 2026-09-16 census (SylG5) found 1,852 type ids, 31 of them named from ATK's
+  classes.
+
+### ⚠️ Pages these findings contradict (not edited here; for the hub)
+1. `reference/resource-types.md` marks `LODSelector` "✅ (Anvil-wide)" and `HairMesh` "✅" in its GRB
+   column. ATK gates both away from GRB. GRB's LODSelector layout comes from `grw_entities.py`;
+   whether GRB ships any `HairMesh` is unmeasured.
+2. `docs/11`'s schema-path paragraph can say "cannot run for GRB" instead of "not confirmed".
+3. `docs/15`'s "ATK's source is where to start" for `Animation` holds, with the empty gate noted.
+
+### INFERRED
+- `Universe`, which ATK reads for GRB as a list of component handles, may be a game-made index of
+  global components. The KB has never opened one. It is chip 5 of the ranking.
+- GRB's audio is Wwise (`.pck` packages, `.wem` media). This rests only on the titles of unabsorbed
+  forum threads.
+
+### The ranking, and what the outline lacks
+- **First, one infrastructure chip:** publish the 2026-09-16 type census as a reference table. Its
+  output stayed in a session scratch. One install read makes every "mentioned" row measurable.
+- **Then:** weapon and ballistics stats (G5), audio (I4), UI and menus (I3), animation (F1), and the
+  global registries with `Universe` (G7). All five are high-value, and the first step is cheap or
+  medium. Most DB steps can run on the vanilla container staged in
+  `D:\GRB_Backups\2026-11-30_lane4-omniscience\vanilla\` (SylDesk).
+- **The outline's three biggest gaps:**
+  1. Its deepest chapters (Reflex3, cloth, DB writes) teach procedures that are staged but not run.
+  2. Animation has no feed.
+  3. Sound, UI and missions are only mentioned.
+
+### Not done
+- No count was taken from an install. Steps marked *(install read)* in the map need a window from
+  the hub's install lane.
+- Nothing is built: no `book/` folder and no site. The outline recommends mdBook built from a `book/`
+  folder; whether to publish one is the maintainer's call.
+- The two new files are not yet linked from `README.md` or `project-goal.md`. The hub wires them in
+  at merge.
