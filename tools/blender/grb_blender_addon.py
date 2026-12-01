@@ -35,9 +35,14 @@ from bpy_extras.io_utils import ExportHelper
 
 WEIGHT_EPS = 1e-5
 
-# GRB meshes carry up to 5 UV sets; glTF carries 4 bone influences per JOINTS
-# set. Both numbers come from docs/10-meshes-and-skeletons.md.
-MAX_UV_SETS = 5
+# A GRB mesh keeps at most 4 UV sets: ATK's importer reads TEXCOORD_0..4, then
+# its GRB branch nulls TEXCOORD_4 before the vertex format is chosen (ATK 1.3.1
+# AnvilGLTF.MeshFromGLTF; docs/10-meshes-and-skeletons.md). ATK's GLB export
+# pads every mesh to 5 UV sets, so a mesh fresh out of ATK shows 5 here: the
+# fifth is padding, dropped again on import. glTF carries 4 bone influences
+# per JOINTS set.
+MAX_UV_SETS = 4
+ATK_GLB_UV_SETS = 5
 MAX_INFLUENCES = 4
 
 
@@ -331,9 +336,13 @@ class GRB_PT_main(Panel):
 
         n_uv = len(mesh.uv_layers)
         row = col.row()
-        row.alert = (n_uv == 0 or n_uv > MAX_UV_SETS)
-        row.label(text="UV sets: %d" % n_uv,
-                  icon='ERROR' if (n_uv == 0 or n_uv > MAX_UV_SETS) else 'CHECKMARK')
+        row.alert = (n_uv == 0 or n_uv > ATK_GLB_UV_SETS)
+        if n_uv == 0 or n_uv > ATK_GLB_UV_SETS:   # none, or more than ATK reads
+            row.label(text="UV sets: %d" % n_uv, icon='ERROR')
+        elif n_uv > MAX_UV_SETS:                  # ATK's padding; GRB drops the 5th
+            row.label(text="UV sets: %d (GRB keeps %d)" % (n_uv, MAX_UV_SETS), icon='INFO')
+        else:
+            row.label(text="UV sets: %d" % n_uv, icon='CHECKMARK')
 
         n_col = len(mesh.color_attributes)
         row = col.row()

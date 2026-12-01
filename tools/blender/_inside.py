@@ -194,9 +194,10 @@ def describe_mesh(obj):
     if not mesh.uv_layers:
         warnings.append(
             "no UV layer - ATK warns and fills (0,0); shading and tangents will be wrong")
-    if len(mesh.uv_layers) > 5:
+    if len(mesh.uv_layers) > 5:          # 5 is ATK's own GLB padding, so not flagged
         warnings.append(
-            "%d UV sets - GRB meshes carry up to 5" % len(mesh.uv_layers))
+            "%d UV sets - ATK reads 5 and a GRB mesh keeps at most 4; match the "
+            "donor's count" % len(mesh.uv_layers))
     if not mesh.color_attributes:
         warnings.append(
             "no vertex colors - GRB uses them; match the donor mesh or ATK warns")
