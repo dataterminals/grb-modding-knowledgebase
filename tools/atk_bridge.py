@@ -965,15 +965,52 @@ ATK_XML_TYPES = {
 }
 
 
+def _rig_census():
+    """rig_census, for `joint_offset` (the VertexFormat parser).
+
+    Imported lazily: rig_census imports this module, so a top-level import
+    here would be circular."""
+    mod = sys.modules.get("rig_census")
+    if mod is None:
+        if _REPO_TOOLS not in sys.path:
+            sys.path.insert(0, _REPO_TOOLS)
+        import rig_census as mod
+    return mod
+
+
+def influence_histogram(mesh):
+    """({weights per vertex: vertex count}, how it was read) for an ATK Mesh.
+
+    The joint block's offset is parsed from VertexFormat, never assumed: the
+    Walker coat (stride 36) has its weights at byte 28, the samFisher top
+    (stride 48) at byte 36. A fixed 28 reads a stride-48 mesh's UV and joint
+    bytes as weights. A format the parser does not know falls back to ATK's own
+    per-vertex decode, as rig_census and rebind_check do."""
+    fmt = str(mesh.VertexFormat)
+    stride = int(mesh.VertexStride)
+    nverts = int(mesh.Vertices.Count)
+    if "Joint" not in fmt:
+        return {0: nverts}, "unskinned"
+    vb = bytes(mesh.VertexBuffer)
+    at, nj = _rig_census().joint_offset(fmt, stride) if stride else (None, 0)
+    infl = {}
+    if at is not None:
+        for k in range(len(vb) // stride):
+            b = k * stride + at + nj                 # weights follow the indices
+            n = sum(1 for i in range(nj) if vb[b + i] > 0)
+            infl[n] = infl.get(n, 0) + 1
+        return infl, f"weights at byte {at + nj} of {stride}"
+    for k in range(nverts):
+        n = sum(1 for w in mesh.Vertices[k].Joints.Weights if w)
+        infl[n] = infl.get(n, 0) + 1
+    return infl, "ATK per-vertex decode"
+
+
 def summarize(path):
     mesh = read_mesh(path)
-    vb = bytes(mesh.VertexBuffer)
     stride = mesh.VertexStride
     idx = [int(c) for f in mesh.Faces for c in (f.Index.x, f.Index.y, f.Index.z)]
-    infl = {}
-    for k in range(len(vb) // stride):
-        n = sum(1 for i in range(4) if vb[k * stride + 28 + i] > 0)
-        infl[n] = infl.get(n, 0) + 1
+    infl, how = influence_histogram(mesh)
     print(f"  ClassID       {mesh.ID}")
     print(f"  Failed        {mesh.Failed}")
     print(f"  VertexFormat  {mesh.VertexFormat}")
@@ -984,7 +1021,7 @@ def summarize(path):
     print(f"  Bones         {mesh.Bones.Count}")
     print(f"  SubMeshes     {mesh.SubMeshes.Count}")
     print(f"  Clustered     {mesh.IsUsingClusteredData}")
-    print(f"  influences/vertex  {dict(sorted(infl.items()))}")
+    print(f"  influences/vertex  {dict(sorted(infl.items()))}  ({how})")
     n = prime_hashes()
     named = [(b.Name, b.NameString) for b in mesh.Bones]
     real = [s for _h, s in named if s and not s.isdigit()]
