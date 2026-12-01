@@ -1,18 +1,20 @@
 # Next session
 
-> **🧭 Start here (2026-11-30).** The current map of the work is the lane table (*Six lanes*, after
-> the dated callouts below) and the latest research-log entries: 2026-11-29 (second) for lane 2B;
-> 2026-11-29 (third) and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30
-> for lane 1. Everything below is verified offline only: **nothing this repo's tools wrote for lanes
-> 2A, 2B or 4 has been loaded in game.** The staged keyboard tests, all on SylDesk, each need the
-> maintainer at the keyboard and their explicit yes:
+> **🧭 Start here (2026-12-01).** The current map of the work is the lane table (*Six lanes*,
+> below) and the latest research-log entries: 2026-11-29 (second) for lane 2B; 2026-11-29 (third)
+> and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30 for lane 1.
+> Everything below is verified offline only: **nothing this repo's tools wrote for lanes 2A, 2B or 4
+> has been loaded in game.** The staged keyboard tests, all on SylDesk, each need the maintainer at
+> the keyboard and their explicit yes. Run them in the [keyboard order](#keyboard-order-across-lanes-set-2026-12-01)
+> below, one at a time:
 >
 > | Test | Staged in (SylDesk) | Forge it repacks | Steps |
 > | --- | --- | --- | --- |
 > | 2A STEP 1 (S1a, S1b), E1, control C0 | `D:\GRB_Backups\2026-11-30_lane2a\` | `DataPC_patch_01` + `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` | lane 2, STEP 1 |
-> | 4 — MK1 riflemen get `Miter_Omniscience` | `D:\GRB_Backups\2026-11-30_lane4-omniscience\` | `DataPC_patch_01` (DB container, then forge) | lane 4, step 2 |
 > | 2B — Hill → R1 → R2 | `D:\GRB_Backups\2026-11-29_poncho-rig\` | `DataPC_Resources_patch_01` | lane 2B, step 2 |
+> | 4 — MK1 riflemen get `Miter_Omniscience` | `D:\GRB_Backups\2026-11-30_lane4-omniscience\` | `DataPC_patch_01` (DB container, then forge) | lane 4, step 2 |
 > | 6 — Bolivia w8 → block9t | `D:\GRB_Backups\2026-10-10_bolivia-world\` | `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01` (+ `.tbf`) | lane 6 |
+> | 5 — photo-mode recon | nothing to stage | none (runtime only) | lane 5 |
 >
 > **Never:** repack from `Extracted\DataPC_patch_01.forge.stale-2026-07-03\`; repack SylDesk's stale
 > `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` or
@@ -22,6 +24,27 @@
 > same forge from the same folder: run one test at a time, each starting and ending on
 > `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. SylDesk's MaungaNui patch still carries
 > lane 6's W7, so "vanilla" in the 2A and 4 steps means the forges those tests touch.
+
+## Keyboard order across lanes (set 2026-12-01)
+
+One test in the install at a time: a test's take-out runs, and its end check passes, before the next
+test's put-in.
+
+1. **Lane 2A:** [STEP 1](#step-1--the-prerequisite-fork-still-un-run) (S1a, then S1b or C0 if S1a's
+   outcome calls for one) → E1.
+2. **Lane 2B:** Hill → R1 → R2 ([step 2](#step-2--the-real-work-via-a-andor-b)).
+3. **Lane 4:** MK1 riflemen get `Miter_Omniscience` ([step 2](#lane-4--the-gameplay--ai-database)).
+4. **Lane 6:** the Bolivia builds, w8 → w9c → block9 → block9c → apply `terrain_block9` → block9t
+   ([lane 6](#lane-6--the-bolivia-port-wildlands--breakpoint)).
+5. **Lane 5:** the photo-mode recon in game ([lane 5](#lane-5--runtime-the-photo-mode)).
+
+**Why 2A and 4 must never interleave:** both repack `DataPC_patch_01` from the same unpack folder,
+`Extracted\DataPC_patch_01.forge\`. A put-in from one lane left in that folder rides along in the
+other lane's repack, so neither launch would test one change. Each lane's steps start and end on
+`forge_inspect.py <forge> --folder <dir>` IN SYNC, with `DataPC_patch_01` hashing to the vanilla
+`754F960E…8D75`; finish one lane's take-out before the other lane's put-in. The other lanes don't share a forge with them:
+2B repacks the Resources patch, lane 6 the MaungaNui split patch (and the `.tbf` files for block9t),
+and lane 5 repacks nothing.
 
 *Rewritten 2026-08-09; lane 3 added 2026-08-24; refreshed 2026-09-09 to fold in the 2026-09-08
 round trip; **refreshed again 2026-09-16** — lane 4 (the gameplay/AI database) written down, lane
@@ -745,8 +768,10 @@ in-game test.
 > `GenerateVisualMapping`, whose unsigned area ratios can't express GRB's negative weights and
 > heights; `clothbind.py` keeps the idea and solves it exactly.)*
 
-**(B) The `.skeleton` bone-physics path — ⭐ START HERE. As of 2026-08-14 this has a name, a
-format, and a vanilla exemplar.** Sami's key lead: GRB's `.skeleton` secondary-motion **transfers
+**(B) The `.skeleton` bone-physics path.** ~~⭐ START HERE.~~ *(2026-08-14 framing, struck
+2026-12-01: STEP 1 runs first, and the order across lanes is the
+[keyboard order](#keyboard-order-across-lanes-set-2026-12-01) at the top.)* **As of 2026-08-14 this
+has a name, a format, and a vanilla exemplar.** Sami's key lead: GRB's `.skeleton` secondary-motion **transfers
 to new meshes via weight-paint**, and **ATK can read GRB skeletons** (unlike cloth). That system is
 called **Reflex3**, and it is now characterized —
 see [`reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md).
