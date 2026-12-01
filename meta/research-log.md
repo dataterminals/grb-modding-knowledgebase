@@ -1381,7 +1381,7 @@ Also fixed a statistic that the seventh post quietly broke.
 
 ### VERIFIED (new)
 - **#56 — Flash Point**, Modder O, posted **2026-08-25T06:52Z** (post `1541701813349253190`,
-  `@everyone` msg `1541702858146320394`, *"Another Bonfire Masterclass"*). Spiritus Systems LV-119
+  `@everyone` msg `1541702858146320394`, *"Another [Modder O] Masterclass"*). Spiritus Systems LV-119
   and an FN Five-Seven MK3. Modder O's **third** crowdfund after Dual Sig (#33) and Blackbird (#40).
 - **Board snapshot 2026-08-25T07:12Z, seven live posts:** Rangers Lead The Way 399, GWOT Classics
   321, CYBERSAMI 200, Heavy Metal 176, Pastaslov 134, Dealer's Choice 126, Flash Point 11.
@@ -1586,7 +1586,7 @@ sent a 7 KB text file covering every completed crowdfund. Largest single data dr
   flagged in the data with the disagreement written out. **Settled 2026-08-31 with a screenshot of
   the poll itself** — *"Where to release."*, Public **40 (73 %)**, Tier 2 **15 (27 %)**, 55 votes,
   closed (msg `1543793745684603011`). The tally was right and the sentence beside it was stale. He
-  also supplied the reason members called it public but could not find it: Bonfire released the
+  also supplied the reason members called it public but could not find it: Modder O released the
   items **individually rather than under the Blackbird name**.
 - **#5 Price Ghillie downgraded to unknown.** The sweep called it public off a Nexus *Price's
   Ghillied Up*; the file has the Price taking 3 votes of 34 inside Crowdfund Project 1, with *"I
@@ -6642,14 +6642,14 @@ new local branch, `refresh-2026-11-29`, in the panel repo. **Not pushed.**
     `1570372936039141487`. NATO / EU kit; Modder B's nineteenth.
   - **#65 Diehard**, Modder O. Post `1571140947499032629`, 2026-11-14T12:33Z; announcement
     `1571141655443283968`. The *Die Hard* guns; Modder O's sixth.
-- **Creators bound by account or by role, not by display name.** Crewmen's post mentions account
-  `506427314301566976`, and an author-scoped search on it returns the Tip of the Spear release
+- **Creators bound by account or by role, not by display name.** Crewmen's post mentions an account
+  (its raw user id redacted 2026-12-01), and an author-scoped search on it returns the Tip of the Spear release
   (`1495137338014044345`). Hold My Bear's and Diehard's posts credit display names that differ from
   the panel's. Each was bound by who posted the creator's *previous* crowdfund's supporter release
   (`1564771460705157160`, `1561575146890858557`), plus that account's own Diehard exclusive thread
   (`1575797797868015677`). Members also name Modder P for Hold My Bear (`1571133177031032904`).
-- **"Modder F" is Modder A.** The panel held #9 and #11's creator as the raw id
-  `506427314301566976`. That is the same account as #38's handle, and the pseudonym pass had given
+- **"Modder F" is Modder A.** The panel held #9 and #11's creator as a raw user id
+  (redacted 2026-12-01). That is the same account as #38's handle, and the pseudonym pass had given
   the two forms two letters. `meta/crowdfund-asks.md` already listed #9 and #11 under Modder A. The
   label F is retired and left as a gap; the panel now credits all four by handle. The other raw-id
   creators on the panel (#13/#20, #14, #17/#24) each map to one KB letter, so the split was a
