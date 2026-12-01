@@ -1036,6 +1036,7 @@ the garment's own render mesh, **rebuilds the mesh from the cage** so you can se
 python clothmap.py 34224_-_TP_WalkerCoat_Cloth.data
 python clothmap.py 34224_-_TP_WalkerCoat_Cloth.data --install "H:/SteamLibrary/steamapps/common/Ghost Recon Breakpoint"
 python clothmap.py cloth.data --mesh 87874_-_TP_Tacvest_Walker_Coat_LOD0.data --lod 0
+python clothmap.py staging\cloth.data --oodle "<install>\oo2core_7_win64.dll"   # a .data outside the game tree
 ```
 
 ```

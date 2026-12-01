@@ -11,9 +11,12 @@ positions, normals, tangents and binormals from the cage.
     python clothmap.py 34224_-_TP_WalkerCoat_Cloth.data
     python clothmap.py 34224_-_TP_WalkerCoat_Cloth.data --install "H:/.../Ghost Recon Breakpoint"
     python clothmap.py cloth.data --mesh 87874_-_TP_Tacvest_Walker_Coat_LOD0.data --lod 0
+    python clothmap.py cloth.data --oodle oo2core_7_win64.dll   # a .data outside the game tree
 
 READ-ONLY. Decoding needs only the standard library (+ the game's Oodle DLL for a
 .data). `--mesh`/`--install` also need ATK via atk_bridge.py, to read the mesh.
+The DLL is found by walking up from the .data; `--oodle PATH` names it instead,
+for the cloth and the `--mesh` read (an `--install` read uses the install's own).
 
 FORMAT (decoded 2026-09-18; every structural claim verified on all 156 MotionBodies in
 the 81 GRB cloth resources, the geometry on 87 distinct cloth LODs / 489,472 vertices -
@@ -438,8 +441,8 @@ def report_grw_lod(buf, p, lod, name, mesh_path, install):
                   f"max {c['max']:.2f} mm")
 
 
-def report(path, mesh_path=None, install=None, only_lod=None):
-    buf = mc.load_resource_payload(path)
+def report(path, mesh_path=None, install=None, only_lod=None, oodle=None):
+    buf = mc.load_resource_payload(path, oodle)
     pkgs = mc.locate_clothpackages(buf)
     print("=" * 78)
     print(f"CLOTH MESH MAPPING: {os.path.basename(path)}  ({len(pkgs)} LOD(s))")
@@ -469,7 +472,7 @@ def report(path, mesh_path=None, install=None, only_lod=None):
         mesh = None
         if mesh_path:
             import atk_bridge as ab
-            mesh = ab.read_mesh(mesh_path)
+            mesh = ab.read_mesh(mesh_path, oodle_dll=oodle)
         elif install:
             mm = re.match(r"[Ss]im_(.+?_LOD\d+)_0x", name)
             if mm:
@@ -497,7 +500,9 @@ def main(argv):
         pass
     args = list(argv[1:])
     mesh_path = install = None
-    only_lod = None
+    only_lod = oodle = None
+    if "--oodle" in args:                # oo2core_7_win64.dll, for a .data outside the game tree
+        k = args.index("--oodle"); oodle = args[k + 1]; del args[k:k + 2]
     if "--mesh" in args:
         k = args.index("--mesh"); mesh_path = args[k + 1]; del args[k:k + 2]
     if "--install" in args:
@@ -508,7 +513,7 @@ def main(argv):
         print(__doc__)
         return 1
     for p in args:
-        report(p, mesh_path, install, only_lod)
+        report(p, mesh_path, install, only_lod, oodle)
     return 0
 
 
