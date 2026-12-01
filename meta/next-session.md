@@ -986,6 +986,19 @@ shape a player garment would copy.
      Mirage-style source records. *Loads but the pack is rigid:* the values are ignored or cached
      somewhere else. R1 is still a useful load test, but expect R2's panels to be rigid. Check that
      the Hill entry really reached the forge before you blame the runtime.
+
+     **A cheaper fallback confirmation: SCUBA CoD** ([research log, 2026-10-07](research-log.md#entry--2026-10-07--a-grbmod-package-read-end-to-end-new-items-by-merge-ops-an-edited-reflex3-blob-and-the-prefetch-table-decoded)).
+     It is a published `grbmod` (Nexus 2164) whose vest rig, `BP_Scuba_TubeRig_P3`, is vanilla
+     `BP_TacTailor_HydrAdvPack_MEDIUMVEST` with two Reflex3 values changed: `p3` 0 → 0.5 on two
+     physics records. That is a blob the game did not compile, made by someone else, so it answers the
+     Hill question without our writer. The entry's recipe: install it on a backed-up install, look at
+     the vest's hose, then set the two values back to 0 and compare. ⚠️ It is cheaper to make, not to
+     run. GRB Mod Manager 1.15.7 installs it by repacking `DataPC_patch_01`,
+     `DataPC_Resources_patch_01` and the Bootstrap patch itself, so it touches lanes 2A's, 2B's and
+     4's forges at once: run it outside their tests, from your own backups, and take all three out
+     with their IN SYNC checks. It was read on SylG5 before the 2026-10-08 update, and what `p3` does
+     is not known, so a visible difference is not guaranteed. *Community evidence only; nothing here
+     has run it.*
    - **Then add one row component to a wearable garment's table**, pointing a `Skeleton` Handle at a
      physics-carrying rig and copying `TP_PANT_Kilt` (Index 10) or
      `Tsec_IanBlake_Trench_Mcloth_MISSION` (Index 4). Vanilla tables declare a same-typed column
