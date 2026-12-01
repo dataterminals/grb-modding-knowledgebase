@@ -7924,8 +7924,9 @@ wrote only to the scratchpad. Nothing was written to either install or to `D:\GR
   repo-settings export.
   - *Not run:* an ATK import of these GLBs, and a re-export of a real ATK GLB (whose colour attributes
     may arrive with another type or domain).
-  - The fix is in the tool-fix session's files (`_inside.py` `export_glb()`,
-    `grb_blender_addon.py`), and so is the docs note. Both are handed to the hub.
+  - The code fix (`_inside.py` `export_glb()`, `grb_blender_addon.py`) is the tool-fix session's,
+    routed by the hub. The docs note is in `docs/13` and the Blender bridge README's add-on
+    section, with a one-line check of a GLB's colour sets.
 
 ### INFERRED
 - docs/08's 259-of-259 TEAMMATE measurement is SylG5's. The 2026-09-16 entry names no machine; the
