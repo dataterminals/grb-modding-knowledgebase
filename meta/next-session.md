@@ -22,8 +22,9 @@
 > ATK's `Backups\` (the oldest state — pre-update on SylDesk) or from the July
 > `D:\GRB_KnownGood_ForgeBackup_2026-07-02\` copies (pre-update and modded). Lanes 2A and 4 repack the
 > same forge from the same folder: run one test at a time, each starting and ending on
-> `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. SylDesk's MaungaNui patch still carries
-> lane 6's W7, so "vanilla" in the 2A and 4 steps means the forges those tests touch.
+> `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. SylDesk's install is vanilla except
+> MaungaNui's split patch, which carries W7 (live since 2026-10-10). Where the 2A, 2B and 4 steps say
+> "vanilla", they mean the forges those tests touch.
 
 ## Keyboard order across lanes (set 2026-12-01)
 
@@ -1498,12 +1499,13 @@ crash at a collision build points at physics. `terrain_block9` rewrites GRB's `.
 reverts byte for byte, and a vanilla copy with checksums is in `tbf_vanilla\`, but applying it needs
 the maintainer's explicit OK.
 
-> ⚠️ **The install is not vanilla here (checked 2026-11-30, file metadata only).** SylDesk's live
-> `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is 829,652,992 B and was written 2026-10-10
-> 14:06. That is W7, not the 779,780,096 B vanilla copy in the backup folder. The `.tbf` files are
-> untouched (2025-09-30). Restore the vanilla forge if the maintainer wants to play normally.
-> Hash-check the live forge before staging the next build. W8 was left staged in the ATK unpack
-> folder on 2026-10-10, so compare that folder with `w8\` before repacking.
+> ⚠️ **SylDesk's install is vanilla except MaungaNui's split patch, which carries W7 (live since
+> 2026-10-10; checked 2026-11-30, file metadata only).** The live
+> `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is 829,652,992 B, written 2026-10-10 14:06:
+> W7, not the 779,780,096 B vanilla copy in the backup folder (SHA-256 `20BA95E3…8638`, re-hashed
+> 2026-12-01). The `.tbf` files are untouched (2025-09-30). Hash-check the live forge before staging
+> the next build. W8 was left staged in the ATK unpack folder on 2026-10-10, so compare that folder
+> with `w8\` before repacking.
 
 ---
 
