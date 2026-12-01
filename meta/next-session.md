@@ -868,7 +868,8 @@ shape a player garment would copy.
      ```
      The pack body of the Hill backpack (mass 5, normally ±2°) gets ±30°. **On SylDesk, do step 0
      of the poncho-rig tests below first** (move the stale unpack folder aside, re-extract, back up,
-     and check `forge_inspect.py <forge> --folder <dir>` reports IN SYNC). Drop the file as
+     and check `forge_inspect.py <forge> --folder <dir>` reports IN SYNC), and take the file out with
+     the same block afterwards. Drop the file as
      `1_-_…` into `Extracted\DataPC_Resources_patch_01.forge\`, **back up the live Resources
      patch forge** (SylG5: 36.9 GB, modded; SylDesk: 176,390,144 B vanilla), repack in ATK, launch, wear the Hill
      backpack with straps and sprint. **If the pack sways: a blob the game did not compile loads,
@@ -901,6 +902,44 @@ shape a player garment would copy.
      - The rig lives in base `DataPC.forge` and `DataPC_TGT_WorldMap_Bootstrap_Split.forge`, as
        identical copies, and in no patch forge. Overriding it from the Resources patch alone is the
        *Sling Positions* precedent: the Hill rig is shadowed the same way.
+
+     **Put in, take out: every 2B test (Hill, R1, R2) starts and ends here.** Lane 4's shape, on the
+     Resources patch. GRB and ATK closed, from the repo root:
+
+     ```powershell
+     $G  = "H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
+     $F  = "$G\DataPC_Resources_patch_01.forge"
+     $XR = "$G\Extracted\DataPC_Resources_patch_01.forge"         # ATK's forge-level unpack folder
+     $ST = "D:\GRB_Backups\2026-11-29_poncho-rig"                  # staged files and SHA256SUMS.txt
+     # first time only: move the pre-update folder aside (don't delete it), then unpack the live forge fresh in ATK
+     Rename-Item $XR "DataPC_Resources_patch_01.forge.stale-pre-2026-10-08"
+     # clean start?
+     python tools\forge_inspect.py $F --folder $XR                 # IN SYNC
+     (Get-FileHash $F).Hash                                        # 8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF
+     # back up the live forge YOURSELF (first time; afterwards check the copy still hashes the same)
+     New-Item -ItemType Directory -Force "$ST\live_backup" | Out-Null
+     Copy-Item $F "$ST\live_backup\"
+     (Get-FileHash "$ST\live_backup\DataPC_Resources_patch_01.forge").Hash   # the same 8C295AFD...
+     ```
+
+     - **Put in, one test at a time.** Check the staged file against `$ST\SHA256SUMS.txt`, then copy
+       it in: Hill is `Copy-Item "$ST\H_hill\1_-_BP_wStraps_Hill_MEDIUMVEST.data" $XR`; R1 is
+       `Copy-Item "$ST\R1_rig\1_-_Addon_body_samFisher.data" $XR`; R2 is R1's file plus the
+       `1_-_Tpri_Top_SamFisher_LOD0.data` made in ATK's GUI (keep a copy in `$ST\R2_mesh\`). Repack
+       the forge in ATK. Then `forge_inspect.py $F --folder $XR` → **IN SYNC** (the repacked forge is
+       exactly the folder, so the file landed), and the forge no longer hashes to `8C295AFD…`. Launch.
+     - **Take out, after every test, GRB closed:**
+
+       ```powershell
+       Copy-Item "$ST\live_backup\DataPC_Resources_patch_01.forge" $G
+       Remove-Item "$XR\1_-_BP_wStraps_Hill_MEDIUMVEST.data", "$XR\1_-_Addon_body_samFisher.data", "$XR\1_-_Tpri_Top_SamFisher_LOD0.data" -ErrorAction SilentlyContinue
+       python tools\forge_inspect.py $F --folder $XR               # IN SYNC: clean end
+       (Get-FileHash $F).Hash                                      # 8C295AFD... again
+       ```
+
+       Undo by copying back, not through ATK: an ATK repack writes its own layout, so the forge would
+       not hash back to `8C295AFD…`, and the next clean start would stop on it. A hang is taken out the
+       same way, after `taskkill /F /T`.
 
      **R1 — the rig alone.** Drop `D:\GRB_Backups\2026-11-29_poncho-rig\R1_rig\1_-_Addon_body_samFisher.data`
      (6,595 B, SHA-256 `8144d384…697220c`) into the fresh `Extracted\DataPC_Resources_patch_01.forge\`.
@@ -1503,9 +1542,62 @@ the maintainer's explicit OK.
 > 2026-10-10; checked 2026-11-30, file metadata only).** The live
 > `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is 829,652,992 B, written 2026-10-10 14:06:
 > W7, not the 779,780,096 B vanilla copy in the backup folder (SHA-256 `20BA95E3…8638`, re-hashed
-> 2026-12-01). The `.tbf` files are untouched (2025-09-30). Hash-check the live forge before staging
-> the next build. W8 was left staged in the ATK unpack folder on 2026-10-10, so compare that folder
-> with `w8\` before repacking.
+> 2026-12-01). The `.tbf` files are untouched (2025-09-30). **W7 is this lane's clean state:** every
+> test below starts and ends on it. W8 has sat staged in the ATK unpack folder since 2026-10-10; the
+> first clean start takes it out.
+
+**Put in, take out: every build starts and ends on W7.** Lane 4's shape. A build is a set of drop-in
+files for the MaungaNui patch's unpack folder. The vanilla patch has 1,404 entries, with the
+prefetch table (145) at position 1403 (read from the vanilla copy's index, 2026-12-01). So a build
+overwrites `1403_-_PrefetchingFileInfos.PrefetchInfo` and adds everything from `1404_-_` up: the
+host cell `Cell45147_DataBlock`, then the new entries (`tools/grw_cell.py` numbers them that way).
+Copy only the `*_-_*` files: each build folder also holds a `_build.log` and a
+`_grw_cell_snapshot.py`, which `--folder` would report as extra. GRB and ATK closed, from the repo
+root:
+
+```powershell
+$G  = "H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
+$F  = "$G\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge"
+$XM = "$G\Extracted\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge"   # ATK's forge-level unpack folder
+$ST = "D:\GRB_Backups\2026-10-10_bolivia-world"
+# 1. the folder back on W7: every build entry out (1404 and up), then W7's files in (the first time, this takes W8 out)
+Get-ChildItem $XM -File | Where-Object { $_.Name -match '^(\d+)_-_' -and [int]$Matches[1] -ge 1404 } | Remove-Item
+Copy-Item "$ST\w7\*_-_*" $XM
+# 2. clean start?
+python tools\forge_inspect.py $F --folder $XM      # IN SYNC
+(Get-FileHash $F).Hash                             # the W7 hash (the first backup records it)
+# 3. back up the live W7 forge YOURSELF (first time; afterwards check the copy still hashes the same)
+New-Item -ItemType Directory -Force "$ST\live_w7_backup" | Out-Null
+Copy-Item $F "$ST\live_w7_backup\"
+(Get-FileHash "$ST\live_w7_backup\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge").Hash
+```
+
+1. **Clean start.** `NOT IN SYNC` at the `# 2.` check means `w7\` is not exactly what the forge
+   holds, or the vanilla part of the folder drifted. Stop, rename `$XM` aside, unpack the live forge
+   fresh in ATK and re-run the check. The KB has no W7 hash yet: the first backup records it, so write it in
+   here, and every later check compares with it.
+2. **Put in a build** (`$B` = `w8`, `w9c`, `block9`, `block9c` or `block9t`):
+   `Get-ChildItem $XM -File | Where-Object { $_.Name -match '^(\d+)_-_' -and [int]$Matches[1] -ge 1404 } | Remove-Item`,
+   then `Copy-Item "$ST\$B\*_-_*" $XM`. Repack the MaungaNui split patch in ATK. Then
+   `forge_inspect.py $F --folder $XM` → **IN SYNC** (the build landed) and the forge no longer hashes
+   to W7's. Launch.
+   - **block9t only, and only with the maintainer's explicit OK:** first
+     `python tools\tbf_patch.py apply "$ST\terrain_block9" --backup-dir "$ST\tbf_vanilla"`. It
+     rewrites GRB's three `PCtgt_terrainlin*.tbf` files and refuses to run unless the backup matches
+     the vanilla SHA-256s in `tbf_vanilla\SHA256SUMS.txt`.
+3. **Take out, after every build, GRB closed:**
+
+   ```powershell
+   Copy-Item "$ST\live_w7_backup\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge" $G
+   Get-ChildItem $XM -File | Where-Object { $_.Name -match '^(\d+)_-_' -and [int]$Matches[1] -ge 1404 } | Remove-Item
+   Copy-Item "$ST\w7\*_-_*" $XM
+   python tools\forge_inspect.py $F --folder $XM   # IN SYNC: clean end
+   (Get-FileHash $F).Hash                          # W7's hash again
+   ```
+
+   After block9t, also `python tools\tbf_patch.py revert "$ST\terrain_block9" --backup-dir "$ST\tbf_vanilla"`,
+   then check the three `.tbf` hashes against `tbf_vanilla\SHA256SUMS.txt`. Undo by copying back,
+   not through ATK, for the same reason as lane 4: an ATK repack would not hash back to W7.
 
 ---
 
