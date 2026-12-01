@@ -140,6 +140,23 @@ undoable (`Ctrl+Z`), but know which way round it goes.
     GRB's frame needs +Y Up off — `export_glb(path, export_yup=False)`, as
     [`examples/poncho-rig/placeholder_poncho.py`](../examples/poncho-rig/placeholder_poncho.py) does.
 
+    **Vertex colours.** Blender 4.2 replaced the glTF exporter's `export_colors` with *Use Vertex
+    Color* (default *Material*) and *Export All Vertex Colors* (default on). With those defaults,
+    Blender 5.2.1 writes fake white `COLOR_0`/`COLOR_1` (and `COLOR_2` when the mesh has a
+    material) ahead of the real sets. ATK reads colour set *n* from `COLOR_n` before `_COLOR_n`,
+    so it imports white (traced in the 2026-12-01 fact-check entry of
+    [`../meta/research-log.md`](../meta/research-log.md); ATK's lookup order is in its decompiled
+    `AnvilGLTF.GetVertexColor`). The add-on's button and `grbblend.py` now export every colour
+    set where ATK looks. The mesh's first colour attribute, in the order the Color Attributes
+    panel lists them, goes out as `COLOR_0`, and the next ones as `_COLOR_1` … `_COLOR_4`. The
+    attribute names are put back afterwards (verified 2026-12-01 on Blender 5.2.1 and 5.3.0: three
+    sets in, the same three out, in order, with or without a material). Exporting by hand from
+    File → Export, set *Use Vertex Color* to *Active*, untick *Export All Vertex Colors*, and tick
+    *Attributes*. That writes the active colour as `COLOR_0`, and the other sets only if their
+    names start with `_`. Rename them `_COLOR_1`, `_COLOR_2` first, or only one set reaches ATK.
+    *(Inferred: that ATK, which reads colours through SharpGLTF, imports the `_COLOR_n` sets as
+    written. No GLB exported this way has been through ATK's importer yet.)*
+
 ---
 
 ## GRB's rules, condensed

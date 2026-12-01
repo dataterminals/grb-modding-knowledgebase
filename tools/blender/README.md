@@ -210,8 +210,11 @@ Then press **`N`** in the 3D viewport and click the **GRB** tab. You get:
   transfer keeps it). The file dialog's sidebar has both as options: **+Y Up** (on for a mesh
   lined up with a donor imported from ATK's GLB, off for one modelled upright in GRB's frame)
   and **Selected only**, which also exports the armatures the selected meshes are skinned to,
-  since a mesh exported without its armature has no skin. See the up-axis note in
-  [`docs/13`](../../docs/13-blender-for-grb.md).
+  since a mesh exported without its armature has no skin. Vertex colours go out where ATK
+  reads them: the first colour attribute as `COLOR_0`, the next ones as `_COLOR_1` … `_COLOR_4`
+  (Blender 4.2+'s own defaults put fake white sets first, and ATK imported those). The
+  attribute names are restored after the export. `grbblend.py`'s `export_glb` does the same.
+  See the up-axis and vertex-colour notes in [`docs/13`](../../docs/13-blender-for-grb.md).
 
 > **Verified 2026-08-31 on Blender 5.2.1 LTS:** all four operators and all three panels
 > register, and the transfer operator runs correctly headlessly — 3 groups moved, armature

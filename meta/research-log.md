@@ -7800,7 +7800,8 @@ set as *info* ("GRB keeps 4"); 0 sets, or more than 5, are errors. The bridge's 
 > 5 threshold but no longer claims "GRB meshes carry up to 5".
 
 ### VERIFIED — Blender 4.2+ glTF export lost GRB's vertex colours; fixed
-- **Cause** (traced by the fact-check session, reproduced here): the exporter no longer has
+- **Cause** (traced by the fact-check session, full table in the 2026-12-01 fact-check entry;
+  reproduced here): the exporter no longer has
   `export_colors`, so the bridge's `op_kwargs` dropped it without a word. The new defaults,
   `export_vertex_color='MATERIAL'` and `export_all_vertex_colors=True`, write fake white sets in
   front of the real ones. ATK's `GetVertexColor(n)` looks for `COLOR_n`, then `COL.00n`, then
@@ -7809,7 +7810,9 @@ set as *info* ("GRB keeps 4"); 0 sets, or more than 5, are errors. The bridge's 
   ATK-shaped GLB (`COLOR_0..2`), and exported through both the bridge and the add-on. ATK's lookup
   finds white, white, then set 2. With a material it finds white ×3, with set 2 pushed to slot 3.
   The first two sets never reach the file. No combination of the exporter's own colour options
-  gives all three in order: with *all* off, only the active set survives.
+  gives all three in order. *Active* with *all* off and *Attributes* on works only when the other
+  sets' names start with `_`. A GLB imported into Blender names them `Color.001`, `Color.002`, so
+  with those names only the active set survives.
 - **Fix** (`atk_colour_sets`, in `_inside.py` and copied into the one-file add-on): only for the
   length of the export, colour attribute 0 becomes the active and render colour and is written as
   `COLOR_0` (`ACTIVE`, *all* off). Attributes 1..4 are renamed `_COLOR_1..4`, which
@@ -7847,7 +7850,10 @@ holding U+FE0F. The original parsed `--all` and never read it, so the flag is go
   the 2026-08-14 sweep, before the game's 2026-10-08 update. **Inferred:** the update (or the other
   machine) accounts for the 286 fewer skeletons and 126 fewer blobs; this run doesn't say which.
   `DataPC_patch_01` holds 2 skeletons and the MaungaNui split patch (Bolivia W7) holds none, so
-  neither explains it. Pages that quote 2,469 / 512 now need a machine and a date beside them.
+  neither explains it. Where a page gives 2,469 / 512 as if it were the current count
+  (`reference/skeleton-reflex3-physics.md`, `reference/resource-type-ids.md`,
+  `meta/next-session.md`), that is the 2026-08-14 pre-update sweep. On SylDesk's post-update
+  install it is 2,183 / 386. Those pages were left to the merge.
 - **R2, `influence_histogram` on staged stride-48 meshes** (`D:\GRB_Backups\…`, Oodle from the
   install): on the samFisher top (11,978 vertices) and `TP_Pants_Tactical_Kilt_LOD0` (6,727), the
   new histogram equals ATK's per-vertex decode exactly, weights at byte 36 of 48. The old fixed byte
@@ -7858,9 +7864,14 @@ holding U+FE0F. The original parsed `--all` and never read it, so the flag is go
   back to whole-rig scope. With the fix, the donor is profiled: 11,978 vertices, 87 bones, 78
   weighted, the same histogram as R2. **Note for lane 2B:** under donor scope the verdict is
   **FAIL**, because 7 rig-driven bones that the vanilla top weights carry no weight from the
-  placeholder (`806876648, 930755057, 1081934183, 2837357650, 2926796875, 3648278749, 3726218436`).
-  The 2026-11-29 runs used `--spec`, where it passes 24/24. Which scope fits a new chain is a lane-2B
-  question, not a tool defect.
+  placeholder: `806876648` (`0x3017F5E8`), `930755057` (`0x377A31F1`), `1081934183`
+  (`0x407D0167`), `2837357650` (`0xA91EA452`), `2926796875` (`0xAE73604B`), `3648278749`
+  (`0xD97450DD`), `3726218436` (`0xDE1994C4`). The hashes are the only names they have: none is in
+  ATK's 276,087-name dictionary (extracted with `atk_hashes.py`, CRC32 of each name as written,
+  lower- and upper-case) or in [`../reference/grb-bone-names.tsv`](../reference/grb-bone-names.tsv).
+  That fits samFisher's own dangle bones, which that dictionary doesn't cover. The 2026-11-29 runs
+  used `--spec`, where it passes 24/24. Which scope fits a new chain is a lane-2B question, not a
+  tool defect.
 - **R4, `clothmap --oodle` on the staged `Cloth_FTP_Kilt`:** the base copy can't decompress it.
   With the fix: 2 LODs, layout OK, 11/11 body checks. With `--mesh
   FTP_Pants_Tactical_Kilt_LOD0 --lod 0`, the cage rebuilds the 6,395 cloth-driven vertices to
