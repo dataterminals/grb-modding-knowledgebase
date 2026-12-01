@@ -1773,6 +1773,18 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
     `.Cloth`, in the same row as the `GraphicObject` Handle for the mesh it simulates (Walker coat
     sub-table: SoftBody @7 + GraphicObject @8; trench coats: @5 + @1). Still open: whether the render
     mesh must carry `IsGeneratedFromCloth` + a matching `ClothEditorDataClothID`.
+11. **Test in a fresh `_patch_02` forge instead of repacking `_patch_01`** (a lead from the
+    [2026-10-04 entry](research-log.md#entry--2026-10-04--how-grbexe-finds-forges-patch-slots-are-a-wildcard-any-number-and-a-higher-number-wins)).
+    GRB.exe mounts every `*_patch_<N>*.forge` beside its base and ranks it by N, so a `_patch_02`
+    should outrank every `_patch_01` (read from the loader of SylG5's pre-update exe,
+    `ChangeList:7793716`; whether the 2026-10-08 update shipped a new exe is open). ATK's author
+    reports a working Resources `_patch_02` in which only the MetaFile's CL values had to differ;
+    another modder's renamed copy, with the MetaFile unedited, hung. **Untested here whether the
+    game loads one.** If it does, a test lives in a forge of its own, so taking it out becomes
+    deleting one file, and `_patch_01` and its unpack folder never change. *(Inferred.)* The cheapest
+    probe the entry names: a tiny `DataPC_Resources_patch_02.forge` holding one visible texture
+    override, its GMF copied from `Resources_patch_01` and a matching 145, watched with Process
+    Monitor. Needs the maintainer's go-ahead.
 
 ---
 
