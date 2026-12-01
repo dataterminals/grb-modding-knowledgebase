@@ -20,7 +20,7 @@ bl_info = {
     "name": "GRB Modding Helper",
     "author": "GRB Modding Knowledgebase",
     "version": (1, 0, 0),
-    "blender": (3, 0, 0),
+    "blender": (3, 2, 0),            # Mesh.color_attributes arrived in 3.2
     "location": "View3D > Sidebar (N) > GRB",
     "description": "Mesh checks and weight transfer for Ghost Recon: Breakpoint modding",
     "category": "Object",
