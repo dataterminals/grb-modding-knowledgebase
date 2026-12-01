@@ -7756,3 +7756,106 @@ hand-rolled CLIs; Joint8 donors in `rebind_check`; the add-on's `bl_info` minimu
 Nine commits on the audit branch, one per area: AI DB and runtime; skeleton and Reflex3; cloth; entry
 points, core docs and glossary; authoring and examples; reference and crowdfunds; tools; next-session;
 and this entry. Nothing outside the repo was written except the session's own scratch files.
+
+---
+
+<a id="toolkit-design-2026-12-01"></a>
+## Entry — 2026-12-01 — Toolkit census and design sketch: what our 37 tools own, where they repeat, and what ATK still does for us
+
+**Trigger:** the FTC hub's card for the arc's third horizon (our own GRB-specific dev tooling, in the
+way ATK works). Design notes only: no code was written, and `tools/` was not changed, because a
+tool-fix session was editing it. Read-only towards both installs: no forge was read, nothing was
+repacked or launched. Write-up: [`toolkit-census.md`](toolkit-census.md) (what we have) and
+[`toolkit-design.md`](toolkit-design.md) (the sketch, with options and recommendations, no decisions).
+
+### Method
+- Every `tools/**/*.py` at `2e5ad2c` was parsed with Python's `ast`: imports, top-level definitions,
+  flags, self-test entry points, file writes. Each layer claim was then read in the function that
+  implements it. Self-test results are quoted from `tools/README.md` and this log, not re-run.
+- ATK 1.3.1 (`E:\Anvil Toolkit\AnvilToolkit.dll`, SylDesk) was decompiled with `ilspycmd -p` into the
+  session's scratch folder (896 files). Its structure was read; nothing was copied into the repo.
+
+### VERIFIED — from our code (`2e5ad2c`)
+- **37 Python files, 15,817 lines.** No tool writes a `.forge`. The only tool that writes into an
+  install is `tbf_patch.py apply|revert` (terrain `.tbf`, SHA-256-guarded both ways).
+- **Our Oodle compressors disagree.**
+  - `clothwrap._compressor`: Mermaid SuperFast, raw unless 10 % is saved. It reproduces vanilla.
+  - `reflex3_write._compress_cfd`: Mermaid Normal (4), any saving compresses. It is also used by
+    `skeleton_bones`, `grw2grb` and `grw_cell`.
+
+  Both load in game. Only the first is vanilla-identical.
+- **Four forge-index walkers** implement one layout: `forge_inspect` (two), `skeleton_reflex`,
+  `db_patch`.
+- **Three `.data` rebuilders:** `clothwrap`, `reflex3_write`, `grw2grb`. `grw_cell` builds a fourth
+  container inline.
+- **Two type-name tables** differ by 13 names: `data_inspect` 41, `forge_inspect` 50. Neither is
+  generated from `reference/resource-type-ids.md`.
+- **Five CRC32 helpers.** They agree on ASCII input.
+- **Three Job Object memory-cap copies.** The heavy GRB readers have no cap.
+- **Seven install-wide indexes use four different "which copy wins" rules.** None implements the
+  exe's `1 + N` patch priority, and none reports a same-priority tie. `entity_skeletons.index_skeletons`
+  keeps the **first** forge alphabetically, so `DataPC.forge` wins over `DataPC_patch_01.forge`,
+  unlike every other index.
+- **We already own a pure-Python LZO1X decoder** (`prefetch_inspect`). Yet every Wildlands container
+  read still needs ATK's `lzo.dll`.
+- `grw2grb selftest`'s "identical" count compares resource payloads, not containers, so the
+  compressor difference does not affect it.
+
+### VERIFIED — from the ATK 1.3.1 decompile (structure)
+- **The compression rule.** ATK compresses with Mermaid **SuperFast**. It keeps the compressed block
+  only if it is smaller than `raw × CompressionRatio`. `CompressionRatio` defaults to 1.0
+  (`AnvilToolkit.dll.config` and the settings class).
+- **Where ATK finds Oodle.** Its resolver loads `oo2core_<N>_win64.dll` from the selected game's exe
+  folder (`DataStorage.OodleLocation` = the directory of `PathToExe`).
+- **ATK's repack output is not reproducible as it stands.**
+  - Every index record's `TimeStamp` is the repack time.
+  - Every `UMACHash` is a CRC64 over the ASCII **absolute path** of the unpacked file.
+  - So the same folder gives different bytes at another time or from another path. A parity test
+    has to feed both values in (`toolkit-design.md` §5.2).
+- **ATK's resource model.** One static registry maps a CRC32 type hash to a class (about 320 types).
+  Each class declares its GUI action (`FileActionType`) and, optionally, `SupportedGames`. The GUI
+  dispatches on those two.
+
+### INFERRED
+- The pure LZO1X decoder should read Wildlands' LZO1X-999 blocks, since 999 changes only the
+  compressor. Untested, and its speed is unmeasured.
+- `entity_skeletons`' base-first rule rarely bites today: `DataPC_patch_01` holds 2 skeletons on
+  SylDesk.
+
+### What the design recommends (decisions left to the maintainer)
+- **Language:** a layered Python core library now, with a language-neutral test corpus. A native core
+  (Rust + PyO3 preferred over .NET) only if benchmarks after the forge writer's P1 rung call for it.
+- **Extraction order:**
+  0. a golden-output harness;
+  1. `base` + `codec`;
+  2. `container`;
+  3. one install resolver with the docs/06 priority;
+  4. codecs by family;
+  5. one CLI.
+
+  Old scripts stay as shims, and every step is gated on identical outputs and the existing
+  self-tests.
+- **The forge writer** has two modes (ATK-parity, preserve) and a proof ladder:
+  - P0: re-emit a vanilla copy;
+  - P1: byte-match ATK's repack of a copied folder, with ATK run by the maintainer;
+  - P2: cross-read;
+  - P3: one in-game swap with a verified backup;
+  - P4: only then, install writes.
+- **Safety:**
+  - dry-run by default;
+  - an output-path guard so nothing reaches an install except `install apply`;
+  - our own SHA-256-verified backups;
+  - write-to-temp + atomic swap;
+  - one heavy job at a time, under a default 2 GB cap;
+  - every in-game lesson (the 32768 header, seed-0 Adler, 145 records, shadowed IDs) becomes a lint
+    rule.
+- **Oodle:** always the game's own DLL, never shipped; its SHA-256 goes into every manifest.
+
+### Not done / open
+- No benchmark was run; the speed trade-off in `toolkit-design.md` §8 is qualitative.
+- The name is a placeholder (`<toolkit>`).
+- The repository has no `LICENSE` file, which a released toolkit would need.
+
+### Files
+`meta/toolkit-census.md`, `meta/toolkit-design.md`, and this entry. Nothing in `tools/`, `docs/` or
+`next-session.md` was edited. The decompile stays in the session's scratch folder.
