@@ -1,4 +1,59 @@
-# 🧵 GRB Cloth Inspector
+# Tools
+
+Stdlib Python readers and writers for GRB's formats (and Wildlands', for the Bolivia port), plus
+three click-to-run inspectors that need no coding. Each tool's module docstring has its full usage;
+the sections below walk through most of them.
+
+- **Read** tools never change a file. Some also export what they read (OBJ, XML, GLB, extracted
+  resources) to a path you give.
+- **Write** tools produce game-format files for you to repack with ATK, wherever you point them.
+  None of them repacks a forge. Don't point one at live game files ([`../CLAUDE.md`](../CLAUDE.md)).
+- **`tbf_patch.py apply` is the one exception:** it patches the install's terrain `.tbf` files, and
+  it refuses to run without a verified backup.
+
+| Tool | Area | Role | What it does |
+| --- | --- | --- | --- |
+| [`data_inspect.py`](#-grb-data-inspector--whats-inside-any-data) (+ GUI) | any resource | read | Lists the typed resources inside a `.data`, GRB or Wildlands; reads entries straight from a forge (`--forge`, `--extract`) |
+| [`forge_inspect.py`](#️-grb-forge-inspector--whats-in-a-forge-and-do-two-mods-conflict) (+ GUI) | any forge | read | A forge's index: type histogram, a diff of two forges by file ID, and `--folder` (is an ATK unpack folder still its forge, byte for byte?) |
+| [`prefetch_inspect.py`](#-prefetch_inspectpy--what-a-forge-preloads-alongside-each-entry) | any forge | read | A forge's PrefetchingFileInfos table (entry 145): what loads alongside each entry |
+| [`prefetch_write.py`](#️-prefetch_writepy--give-new-or-overriding-entries-their-prefetch-records) | any forge | write | Prefetch records for new or overriding entries, copied from a donor forge |
+| [`atk_bridge.py`](#️-atk_bridgepy--call-atks-own-readers-from-python) | ATK | read | Calls ATK's own readers from Python, headless: mesh summaries, GLB export, the `--import` write-back check, BuildTable XML |
+| [`atk_hashes.py`](#-atk-hash-dictionary--turn-bone-numbers-into-bone-names) | ATK | read | Extracts ATK's name dictionary (276,087 names) to turn bone hashes into names |
+| `linkcheck.py` | the KB | read | Checks every relative link and `#anchor` in the KB's Markdown *(arrives with the 2026-12-01 tool-fix branch; see [the table at the end](#️-tools-documented-elsewhere))* |
+| [`cloth_inspect.py`](#-grb-cloth-inspector--what-is-this-cloth) (+ GUI) | cloth, lane 2A | read | Plain-language report on a cloth: its pieces, their cages, and the mesh each one drives |
+| [`motioncloth.py`](#-grb-cloth-inspector--what-is-this-cloth) | cloth, lane 2A | engine | The exact MotionCloth reader and writer the cloth tools share; round-trips byte for byte |
+| [`clothmap.py`](#-clothmappy--read-a-cloths-rendersim-mapping-and-prove-it) | cloth, lane 2A | read | Decodes a cloth's render↔sim mapping and proves it by rebuilding the visible mesh from the cage |
+| [`clothbind.py`](#-clothbindpy--write-a-cloths-mapping-put-a-garments-cloth-on-a-new-mesh) | cloth, lane 2A | write | Encodes a new mapping: binds a render mesh to a donor cloth's cage (the rebind) |
+| [`clothwrap.py`](#-grb-cloth-inspector--what-is-this-cloth) | cloth, lane 2A | write | Test edits to a cloth (gravity, diagnostics), and `--pack`: a `.Cloth` back into its donor's `.data` |
+| [`skeleton_reflex.py`](#-skeleton-reflex-scanner--which-skeletons-carry-bone-physics) | bones, lane 2B | read | Finds the skeletons that carry Reflex3 bone physics |
+| [`entity_skeletons.py`](#-entity-skeletons--what-rigs-does-this-character-or-item-use) | bones, lane 2B | read | Which skeletons a container assigns, and which resource assigns each |
+| [`reflex3.py`](#-reflex3-decoder--read-a-skeletons-bone-physics-in-degrees) | bones, lane 2B | read | Decodes a skeleton's Reflex3 constraints: swing limits in degrees, mass, spring, gravity |
+| [`reflex3_write.py`](#-reflex3-writer--edit-generate-and-splice-bone-physics-never-into-the-game) | bones, lane 2B | write | Round-trips, edits, generates and splices Reflex3 blobs |
+| [`skeleton_bones.py`](#-skeleton-bones--add-bones-to-a-grb-skeleton-never-into-the-game) | bones, lane 2B | write | Adds bones to a skeleton from a JSON spec |
+| [`rig_census.py`](#-rig_censuspy--which-bone-physics-rigs-actually-move-a-mesh) | bones, lane 2B | read | Which physics rigs actually move a mesh (weight painting, not assignment) |
+| [`rebind_check.py`](#-rebind_checkpy--will-this-rebound-garment-actually-move) | bones, lane 2B | read | Does a rebound mesh's weight painting reach the bones Reflex3 drives? |
+| [`blender/grbblend.py`](#-blender-bridge--drive-blender-from-a-terminal) | Blender | bridge | Drives Blender from a terminal: inspect, transfer weights, export a GLB for ATK |
+| [`db_inspect.py`](#️-tools-documented-elsewhere) | gameplay DB, lane 4 | read | Lists, extracts and field-diffs the records in `DBContainerEntry` |
+| [`db_patch.py`](#️-db-patch--one-checked-edit-to-an-aigameplay-record-never-into-the-game) | gameplay DB, lane 4 | write | One checked record edit, and what an ATK repack will change, before and after |
+| [`grw_mesh.py`](#-grw_meshpy--read-a-ghost-recon-wildlands-mesh-no-atk-needed) | Wildlands, lane 6 | read | Reads a Wildlands mesh without ATK; writes OBJ |
+| [`grw2grb.py`](#-grw2grbpy--convert-wildlands-meshes-and-textures-into-grbs-formats) | Wildlands, lane 6 | write | Converts Wildlands meshes and textures into GRB's formats |
+| [`grw_entities.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | write | Converts Wildlands world objects (Entity, EntityGroup, GridCell…) into GRB's serialization |
+| [`grw_materials.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | write | Converts Wildlands Materials and TextureSets to GRB templates |
+| [`grw_reid.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | write | Deterministic re-IDs for ported objects, and a rewriter for the references inside them |
+| [`id_census.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | read | Every ClassID in an install, and which IDs two installs share |
+| [`havok_tag.py`](#-havok_tagpy--read-havok-tagfiles-convert-wildlands-meshshape-collision-to-breakpoints) | Wildlands, lane 6 | write | Reads Havok tagfiles; converts Wildlands MeshShape collision to GRB's |
+| [`terrain_material.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | write | Reads terrain materials in both games; converts Wildlands' onto GRB templates |
+| [`tbf_read.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | read | Reads and re-encodes terrain `.tbf` files, both games |
+| [`tbf_patch.py`](#️-tbf_patchpy--lay-wildlands-terrain-into-breakpoints-as-a-reversible-patch) | Wildlands, lane 6 | write ⚠️ | Lays Wildlands terrain into GRB's `.tbf` heights; `apply` patches the install, behind a backup check |
+| [`grw_cell.py`](#-grw_cellpy--transplant-whole-wildlands-cells-into-a-breakpoint-cell) | Wildlands, lane 6 | write | Assembles a Wildlands cell transplant into a GRB cell, as files for an ATK unpack folder |
+
+The poncho rebind ([`../meta/project-goal.md`](../meta/project-goal.md)) runs through five of them:
+`clothmap` → `clothbind` → `clothwrap --pack` on the cloth route, and `reflex3_write` →
+`rebind_check` on the bone route.
+
+---
+
+## 🧵 GRB Cloth Inspector — what is this cloth?
 
 A little tool that reads a **Ghost Recon: Breakpoint cloth file** and tells you, in
 plain language, **what that cloth is** — how many cloth pieces (LODs) it has, the exact
@@ -25,7 +80,7 @@ It's aimed at modders — **you do not need to know any coding to use it.**
 
 ---
 
-## What you need first
+### What you need first
 
 1. **A cloth file to look at.** Cloth resources are the entries whose names contain
    **`Cloth`** — e.g. `TP_WalkerCoat_Cloth` or `Cloth_WalkerCoat` — living in
@@ -42,20 +97,20 @@ It's aimed at modders — **you do not need to know any coding to use it.**
 
 ---
 
-## How to use it (three ways, easiest first)
+### How to use it (three ways, easiest first)
 
-### 1. The window (recommended)
+#### 1. The window (recommended)
 Double-click **`Cloth Inspector (GUI).bat`** (or `ClothInspector.exe`). A window opens:
 
 - Click **“Open a cloth file…”** and pick a cloth `.data` → it prints the report.
 - Click **“Compare two cloth files…”** to see two cloths side by side.
 - **“Save report…”** writes the text to a file you can paste into Discord.
 
-### 2. Drag-and-drop
+#### 2. Drag-and-drop
 Drag **one or two** cloth `.data` files onto **`Cloth Inspector (drag files here).bat`**.
 One file = inspect it; two files = compare them. A console window shows the result.
 
-### 3. Command line (for the comfortable)
+#### 3. Command line (for the comfortable)
 ```
 python cloth_inspect.py  yourcloth.data
 python cloth_inspect.py  clothA.data  clothB.data
@@ -63,7 +118,7 @@ python cloth_inspect.py  clothA.data  clothB.data
 
 ---
 
-## What the report tells you
+### What the report tells you
 
 ```
 FILE: TP_WalkerCoat_Cloth.Cloth
@@ -86,7 +141,7 @@ FILE: TP_WalkerCoat_Cloth.Cloth
 - **simulation cage** size = the low-res physics mesh (not the visible garment — see the
   reskin reality check up top).
 
-## Good to know
+### Good to know
 
 - The tool is **read-only** — it never changes your files. Safe to point at anything.
 - Counts are **exact now** — it uses the precise MotionCloth reader (`motioncloth.py`),
@@ -98,7 +153,7 @@ FILE: TP_WalkerCoat_Cloth.Cloth
   under your install's `Extracted\` (there is no Oodle option here; `motioncloth.py --oodle` has
   one). `*.Cloth` needs no DLL.
 
-## Build the standalone .exe yourself (optional)
+### Build the standalone .exe yourself (optional)
 
 If you'd rather hand people a single `.exe` (no Python needed), build it with
 [PyInstaller](https://pyinstaller.org/):
