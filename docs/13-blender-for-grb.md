@@ -125,13 +125,18 @@ undoable (`Ctrl+Z`), but know which way round it goes.
 10. **Export a GLB** — File → Export → glTF 2.0, or the add-on's *Export GLB for ATK*
     button, which presets tangents, colours, every UV set, all bone influences and **+Y Up**,
     and exports the **whole scene** (delete the vanilla garment first: the add-on's transfer
-    keeps it; the CLI drops it unless `--keep-source`).
+    keeps it; the CLI drops it unless `--keep-source`). Both are options in the export
+    dialog's sidebar: *+Y Up*, and *Selected only*, which also takes the armatures the selected
+    meshes are skinned to (Blender's own *Selected Objects* with only the mesh selected writes
+    no skin; verified on Blender 5.2.1, 2026-12-01).
 
     **Up axis.** ATK's importer takes GLB coordinates as they are, with no y-up turn. GRB mesh
     space is x = left, y = back, z = height above the ground, in metres (verified 2026-11-29: a
     placeholder exported y-up landed in ATK with its height on y). +Y Up undoes Blender's own
-    import turn, so it suits a mesh lined up with a donor imported from ATK's GLB *(inferred:
-    assumes ATK's exporter writes the frame its importer reads)*. A mesh modelled directly in
+    import turn, so it suits a mesh lined up with a donor imported from ATK's GLB (verified
+    2026-12-01: ATK 1.3.1's exporter writes the positions raw too, with only `Mesh.Scale` on
+    the node, and a GLB imported into Blender 5.2.1 and exported with +Y Up keeps every
+    position exactly; with +Y Up off it comes out turned 90°). A mesh modelled directly in
     GRB's frame needs +Y Up off — `export_glb(path, export_yup=False)`, as
     [`examples/poncho-rig/placeholder_poncho.py`](../examples/poncho-rig/placeholder_poncho.py) does.
 

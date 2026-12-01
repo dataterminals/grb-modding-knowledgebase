@@ -333,6 +333,10 @@ def export_glb(path, **overrides):
     wanted = {
         "filepath": path,
         "export_format": "GLB",
+        # +Y Up undoes Blender's import turn: GLB in -> GLB out keeps positions
+        # exactly (Blender 5.2.1, 2026-12-01), which transfer-weights relies on.
+        # ATK reads positions raw, so a mesh modelled upright in GRB's frame
+        # passes export_yup=False (examples/poncho-rig/placeholder_poncho.py).
         "export_yup": True,
         "export_apply": False,
         "export_texcoords": True,

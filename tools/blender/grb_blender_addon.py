@@ -19,7 +19,7 @@ GRB Modding Knowledgebase.
 bl_info = {
     "name": "GRB Modding Helper",
     "author": "GRB Modding Knowledgebase",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (3, 2, 0),            # Mesh.color_attributes arrived in 3.2
     "location": "View3D > Sidebar (N) > GRB",
     "description": "Mesh checks and weight transfer for Ghost Recon: Breakpoint modding",
@@ -281,11 +281,43 @@ class GRB_OT_export_glb(Operator, ExportHelper):
     filename_ext = ".glb"
     filter_glob: StringProperty(default="*.glb", options={'HIDDEN'})
 
+    # ATK reads GLB positions as they are and writes them the same way (ATK 1.3.1
+    # AnvilGLTF, decompiled 2026-12-01). Blender turns a GLB on import, and +Y Up
+    # turns it back: import -> export is an identity on positions (Blender 5.2.1,
+    # 2026-12-01). So +Y Up suits anything lined up with a donor imported from
+    # ATK's GLB; a mesh modelled upright in GRB's frame (z = height) needs it off.
+    export_yup: BoolProperty(
+        name="+Y Up",
+        description=("On: for a mesh lined up with a donor imported from ATK's GLB "
+                     "(undoes Blender's import turn). Off: for a mesh modelled upright "
+                     "in GRB's own frame, z = height"),
+        default=True)
+    # Selected-only drops the skin unless the armature is selected too, so this
+    # adds the armatures of the selected meshes before exporting.
+    use_selection: BoolProperty(
+        name="Selected only",
+        description=("Export the selected objects and the armatures they are skinned "
+                     "to. Off exports the whole scene: delete the vanilla garment first"),
+        default=False)
+
     def execute(self, context):
+        added = []
+        if self.use_selection:
+            for ob in list(context.selected_objects):
+                if ob.type != 'MESH':
+                    continue
+                rigs = [m.object for m in ob.modifiers
+                        if m.type == 'ARMATURE' and m.object is not None]
+                if ob.parent is not None and ob.parent.type == 'ARMATURE':
+                    rigs.append(ob.parent)
+                for rig in rigs:
+                    if not rig.select_get():
+                        rig.select_set(True)
+                        added.append(rig)
         wanted = {
             "filepath": self.filepath,
             "export_format": 'GLB',
-            "export_yup": True,
+            "export_yup": self.export_yup,
             "export_texcoords": True,
             "export_normals": True,
             "export_tangents": True,
@@ -294,15 +326,21 @@ class GRB_OT_export_glb(Operator, ExportHelper):
             "export_skins": True,
             "export_all_influences": True,
             "export_materials": 'EXPORT',
-            "use_selection": False,
+            "use_selection": self.use_selection,
         }
         try:
             known = set(bpy.ops.export_scene.gltf.get_rna_type().properties.keys())
             wanted = {k: v for k, v in wanted.items() if k in known}
         except Exception:
             pass
-        bpy.ops.export_scene.gltf(**wanted)
-        self.report({'INFO'}, "Wrote %s" % self.filepath)
+        try:
+            bpy.ops.export_scene.gltf(**wanted)
+        finally:
+            for rig in added:                 # leave the selection as it was
+                rig.select_set(False)
+        self.report({'INFO'}, "Wrote %s (%s, %s)" % (
+            self.filepath, "+Y Up" if self.export_yup else "Z up, as modelled",
+            "selection + rigs" if self.use_selection else "whole scene"))
         return {'FINISHED'}
 
 
@@ -436,6 +474,8 @@ class GRB_PT_export(Panel):
         box.scale_y = 0.7
         box.label(text="Tangents, colors and every", icon='INFO')
         box.label(text="UV set switched on.", icon='BLANK1')
+        box.label(text="+Y Up and Selected only are", icon='BLANK1')
+        box.label(text="in the file dialog's sidebar.", icon='BLANK1')
 
 
 # --------------------------------------------------------------------------
