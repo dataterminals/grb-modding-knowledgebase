@@ -147,19 +147,12 @@ every LOD are on you.
 | Rule | Why |
 | --- | --- |
 | **Keep UV maps.** Match the donor's count (at most 4 in a GRB mesh). | Missing UVs → ATK fills `(0,0)` and shading breaks. |
-| **Keep vertex colors.** | GRB reads them. This is the classic corrupted-import bug. On Blender ≥4.2 the export settings decide whether they survive (below). |
+| **Keep vertex colors.** | GRB reads them. This is the classic corrupted-import bug. |
 | **≤4 bone influences per vertex.** | Vanilla garments are `Joint4`. Blender's stock glTF export drops anything past four; this repo's add-on and `export_glb()` write the extras to a second `JOINTS_1` set instead, which a `Joint4` donor's format can't carry (`rebind_check.py` flags it). |
 | **No unweighted vertices.** | They will not deform. Ever. |
 | **Watch the material count.** | Each material becomes a primitive with its own bone limit. |
 | **Match the donor.** | Same UV sets, same vertex-color usage, same skeleton, similar vertex budget as the mesh you're replacing — counts read from the donor's vertex format (ATK's Import Options footer or `atk_bridge.py`), not from Blender. |
 | **Do every LOD.** | Replace only LOD0 and your asset reverts to the old shape at distance. |
-
-> **⚠️ Vertex colours need the right export settings on Blender ≥4.2** (verified on 5.2.1,
-> 2026-12-01). Use `export_vertex_color='ACTIVE'` (with `Col` active) and
-> `export_all_vertex_colors=False`. With Blender's defaults the GLB gets white `COLOR_0`/`COLOR_1`
-> sets, and ATK, which reads `COLOR_n` before `_COLOR_n`, imports white. The old `export_colors`
-> option is gone. Details, and a one-line check of a GLB's colour sets, are in the
-> [Blender bridge README](../tools/blender/README.md).
 
 > **The one number to watch:** after any weight transfer, *how many vertices ended up with
 > no weight at all*. Vertex groups can transfer successfully while large parts of your mesh

@@ -86,7 +86,7 @@ never appear as a forge entry's `Extension`. Full write-up:
 
 | ID (dec) | ID (hex) | Type | In GRB? |
 | ---: | --- | --- | --- |
-| `2386539642` | `0x8E3FB47A` | **Reflex3SkeletonConstraints** | ✅ inline in **all 2,469** forge-entry skeletons, 512 with real data. Of the 285 skeletons that only occur nested, 4 more hold data and **60 carry none** *(census 2026-09-16)* |
+| `2386539642` | `0x8E3FB47A` | **Reflex3SkeletonConstraints** | ✅ inline in **all 2,469** forge-entry skeletons, 512 with real data (the 2026-08-14 sweep, before the 2026-10-08 update). On SylDesk after the update: **2,183**, **386** with real data (forge-level count: research log 2026-10-08; the 386: the 2026-12-01 tool-fix entry). Of the 285 skeletons that only occur nested, 4 more hold data and **60 carry none** *(census 2026-09-16)* |
 | `3558325132` | `0xD417BB8C` | ReflexSystem | field is read for GRB, never seen inline |
 | `3371740159` | `0xC8F8ABFF` | SkeletonPoseGroup | not inline in sampled skeletons |
 | `547156082` | `0x209CF072` | SkeletonPose | ” |

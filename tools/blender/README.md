@@ -213,31 +213,6 @@ Then press **`N`** in the 3D viewport and click the **GRB** tab. You get:
 > register, and the transfer operator runs correctly headlessly — 3 groups moved, armature
 > modifier added, vertex colours copied, analysis reporting accurate.
 
-> **⚠️ Vertex colours on Blender ≥4.2 (verified on 5.2.1 LTS, 2026-12-01).** Blender 4.2 replaced
-> the glTF exporter's `export_colors` with `export_vertex_color` and `export_all_vertex_colors`.
-> `op_kwargs` filters out options the installed Blender doesn't know, so a script that passes only
-> `export_colors` loses it without a word, and the defaults take over. A mesh whose colours are
-> `Col`, `_COLOR_1` and `_COLOR_2` then exports as a **white** `COLOR_0` and `COLOR_1` (and a white
-> `COLOR_2` too when the mesh has a material), and `Col`'s colours are nowhere in the file.
-> `_COLOR_1`/`_COLOR_2` are written as custom attributes as well. ATK reads colour set *n* from
-> `COLOR_n` first and only falls back to `_COLOR_n` when that is missing
-> (`AnvilGLTF.GetVertexColor`, ATK 1.3.1), so it imports the white sets.
->
-> **What works:** `export_vertex_color='ACTIVE'` with `Col` as the active colour attribute, plus
-> `export_all_vertex_colors=False`, keeping `export_attributes=True`. The GLB then carries
-> `COLOR_0` = `Col`, then `_COLOR_1` and `_COLOR_2`, and no other colour sets, with or without a
-> material. This repo's `export_glb()` and the add-on's button passed only `export_colors` until
-> 2026-12-01, so check that your copy passes `export_vertex_color`. Check the GLB before ATK sees
-> it; the colour sets should read `COLOR_0`, `_COLOR_1`, `_COLOR_2` and nothing else:
->
-> ```
-> python -c "import json,struct,sys;b=open(sys.argv[1],'rb').read();n=struct.unpack_from('<I',b,12)[0];print([sorted(p['attributes']) for m in json.loads(b[20:20+n])['meshes'] for p in m['primitives']])" New.glb
-> ```
->
-> *(Traced with red, green and blue in the three attributes, byte colours on the corner domain.
-> Not yet run: an ATK import of the fixed GLB, or a re-export of a real ATK GLB, whose colour
-> attributes may arrive in Blender with another type or domain. Research log, 2026-12-01.)*
-
 New to Blender? [`docs/13-blender-for-grb.md`](../../docs/13-blender-for-grb.md) is the
 primer — Blender's vocabulary for things you already know from rigging, plus the GRB rules
 that bite.

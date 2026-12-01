@@ -7915,18 +7915,23 @@ wrote only to the scratchpad. Nothing was written to either install or to `D:\GR
   | --- | --- | --- |
   | repo settings, no material | 0 white, 1 white, 2 blue | 1 green, 2 blue |
   | repo settings, a material | 0, 1, 2 white; 3 blue | 1 green, 2 blue |
-  | `export_vertex_color='ACTIVE'` + `export_all_vertex_colors=False` | 0 red | 1 green, 2 blue |
+  | `export_vertex_color='ACTIVE'` + `export_all_vertex_colors=False` (other sets named `_COLOR_1`, `_COLOR_2`) | 0 red | 1 green, 2 blue |
 
   `export_vertex_color='NAME'` with the name `Col` gives the same as the last row. ATK 1.3.1's
   `AnvilGLTF.GetVertexColor(n)` tries `COLOR_n`, then `COL.00n`, then `_COLOR_n`. So with the repo
   settings ATK reads white for sets 0–1, or for all three sets when the mesh has a material. The last
-  row's setting gives ATK red, green and blue in order. Red, `Col`'s colour, is missing from every
+  row's setting gives ATK red, green and blue in order, but only because the trace already named
+  the other sets `_COLOR_1`/`_COLOR_2`. That setting writes the active set as `COLOR_0`, and the
+  others only through `export_attributes`, which takes only names starting with `_`. On a GLB
+  imported into Blender they arrive as `Color.001`/`Color.002`, and the same export then wrote
+  `COLOR_0` alone (the tool-fix session's window, 2026-12-01). Their fixed export renames the sets
+  to `_COLOR_n` for the export and puts the names back afterwards. Red, `Col`'s colour, is missing from every
   repo-settings export.
   - *Not run:* an ATK import of these GLBs, and a re-export of a real ATK GLB (whose colour attributes
     may arrive with another type or domain).
-  - The code fix (`_inside.py` `export_glb()`, `grb_blender_addon.py`) is the tool-fix session's,
-    routed by the hub. The docs note is in `docs/13` and the Blender bridge README's add-on
-    section, with a one-line check of a GLB's colour sets.
+  - The code fix (`_inside.py` `export_glb()`, `grb_blender_addon.py`) and its docs note (docs/13
+    step 10, the Blender bridge README's export bullet) are the tool-fix session's; see the
+    2026-12-01 tool-fix entry.
 
 ### INFERRED
 - docs/08's 259-of-259 TEAMMATE measurement is SylG5's. The 2026-09-16 entry names no machine; the

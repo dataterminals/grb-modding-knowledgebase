@@ -32,6 +32,9 @@ carries none.
 > **Verified (2026-08-14):** ATK v1.3.1 decompiled source (`ilspycmd -p`), plus a sweep of
 > **all 2,469 Skeleton resources across all 27 forges** in the install, read index-only out of
 > the `.forge` files and Oodle-decompressed. Nothing was written to the install.
+>
+> *Dated:* the 2,469 and 512 on this page come from that 2026-08-14 sweep, before the 2026-10-08
+> game update. On SylDesk after the 2026-10-08 update, `skeleton_reflex.py` reads **2,183** forge-entry skeletons, **386** of them with real constraint data. 2,183 is also the forge-level `Skeleton` count in the 2026-10-08 research-log entry; the 386 is from the 2026-12-01 tool-fix entry. The difference isn't broken down here.
 
 ### Every GRB skeleton carries a Reflex3 constraint slot
 
@@ -62,6 +65,8 @@ Immediately after the class hash comes an `int32` blob length
 | --- | --- | --- |
 | **8 bytes** | header only → **no bone physics** | 1,957 |
 | **> 8 bytes** | real per-bone constraints | **512** |
+
+*(2026-08-14 sweep, before the update. On SylDesk after it: 386 of 2,183.)*
 
 > ⚠️ **The 2,469 were forge entries, not all skeletons** *(2026-09-16, census of nested resources)*.
 > The sweep picked skeletons by forge-entry `Extension`, which sees only a container's *first*
@@ -455,7 +460,7 @@ collision toggle.**
 
 ## Where the physics actually lives (the corpus)
 
-512 skeletons carry constraints. The garment-relevant ones:
+512 skeletons carry constraints (2026-08-14 sweep; 386 of 2,183 on SylDesk after the 2026-10-08 update). The garment-relevant ones:
 
 | Skeleton | Blob | Why it matters |
 | --- | ---: | --- |
@@ -741,7 +746,7 @@ item / character BuildTable  (TP_PANT_Kilt, Tsec_IanBlake_Trench_Mcloth_MISSION,
 
 | Hash (dec) | Class | Present in GRB? |
 | ---: | --- | --- |
-| `2386539642` | **`Reflex3SkeletonConstraints`** | ✅ inline in every forge-entry skeleton (all 2,469); absent from 60 of the 285 skeletons that only occur nested *(2026-09-16)* |
+| `2386539642` | **`Reflex3SkeletonConstraints`** | ✅ inline in every forge-entry skeleton (all 2,469 in the 2026-08-14 sweep; 2,183 on SylDesk after the 2026-10-08 update); absent from 60 of the 285 skeletons that only occur nested *(2026-09-16)* |
 | `3558325132` | `ReflexSystem` | field read for GRB, but never inline in the 7 sampled skeletons |
 | `2507411529` | `Bone` | ✅ |
 | `2299544533` | `LiteRagdoll` | ✅ **637 nested resources, 88 distinct, all vanilla, never a container's first resource** — hence the old sweep's zero *(census 2026-09-16, night)*. A list of bone-attached capsules. Families: per-archetype `DamageTriggerRagdoll_*` on human entities; garment collider sets referenced by `Cloth` resources (e.g. `TP_WalkerCoat_Ragdoll`, 3,573 B, whose 13 upper-body capsules are the coat cloth's collider list); animals; drones and robots; raid-boss `*_ColContainer*`; a one-capsule set each for player and teammate. ATK's `SupportedGames` excludes GRB and its capsule layouts do not fit; the GRB layout is in the research-log entry |
