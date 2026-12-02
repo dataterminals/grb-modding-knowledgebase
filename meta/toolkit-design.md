@@ -244,8 +244,8 @@ has landed, in parallel with steps 4–5.
 - BuildTable read and write;
 - a GUI.
 
-**Timing.** Steps 1–5 touch most of `tools/`. They should start after the 2026-12-01 tool-fix branch
-has merged, and they should never overlap a session that is editing `tools/`.
+**Timing.** Steps 1–5 touch most of `tools/`. They start only after the 2026-12-01 tool-fix branch
+has merged (it merged on 2026-12-02), and they should never overlap a session that is editing `tools/`.
 
 ---
 

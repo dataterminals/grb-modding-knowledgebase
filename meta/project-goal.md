@@ -42,5 +42,7 @@ the KB has a long-term arc in three horizons:
 
 The rebind is the arc's current test case: a new mesh moving like a garment in game, which needs
 the research to be right and the tools to work. The same arc opens [`../README.md`](../README.md).
+Its planning pages are [`coverage-map.md`](coverage-map.md), [`textbook-outline.md`](textbook-outline.md),
+[`toolkit-census.md`](toolkit-census.md) and [`toolkit-design.md`](toolkit-design.md).
 
 **Next-session note:** when resuming, re-read this file first, then [`../docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and the research log. Orient work around **(A) rebind** and **(B) skeleton**, not parameter tuning.

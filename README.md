@@ -21,6 +21,8 @@ The KB's long-term arc has three horizons:
 2. **A textbook that teaches it.** The verified knowledge, put in an order a stranger can learn from.
 3. **Our own GRB-specific dev tooling.** ATK-like, but entirely ours. The stdlib readers and writers in [`tools/`](tools/README.md) are where it starts.
 
+The arc's planning pages: a [coverage map](meta/coverage-map.md) of GRB's subsystems and how much the KB knows about each, a [textbook outline](meta/textbook-outline.md), a [census of our tools](meta/toolkit-census.md), and a [design sketch](meta/toolkit-design.md) for the toolkit. All four were written on 2026-12-01 and are plans, not decisions.
+
 The current concrete objective inside that arc is the **poncho rebind** ([`meta/project-goal.md`](meta/project-goal.md)): give a new mesh an existing in-game garment's cloth physics. It steers the cloth and bone-physics work, but it is not the KB's only end goal. What is being worked on now, lane by lane, is in [`meta/next-session.md`](meta/next-session.md).
 
 ## What modding GRB actually is (the 60-second version)

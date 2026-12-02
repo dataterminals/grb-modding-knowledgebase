@@ -98,7 +98,7 @@ the whole project.
 
 **2026-08-14 changed which sub-lane is live.** Chasing an unrelated community question about
 ragdolls surfaced **Reflex3**, GRB's per-bone physics system: present in every skeleton, carrying
-real data in 512 of them, fully typed in ATK's source, and already used by vanilla to drive a
+real data in 512 of them (the 2026-08-14 sweep, before the update; SylDesk now reads 386 of 2,183), fully typed in ATK's source, and already used by vanilla to drive a
 **flowing trench coat** with bones instead of cloth. Because bones are re-bindable by
 weight-painting and cloth is not, **2B is now the shortest path to Sami's goal**. See
 [`reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md).
@@ -352,7 +352,9 @@ see [`reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-phys
 What changed:
 
 - **Every** GRB skeleton carries an inline `Reflex3SkeletonConstraints` (hash `2386539642`);
-  **512 of 2,469** hold real per-bone constraint data.
+  **512 of 2,469** hold real per-bone constraint data. That was the 2026-08-14 sweep, before the
+  2026-10-08 update; SylDesk after the update reads **386 of 2,183**
+  ([`reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md)).
 - The GRB blob header is `magic 0x12341234` + `version 3012000`, identical across all 512 — and it
   does **not** match ATK's Mirage constants, which is exactly why ATK stores it as an opaque
   Base64 blob instead of parsing it.
@@ -550,6 +552,15 @@ shape a player garment would copy.
        regenerate.
      - The torso under the placeholder may show a hole. The placeholder is a test object, not a
        garment.
+
+     **⚠️ Two checks disagree on the placeholder; decide which one holds before R2.**
+     `rebind_check --spec` passed it 24 of 24 (2026-11-29). With `--donor <the vanilla samFisher
+     top>`, `rebind_check` gives **FAIL**: 7 rig-driven bones that the top's weights reach carry no
+     weight from the placeholder. None of the seven has a name, in ATK's dictionary or in
+     `grb-bone-names.tsv`; the [first 2026-12-01 entry](research-log.md#entry--2026-12-01--the-reader-audits-code-follow-ups-tool-fixes-a-link-checker-an-export-default-that-was-right-and-colours-blender-stopped-exporting)
+     lists them as hash and hex (R3). *Verified:* both verdicts. *Inferred:* the seven are samFisher's
+     own dangle bones. Whether a new chain should be held to the donor's driven bones or to its own
+     spec is this lane's call. Nothing is known yet about what the game does with them unweighted.
 
      **How the Hill result changes this path.** *Sways:* a blob the game did not compile is read,
      so run R1, then R2. If R1 then hangs, the added bones or the kept keys are what was refused.

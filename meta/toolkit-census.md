@@ -18,8 +18,11 @@ we still hand to ATK, and what we do that ATK cannot.
 - **Each layer claim** was then checked by reading the function that implements it.
 - **Results quoted from self-tests** come from `tools/README.md` and the research log, with their dates.
   None was re-run for this page.
-- **The unmerged tool-fix branch** (`claude/vigilant-goldberg-017f95`, 13 commits on top of
-  `2e5ad2c`) changes a few rows. They are flagged ⟳ where they matter.
+- **The tool-fix branch** (`claude/vigilant-goldberg-017f95`, 13 commits on top of
+  `2e5ad2c`) changes a few rows. They are flagged ⟳ where they matter. It merged into `main` on
+  2026-12-02, so a ⟳ row describes `tools/` as it was before that merge; the
+  [first 2026-12-01 entry](research-log.md#entry--2026-12-01--the-reader-audits-code-follow-ups-tool-fixes-a-link-checker-an-export-default-that-was-right-and-colours-blender-stopped-exporting)
+  says what changed.
 
 > **Verified** means read from the code at `2e5ad2c`. **Inferred** is marked where it appears.
 

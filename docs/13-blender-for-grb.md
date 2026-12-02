@@ -144,8 +144,8 @@ undoable (`Ctrl+Z`), but know which way round it goes.
     Color* (default *Material*) and *Export All Vertex Colors* (default on). With those defaults,
     Blender 5.2.1 writes fake white `COLOR_0`/`COLOR_1` (and `COLOR_2` when the mesh has a
     material) ahead of the real sets. ATK reads colour set *n* from `COLOR_n` before `_COLOR_n`,
-    so it imports white (traced in the 2026-12-01 fact-check entry of
-    [`../meta/research-log.md`](../meta/research-log.md); ATK's lookup order is in its decompiled
+    so it imports white (traced in the 2026-12-01 (second) entry of
+    [`../meta/research-log.md`](../meta/research-log.md#fact-check-2026-12-01); ATK's lookup order is in its decompiled
     `AnvilGLTF.GetVertexColor`). The add-on's button and `grbblend.py` now export every colour
     set where ATK looks. The mesh's first colour attribute, in the order the Color Attributes
     panel lists them, goes out as `COLOR_0`, and the next ones as `_COLOR_1` … `_COLOR_4`. The

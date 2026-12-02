@@ -7800,7 +7800,7 @@ set as *info* ("GRB keeps 4"); 0 sets, or more than 5, are errors. The bridge's 
 > 5 threshold but no longer claims "GRB meshes carry up to 5".
 
 ### VERIFIED — Blender 4.2+ glTF export lost GRB's vertex colours; fixed
-- **Cause** (traced by the fact-check session, full table in the 2026-12-01 fact-check entry;
+- **Cause** (traced by the fact-check session, full table in the [2026-12-01 (second)](#fact-check-2026-12-01) entry;
   reproduced here): the exporter no longer has
   `export_colors`, so the bridge's `op_kwargs` dropped it without a word. The new defaults,
   `export_vertex_color='MATERIAL'` and `export_all_vertex_colors=True`, write fake white sets in
@@ -7888,7 +7888,7 @@ holding U+FE0F. The original parsed `--all` and never read it, so the flag is go
 ---
 
 <a id="fact-check-2026-12-01"></a>
-## Entry — 2026-12-01 — Fact-check: the reader audit's open facts, settled from ATK's source, the panel's data and the log
+## Entry — 2026-12-01 (second) — Fact-check: the reader audit's open facts, settled from ATK's source, the panel's data and the log
 
 **Trigger:** the 2026-11-30 (fourth) audit left a list of "facts the files can't settle". The
 maintainer accepted the hub's split of the follow-ups into three sessions (structure, this
@@ -8059,7 +8059,7 @@ wrote only to the scratchpad. Nothing was written to either install or to `D:\GR
     may arrive with another type or domain).
   - The code fix (`_inside.py` `export_glb()`, `grb_blender_addon.py`) and its docs note (docs/13
     step 10, the Blender bridge README's export bullet) are the tool-fix session's; see the
-    2026-12-01 tool-fix entry.
+    first 2026-12-01 entry, which is theirs.
 
 ### INFERRED
 - docs/08's 259-of-259 TEAMMATE measurement is SylG5's. The 2026-09-16 entry names no machine; the
@@ -8084,7 +8084,7 @@ names (above). Whether that is the community's "(2)" trick isn't known.
 
 ---
 
-## Entry — 2026-12-01 — The maintainer's calls on the reader audit, and the KB's long-term arc in its entry points
+## Entry — 2026-12-01 (third) — The maintainer's calls on the reader audit, and the KB's long-term arc in its entry points
 
 **Trigger:** on 2026-12-01 the maintainer accepted the recommendation on every judgement call the
 2026-11-30 (fourth) reader audit left open, and set the KB's long-term arc: research how GRB really
@@ -8184,7 +8184,7 @@ and one correction to it; and this entry. `linkcheck.py` reports 0 problems.
 
 ---
 
-## Entry — 2026-12-01 — A coverage map of the game, a textbook outline, and what ATK 1.3.1 really reads for GRB
+## Entry — 2026-12-01 (fourth) — A coverage map of the game, a textbook outline, and what ATK 1.3.1 really reads for GRB
 
 **Trigger:** the FTC hub's card for the long-term arc the maintainer set on 2026-12-01: keep
 researching how all of GRB works (horizon 1), and turn it into a textbook (horizon 2). This session
@@ -8262,7 +8262,7 @@ decompiled from SylDesk's `E:\Anvil Toolkit\AnvilToolkit.dll` into the session s
 ---
 
 <a id="toolkit-design-2026-12-01"></a>
-## Entry — 2026-12-01 — Toolkit census and design sketch: what our 37 tools own, where they repeat, and what ATK still does for us
+## Entry — 2026-12-01 (fifth) — Toolkit census and design sketch: what our 37 tools own, where they repeat, and what ATK still does for us
 
 **Trigger:** the FTC hub's card for the arc's third horizon (our own GRB-specific dev tooling, in the
 way ATK works). Design notes only: no code was written, and `tools/` was not changed, because a

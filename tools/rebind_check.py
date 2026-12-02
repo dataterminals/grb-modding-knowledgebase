@@ -321,7 +321,8 @@ def check_physics(skel_path, names, weighted_joints, rep, oodle_override=None,
     if not blob:
         rep.add("FAIL", f"No Reflex3 constraints in {os.path.basename(skel_path)}",
                 "This skeleton carries no bone physics, so there is nothing for a\n"
-                "rebound mesh to inherit. Only 512 of GRB's 2,469 skeletons do.\n"
+                "rebound mesh to inherit. Only a few hundred of GRB's skeletons do\n"
+                "(386 of 2,183 on one install after the 2026-10-08 update).\n"
                 "See reference/skeleton-reflex3-physics.md for ones that work.")
         return
 

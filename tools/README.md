@@ -19,7 +19,7 @@ the sections below walk through most of them.
 | [`prefetch_write.py`](#️-prefetch_writepy--give-new-or-overriding-entries-their-prefetch-records) | any forge | write | Prefetch records for new or overriding entries, copied from a donor forge |
 | [`atk_bridge.py`](#️-atk_bridgepy--call-atks-own-readers-from-python) | ATK | read | Calls ATK's own readers from Python, headless: mesh summaries, GLB export, the `--import` write-back check, BuildTable XML |
 | [`atk_hashes.py`](#-atk-hash-dictionary--turn-bone-numbers-into-bone-names) | ATK | read | Extracts ATK's name dictionary (276,087 names) to turn bone hashes into names |
-| `linkcheck.py` | the KB | read | Checks every relative link and `#anchor` in the KB's Markdown *(arrives with the 2026-12-01 tool-fix branch; see [the table at the end](#️-tools-documented-elsewhere))* |
+| [`linkcheck.py`](#️-tools-documented-elsewhere) | the KB | read | Checks every relative link and `#anchor` in the KB's Markdown |
 | [`cloth_inspect.py`](#-grb-cloth-inspector--what-is-this-cloth) (+ GUI) | cloth, lane 2A | read | Plain-language report on a cloth: its pieces, their cages, and the mesh each one drives |
 | [`motioncloth.py`](#-grb-cloth-inspector--what-is-this-cloth) | cloth, lane 2A | engine | The exact MotionCloth reader and writer the cloth tools share; round-trips byte for byte |
 | [`clothmap.py`](#-clothmappy--read-a-cloths-rendersim-mapping-and-prove-it) | cloth, lane 2A | read | Decodes a cloth's render↔sim mapping and proves it by rebuilding the visible mesh from the cage |
