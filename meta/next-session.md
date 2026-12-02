@@ -1,18 +1,20 @@
 # Next session
 
-> **🧭 Start here (2026-11-30).** The current map of the work is the lane table (*Six lanes*, after
-> the dated callouts below) and the latest research-log entries: 2026-11-29 (second) for lane 2B;
-> 2026-11-29 (third) and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30
-> for lane 1. Everything below is verified offline only: **nothing this repo's tools wrote for lanes
-> 2A, 2B or 4 has been loaded in game.** The staged keyboard tests, all on SylDesk, each need the
-> maintainer at the keyboard and their explicit yes:
+> **🧭 Start here (2026-12-01).** The current map of the work is the lane table (*Six lanes*,
+> below) and the latest research-log entries: 2026-11-29 (second) for lane 2B; 2026-11-29 (third)
+> and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30 for lane 1.
+> Everything below is verified offline only: **nothing this repo's tools wrote for lanes 2A, 2B or 4
+> has been loaded in game.** The staged keyboard tests, all on SylDesk, each need the maintainer at
+> the keyboard and their explicit yes. Run them in the [keyboard order](#keyboard-order-across-lanes-set-2026-12-01)
+> below, one at a time:
 >
 > | Test | Staged in (SylDesk) | Forge it repacks | Steps |
 > | --- | --- | --- | --- |
 > | 2A STEP 1 (S1a, S1b), E1, control C0 | `D:\GRB_Backups\2026-11-30_lane2a\` | `DataPC_patch_01` + `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` | lane 2, STEP 1 |
-> | 4 — MK1 riflemen get `Miter_Omniscience` | `D:\GRB_Backups\2026-11-30_lane4-omniscience\` | `DataPC_patch_01` (DB container, then forge) | lane 4, step 2 |
 > | 2B — Hill → R1 → R2 | `D:\GRB_Backups\2026-11-29_poncho-rig\` | `DataPC_Resources_patch_01` | lane 2B, step 2 |
+> | 4 — MK1 riflemen get `Miter_Omniscience` | `D:\GRB_Backups\2026-11-30_lane4-omniscience\` | `DataPC_patch_01` (DB container, then forge) | lane 4, step 2 |
 > | 6 — Bolivia w8 → block9t | `D:\GRB_Backups\2026-10-10_bolivia-world\` | `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01` (+ `.tbf`) | lane 6 |
+> | 5 — photo-mode recon | nothing to stage | none (runtime only) | lane 5 |
 >
 > **Never:** repack from `Extracted\DataPC_patch_01.forge.stale-2026-07-03\`; repack SylDesk's stale
 > `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` or
@@ -20,15 +22,33 @@
 > ATK's `Backups\` (the oldest state — pre-update on SylDesk) or from the July
 > `D:\GRB_KnownGood_ForgeBackup_2026-07-02\` copies (pre-update and modded). Lanes 2A and 4 repack the
 > same forge from the same folder: run one test at a time, each starting and ending on
-> `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. SylDesk's MaungaNui patch still carries
-> lane 6's W7, so "vanilla" in the 2A and 4 steps means the forges those tests touch.
+> `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. SylDesk's install is vanilla except
+> MaungaNui's split patch, which carries W7 (live since 2026-10-10). Where the 2A, 2B and 4 steps say
+> "vanilla", they mean the forges those tests touch.
+>
+> The dated callouts that used to sit between here and the lane table (2026-08-31 to 2026-11-30)
+> are in [*Provenance*](#provenance) at the end, text unchanged.
 
-*Rewritten 2026-08-09; lane 3 added 2026-08-24; refreshed 2026-09-09 to fold in the 2026-09-08
-round trip; **refreshed again 2026-09-16** — lane 4 (the gameplay/AI database) written down, lane
-2B's container blocker closed, and the claims a one-byte walker bug had propped up struck. The
-2026-07-03 version described only the cloth-rebind investigation, which has been parked since
-2026-07-09 while later sessions went somewhere else entirely. Every lane is written down now, so
-none of them gets lost again.*
+## Keyboard order across lanes (set 2026-12-01)
+
+One test in the install at a time: a test's take-out runs, and its end check passes, before the next
+test's put-in.
+
+1. **Lane 2A:** [STEP 1](#step-1--the-prerequisite-fork-still-un-run) (S1a, then S1b or C0 if S1a's
+   outcome calls for one) → E1.
+2. **Lane 2B:** Hill → R1 → R2 ([step 2](#step-2--the-real-work-via-a-andor-b)).
+3. **Lane 4:** MK1 riflemen get `Miter_Omniscience` ([step 2](#lane-4--the-gameplay--ai-database)).
+4. **Lane 6:** the Bolivia builds, w8 → w9c → block9 → block9c → apply `terrain_block9` → block9t
+   ([lane 6](#lane-6--the-bolivia-port-wildlands--breakpoint)).
+5. **Lane 5:** the photo-mode recon in game ([lane 5](#lane-5--runtime-the-photo-mode)).
+
+**Why 2A and 4 must never interleave:** both repack `DataPC_patch_01` from the same unpack folder,
+`Extracted\DataPC_patch_01.forge\`. A put-in from one lane left in that folder rides along in the
+other lane's repack, so neither launch would test one change. Each lane's steps start and end on
+`forge_inspect.py <forge> --folder <dir>` IN SYNC, with `DataPC_patch_01` hashing to the vanilla
+`754F960E…8D75`; finish one lane's take-out before the other lane's put-in. The other lanes don't share a forge with them:
+2B repacks the Resources patch, lane 6 the MaungaNui split patch (and the `.tbf` files for block9t),
+and lane 5 repacks nothing.
 
 **Read [`project-goal.md`](project-goal.md) first** — Sami's north star, verbatim, and still the
 reason this repo exists. Then the lane table and the latest entries named in *Start here* above.
@@ -53,430 +73,6 @@ entry "The container walker was one byte off" is still the one that corrects 202
 > ✅ **The tooling no longer cares** (2026-09-10). `atk_bridge.py` searches for ATK and for the
 > GRB install rather than hardcoding `D:` — `--atk <dir>` or `$GRB_ATK` to override. It had been
 > SylG5-only since it was written; `tools/blender/grbblend.py` always searched.
-
-> **🧊 New (2026-08-31): Blender is scriptable from the command line, and there is now a bridge
-> for it** — [`tools/blender/`](../tools/blender/README.md). `doctor`, `selftest`, `inspect`,
-> `transfer-weights`, `run`. Blender 5.2.1 LTS lives at
-> `D:\SteamLibrary\steamapps\common\Blender` (SylG5; on SylDesk `G:\…`). **This is lane-2B tooling**: a scripted, checkable
-> weight transfer is the Blender-side half of the bone-physics route. ~~The selftest passes on
-> synthetic data; **no real GRB mesh has been through it yet** — that is the next cheap
-> experiment.~~ **SUPERSEDED 2026-09-08** — the Walker coat has since been through the whole
-> bridge, twice; see the 2026-09-08 callout below. The selftest still passes, 7/7.
-
-> **⚙️ New (2026-09-01): ATK's format engine is CALLABLE from Python** —
-> [`tools/atk_bridge.py`](../tools/atk_bridge.py). The 2026-08-31 finding said the types were
-> *reflectable* and honestly flagged that nothing had been invoked. Now they have: ATK's own mesh
-> reader runs headless and **agrees with this repo's independent parser** on the Walker coat
-> (1816/3263 and 956/1631). Four gates, all silent when wrong — `Libs\` needs an `AssemblyResolve`
-> handler, `DataStorage.GlobalScimitarClassReader` must be populated before anything is constructed,
-> `Mesh.Read` swallows its own exceptions into a plausible-looking half-built object, and
-> `DataStorage.ActiveGame` silently reads as `BlackFlag` until something sets it *(4th found
-> 2026-09-09; `arm()` now handles it)*. **Three more are loud rather than silent, and all three
-> are WPF** — `MeshFromGLTF` shows a modal dialog for a GLB with no colours/UVs; `ToXml` needs an
-> **STA thread**; and `GameFileList` offers to *download* its file list unless
-> `Lists/<Game>.gfl` resolves from the **working directory**. `import_gltf` and `export_xml`
-> handle all three *(found 2026-09-09)*.
-> ~~⚠️ **`Failed` is not a success signal** (ATK wants one byte past the payload)~~ **RESOLVED
-> 2026-09-16 — that byte was our container slicer cutting off the payload's last byte; sliced
-> correctly, `Failed` is False with no pad.** The bridge still deliberately never touches `DataFile`
-> — its `Deserialize` writes to your install.
-> ⚠️ **It also corrected a fact this KB carried as VERIFIED since 2026-07-01:** GRB garment meshes
-> are **four-influence**, not two-bone. That matters directly to lane 2B's weight transfer.
-
-> **🧵 New (2026-09-01): the lane-2B pre-flight check exists** —
-> [`tools/rebind_check.py`](../tools/rebind_check.py). Point it at a physics-carrying skeleton and
-> your candidate GLB and it answers *does the new mesh's weight painting reach the bones Reflex3
-> actually drives?*, plus influences/coverage/UVs/vertex-colours. **It is the first thing here that
-> needs ATK and this repo's own decoders at once** — ATK reads meshes but is gated out of Reflex3;
-> `reflex3.py` reads Reflex3 but knows nothing about meshes.
-> **Do this before any in-game test**, then spend the launch. ~~Tested on five inputs including
-> the real Blender transfer output; **no real GRB garment has been through it**, because that
-> still needs an ATK GLB export.~~ **SUPERSEDED the same day** — the ATK export got automated
-> and a real garment went through it, which found two bugs, one of them a **false FAIL on
-> known-good input**. ⚠️ **Scope it with `--donor`.** Unscoped, it checks your mesh against *every*
-> bone the rig drives — hair, straps, other garments' bones — and fails a garment that is
-> correct.
-
-> **🔁 New (2026-09-08): the round trip RUNS, and ATK's cloth gate is dead as a route.** Three
-> things landed, and one of them closes a lead rather than opening one.
->
-> 1. **`AnvilGLTF.FromGLTF` was called for the first time.** One call is the whole import side — it
->    runs `LoadBoneNodes` and `MeshFromGLTF` itself. The Walker coat went out to GLB, came back in,
->    and was diffed against the original: **verts and faces round-trip exactly** (1816/3263). Three
->    deltas — bones **30 → 25** (the importer keeps only bones that carry weight), `VertexStride`
->    and `VertexBuffer` still `0` (the buffer isn't built until write, and `RemapBuffers` does
->    **not** rebuild it), and **`Col4ub` dropped** from the vertex format.
-> 2. **⛔ `SoftBody` is the wrong door, and the gate is LOAD-BEARING.** `SoftBody` *is* ATK's cloth
->    class, and GRB is absent from its `SupportedGames` — but appending GRB at runtime does not
->    open it, it produces **garbage**: `Read` takes the leading `int32` as a state count, gets
->    **257**, and runs off the end of a 436 KB file. AC-era `SoftBody` is a list of `ObjectPtr`
->    states; GRB cloth is a `ClothPackage` of section streams. **Don't spend time patching that
->    list**, at runtime or in the assembly. What survives is the **72 ungated
->    `Physics.MotionCloth.*` types**, which [`tools/motioncloth.py`](../tools/motioncloth.py)
->    already reads independently.
-> 3. **The mesh write-back loses a colour channel.** ~~`AnvilGLTF.MeshFromGLTF` rebuilds a
->    vertex with `ColorCount` **2** where the original had **3**; find why, and the write-back is
->    faithful.~~ **ANSWERED 2026-09-09, and it is worse than a colour channel — see the callout
->    below.**
->
-> ⚠️ **Two numbers `inspect` reports are upper bounds, not measurements.** ATK's writer emits all
-> five UV and all five colour channels unconditionally, padding the absent ones. The Walker coat's
-> GLB carries five of each; the **mesh** holds `UVCount = 1`, `ColorCount = 3`. Both are true.
->
-> ⚠️ **The phantom `Icosphere` is Blender's doing**, not the file's — its glTF importer
-> synthesises a bone-display mesh for every skinned GLB. `inspect` filters it as of 2026-09-08;
-> before that it raised a spurious *"no vertex colors"* warning on **every rigged GRB garment**,
-> i.e. on exactly the files it exists to validate.
->
-> 🖥️ **Blender is drivable live now**, not just headless: the official Blender Lab MCP add-on
-> (`bl_ext.lab_blender_org.mcp`) is installed alongside this repo's `grb_blender_addon`. The
-> Claude-side server was always running — the Blender-side add-on was the missing half, which is
-> why `localhost:9876` was closed.
-
-> **🎯 New (2026-09-09): the write-back does not reconstruct a vertex format — it NORMALISES
-> one.** This answers yesterday's blocker and replaces it with a sharper rule.
->
-> - **The dropped colour was an unset global.** `DataStorage.ActiveGame` is a `public static Game`
->   with **no initialiser**, and the sentinel `Game.Null` is **-1** — so unset it reads as
->   `(Game)0` = **`BlackFlag`**. Only ATK's GUI ever assigns it (`MainWindow`, `GameSelector`);
->   **68 files read it**. `MeshFromGLTF` is one, and its Black Flag branch carries
->   `if (Joints.Count != 0) Vertices[0].Color2 = null;` — which fires on every skinned GRB
->   garment. **Fixed:** [`atk_bridge.py`](../tools/atk_bridge.py)'s `arm()` now sets it. Treat this
->   as a **fifth silent gate** alongside the four already in that module's docstring.
-> - **⚠️ But do NOT read the round trip as a reconstruction.** With the game set, *every* skinned
->   GRB mesh comes back as **`ColorCount 3, UVCount 4`** regardless of what went in — measured on
->   four garments. Most GRB garments already sit at (3, 4), so the round trip *looks* lossless;
->   the Walker coat, at (3, **1**), is the one that exposed it. Symmetric with the export, which
->   pads all five channels unconditionally: **nothing in the GLB distinguishes a real channel from
->   a pad.**
-> - **⚠️ A second wrong-game trap sits on the write path.** `MeshFromGLTF` builds its Mesh with
->   `ScimitarClassReader.New(Game.BlackFlag, …)` and **never assigns `mesh.Version`**, while
->   `Mesh.WriteToFile` switches on `base.Version` in ten places. A re-imported mesh claims to be a
->   Black Flag mesh whatever the active game is. It is settable; set it.
-> - **✅ Three corrections reproduce the Walker coat exactly** — `ActiveGame = GRB`,
->   `mesh.Version = GRB`, and clear the padded `TEXCOORD_1..4` on vertex zero: format
->   `…_Tex2s_Joint4_Col4ub`, game id 1, **stride 36**, identical to what is stored on disk.
->   Note the middle step *widens* the stride to 48 before the trim brings it back — fixing the
->   game alone lands **further** from the truth than the bug did.
->
-> - **🛠️ There is now a tool for this.** `python atk_bridge.py <donor.data> --import new.glb`
->   runs the import, applies all three corrections and tells you whether the file would get the
->   donor's exact format and stride; exit 2 when it would not. It also survives a **sixth gate**
->   the other tools never hit — `MeshFromGLTF` opens a **WPF modal dialog** for a GLB with no
->   vertex colours or UVs, which kills a headless import outright. **Run this before any
->   write-back.**
->
-> **The rule to carry forward: take the target vertex format from the donor `.data`, never from
-> the round trip.** ⚠️ Still unwritten and unloaded — the format agrees with the original as
-> computed by ATK's own write path; no bytes were produced and nothing was tested in game.
->
-> Incidental: `RemapBuffers` rebuilds the vertex list from face traversal, so vertices no face
-> references are dropped (`Tsec_Madera_Coat_LOD0`: 12,502 → 12,498). A vertex-count check alone
-> will flag that as a loss; it isn't one.
-
-> **✅ New (2026-09-17): the lane-2B EDIT is proven on paper, and the donor rig has a shortlist.**
-> Two things landed, both read-only, neither needing the game.
->
-> 1. **ATK's XML round trip is byte-exact on BuildTables.** `XmlUtils.CompileXml(Stream) → byte[]`
->    is an in-memory XML→binary compiler with **no output path**, so the whole edit path runs
->    headless with nothing on disk to overwrite. **2,443 of 2,444** BuildTables in
->    `TEAMMATE_Template` export and recompile byte-identical — so row-component `Index` values do
->    survive, and the *"binary `BuildRow.Write` writes every Index as 0"* worry does not apply here.
->    A rig repoint changes only that handle's bytes; **adding** a `Skeleton` Handle costs exactly
->    **+25 B** — a component-count bump plus one 25-byte component, which confirms the row-component
->    layout from the *write* side — and the result reads back through ATK with `Failed=False`.
->    ⚠️ One table in 2,444 is lossy: a row component that **embeds an object** (`Type 0x150000`) is
->    exported as an empty `<BaseObjectPtr />` and loses its payload. `Skeleton`, `GraphicObject` and
->    `SoftBody` assignments are all `Handle` (`0x120000`) and unaffected. Round-trip an unfamiliar
->    table unmodified before editing it.
->    ⚠️ `Directory.SetCurrentDirectory` moves the **process** CWD — a relative `open(…, "w")` during
->    an `export_xml`/`prime_filelist` window writes into your **ATK install**.
->
-> 2. **117 of 148 physics rigs really do drive a mesh** — [`tools/rig_census.py`](../tools/rig_census.py),
->    47 s over `TEAMMATE_Template` + `PLAYER_Template`. The 2026-09-16 evening conclusion rested on
->    five rigs checked by hand; all 148 have now been checked, and it **softens**: no vanilla flowing
->    *coat* moves on bones, but `Addon_body_samFisher` drives a **torso garment** with 22 constrained
->    bones and zero weight on parents. *(2026-11-29: 22 record heads, 7 weighted, no chain, no type
->    21 — a back-of-torso deformation rig; see the "Sharpened" note under the lane table.)* The shortlist is in lane 2B step 2 below.
->    ⚠️ It also generalises the trench trap: three more rigs are assigned to garments that carry
->    **no** weight on their driven bones. **Assignment ≠ motion; weight painting is the real
->    assignment.**
->
-> ⚠️ Still arithmetic, not evidence: nothing was written, nothing was repacked, nothing was loaded.
-
-> **🧶 New (2026-09-18): the cloth wrap is DECODED, and vanilla ships a rebind.** Lane 2A had been
-> parked since July on two static blockers — the wrap record's "6-u16 weight encoding" and which render
-> vertex each record belongs to. Both are closed, and without a game launch.
->
-> - **A record is twelve quantized bytes:** `(u, v, h)` on a sim triangle for each of **position,
->   normal, tangent and binormal**, weights `(u, v, 1−u−v)`, height along the cage's vertex normals.
->   The table in front of the records is per render vertex (`0xFFFF` = skinned only), and records are
->   in render-vertex order.
-> - **Proven against the game's own meshes:** it rebuilds the real render mesh from the cage to a
->   median of **0.45 mm** across **87 cloth LODs / 489,472 vertices**. Every structural rule holds on
->   **all 156** bodies, and 1,716/1,716 block↔body cross-checks pass. Tool:
->   [`tools/clothmap.py`](../tools/clothmap.py).
-> - **ATK's "22 unmodelled sections" were this all along.** §4403–4410 are quantization headers plus
->   SIMD copies of the wrap's tangent/binormal bytes; §4374–4380/4386 hold one group **per mesh
->   mapping**, which answers why `MeshMappingsCount` exceeds the §4395 slots.
-> - **⭐ Kropotkine's trench coat is Blake's cloth, rebound.** The cage is byte-identical, and the
->   mapping is regenerated for Kropotkine's mesh. Ubisoft did Sami's operation in shipped content.
->
-> **Next, still no launch:** ~~write the encoder (new mesh + donor cage → mapping block + body sections),
-> then validate it by re-encoding vanilla~~ **Done 2026-11-29** (`clothbind.py`; see the 2026-11-29 callout): Walker, Blake and Bodark from their own meshes, compared
-> with the shipped bytes and geometry. Only then spend the launch — STEP 1 below is still the gate on
-> whether the game accepts a cloth we wrote.
-
-> **🧩 New (2026-09-20): the Reflex3 physics record is fully decoded, and a rig has a recipe.**
-> A self-delimiting parse of all 204 distinct blobs replaced the August scan, whose "204 of 205
-> exact" test was vacuous. The physics record is `BoneInfo (5 matrices) | 5 gated limit slots
-> (slide X/Y/Z in metres, two swing axes in radians) | 9 floats`; the floats read as mass\*,
-> spring\*, slide damping\*, `p3`, gravity 9.8, gravity factor\*, wind factor\*, 0, 0 (\* inferred).
-> The matrices are the bone's local bind (twice), the **parent's character-space frame** — a 90°
-> turn plus 0.964 m over the male body rig, exact for five rigs — and the swing rest frame (twice).
-> Bones can be referenced **by name string** (`Spine2`, `T_BackPack`); type 9's second byte is a
-> count; types 8 and 11 were hiding in the old tails; the scarf and NVG straps use a different
-> physics type (24). Hair strand, ponytail, kilt, backpack and trench recipes are tabulated in
-> [`reference/reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md) with an inferred
-> poncho recipe. Still open: `p3`, the type-9 body, whether the runtime reads the baked matrices.
-> **Nothing was written or launched.**
-
-> **🧱 New (2026-09-20, second): the wall is one step wide.** A content-hash diff of the live forges
-> against SylG5's pristine copies shows what the game already loads from other people's mods (SylG5's
-> install; on SylDesk the 2026-10-08 update reset the patch forges):
-> 37 resource types added or modified — among them **124 backpack rigs overridden by vanilla ID with
-> two bones moved and their 19–62 KB Reflex3 blobs intact** (*Sling Positions*), 65 weapon and
-> holster rigs as edited copies under new IDs, the three holster rigs with the holster bone
-> re-parented to `Hips`, twenty AI-database record types modified in place, and this repo's own
-> eleven July test cloths still live in base `DataPC.forge` with the game booting on them. **Zero
-> installed mods change a Reflex3 blob** *(2026-10-07: a published `grbmod`, SCUBA CoD, ships an edited
-> blob; community evidence, untested here)*. So for lane 2B everything is proven by proxy except one thing: a blob
-> the game did not compile. The generator's first test should change one swing limit in one rig the
-> install already overrides, and nothing else. Also: the GRB Mod Manager writes containers *without*
-> ATK's trailer, so unsigned no longer means vanilla.
-> [`reference/install-edit-classes.md`](../reference/install-edit-classes.md).
-
-> **🧷 New (2026-09-20, third): the writer exists.** `tools/reflex3_write.py` re-emits every one of
-> the install's 204 blobs byte-exact, edits swing/slide limits and the nine parameters by bone,
-> generates a physics-only blob from a JSON spec (regenerating the kilt and Casper hair from their
-> own fields reproduces every matrix to the float), and splices the result into the skeleton's
-> `.data` with both container blocks rebuilt and verified. The game is never touched. The first
-> write test — one swing limit in the Hill backpack rig SylG5's install already overrides — is one
-> command in lane 2B step 2 below.
-
-> **🦴 New (2026-09-21): skeleton authoring works, judged by ATK itself.** `tools/skeleton_bones.py`
-> appends bones to a GRB skeleton from a JSON spec (name, parent, local position). ATK cannot make a
-> skeleton from a Blender glTF, but its reader accepts ours and its writer re-serialises the result
-> **byte for byte** — on the kilt with an anchor and four 10 cm links added, and again after
-> `reflex3_write.py --generate` put four physics records on the chain. `ChildrenCount` is the subtree
-> size, not the direct-child count. The holster mods keep vanilla skeleton keys after re-parenting a
-> bone, so the keys are not checked against the hierarchy. **Everything a poncho rig needs can now be
-> written from one spec; nothing has been launched.**
-
-> **🔀 Reconciled (2026-09-22): the five callouts dated 2026-09-17 to 2026-09-20 above come from two
-> parallel lines.** SylDesk wrote the 2026-09-17 and 2026-09-18 ones, and SylG5 the three dated
-> 2026-09-20. Both started from the 2026-09-16 state, and neither saw the other. Where they meet:
->
-> - **The census holds on the new parser.** Re-run on the 2026-09-20 `reflex3.py`, it still finds
->   148 rigs, split 117 / 22 / 9, over 694 pairs. Eleven rigs' own counts moved, because the August
->   scan had invented two records and hidden the type-8/11 ones. See the 2026-09-22 research-log
->   entry.
-> - **Compare the poncho recipe against `Addon_body_samFisher` before generating one from nothing.**
->   It is the census's vanilla garment body on bones (22 constrained bones, 0 weight on parents), and
->   the 2026-09-20 recipe was drafted without it. **DONE 2026-11-29:** no chain, no type 21; it gave
->   the poncho a donor and a painting rule, not numbers.
-> - **The 2026-09-17 "nothing was loaded" is superseded** by 2026-09-20 (second): edited skeletons
->   carrying physics blobs already load. What remains is a blob the game did not compile, and the
->   first write test in lane 2B step 2 isolates exactly that.
-
-> **🎛️ New (2026-09-23): lane 4's first write test is staged, and a repack is now predictable.**
-> `tools/db_patch.py` replays ATK's container repack against the live forge (`--sync`), lists a
-> record's handles (`--record`), makes one type-checked repoint (`--repoint`) and diffs containers
-> after each repack (`--compare`). On SylG5 the DB unpack folder reproduces all 61,446 live records,
-> and with the edit in, a repack changes exactly one: MK1 riflemen get `Miter_Omniscience`. Steps in
-> lane 4 step 2. *(Those SylG5 steps were retired 2026-11-30; step 2 now holds the SylDesk restage.)* ⚠️ **Found on the way: ATK's automatic backups never refresh** (`AddDateToBackups`
-> off, the shipped default) — `Backups\` holds the oldest copy ATK made (SylG5: the 2023 originals;
-> SylDesk: a 2025-10-20 pre-update copy), and restoring it wipes every mod. Back up the live forge yourself, every time.
-
-> **🔀 Reconciled again (2026-10-03): the 2026-09-21, 09-22 (crowdfund) and 09-23 callouts were a
-> second parallel line.** SylG5 wrote them from the 2026-09-20 state, without the SylDesk merge just
-> above, which had been pushed that morning. They are rebased onto it, and every entry is kept in
-> date order. On the merged tree, `reflex3_write.py --selftest` is 204 of 204 byte-exact and every
-> tool compiles and imports. SylDesk's `reflex3.py` change is a refactor (`load_blob` split around
-> `blob_from_files`), and nothing the skeleton tool imports moved. **Not re-run:**
-> `skeleton_bones.py`'s ATK byte-for-byte check and `db_patch.py --sync`. *(Both re-run since:
-> 2026-11-29 (second) and 2026-11-30 (second).)* **Now possible:**
-> `db_patch.py`'s private forge-entry reader can give way to `forge_inspect.forge_entries`, which
-> arrived with the merge.
-
-> **🦙 New (2026-10-08): Wildlands is a second cloth corpus, and it has ponchos.** GRW is installed on
-> SylDesk at `D:\SteamLibrary\steamapps\common\Wildlands` (vanilla). It uses the same forge (v27),
-> and its containers are LZO with `uint16` block info. ATK has no GRW. **Its 378 cloths include two
-> ponchos** (`Cloth_UNP_ElYayo_Poncho`, `Cloth_bol_E_PonchoPlastic`). `motioncloth.py` round-trips
-> them byte for byte, and their section types are a strict subset of GRB's: 54 shared, 32 GRB-only,
-> the GRB-only ones being the whole quantized wrap among them. GRW stores the wrap as float
-> `SoftBodyVertexMapping` objects (ATK's Unity/Syndicate layout), so a GRW poncho comes with its
-> binding already computed. That makes it lane 2A's encoder input *and* a test oracle. **No
-> Reflex3 in any of 7,444 GRW skeletons**, so lane 2B gains nothing. Read-only; nothing written or
-> launched. See the 2026-10-08 research-log entry.
->
-> **Same day, later: the tools read Wildlands, and the mapping is proven.** `data_inspect.py`
-> decodes LZO containers and reads entries straight from a forge (`--forge`, `--extract`), and the
-> cloth tools follow. **`grw_mesh.py`** reads Wildlands meshes without ATK and writes OBJ.
-> `clothmap.py` decodes the Wildlands mapping (height + weights `(1−u−v, u, v)`) and rebuilds five
-> garments' meshes from their cages to **0.12–0.45 mm** median; a shuffled-pairing null scores
-> 452 mm. **⭐ Wildlands' plastic poncho runs on the ghillie top's cage, byte-identical, with a
-> mapping for the poncho's own mesh:** a vanilla poncho rebind. **Next:** the encoder (mesh + cage →
-> mapping), validated by regenerating these Wildlands mappings from geometry, and then GRB's
-> quantized form. **Done 2026-11-29** (`clothbind.py`). See the 2026-10-08 (third) entry; the (second) entry compares the two worlds.
->
-> **🧱 2026-10-09 (later): THE WALL MOVED, and our own writer had been building it.** The first
-> in-game tests of the day froze GRB at its splash. A control proved why: `reflex3_write` and
-> `clothwrap` wrote `0` in a container header field where Ubisoft writes `32768`. With that one
-> constant fixed, a 110 MB container **rebuilt by our tools loaded into a live world**, the first
-> time anything this repo wrote has run in game. **Every container written before the fix carried
-> the bug, July's staged STEP 1 cloths included; rebuild them before testing.** July's "a
-> single-patch cloth override hangs the load" is now better explained by this bug than by the
-> forge shadow. See the 2026-10-09 (fourth) research-log entry.
->
-> **🗺️ 2026-10-10: the start-world switch, tested.** Entry 0x800's first field set to
-> `GRN_GhostRoom` (header-fixed container): GRB's boot load stalls at **34 %**, before the main
-> menu. With `TGT_WorldMap` in the same field, it reaches the menu and loads Auroa. So the field
-> drives the boot world; ~~the Ghost Room is a stub with nothing to load~~ *(corrected the same day:
-> it is a small real world, so "nothing to stream" doesn't explain the stall, and it is not the menu
-> scene; 2026-10-10 (third))*. Next for the map question:
-> a world that *can* load. See the 2026-10-10 entry.
->
-> **🗺️ 2026-10-09: what loads `TGT_WorldMap`.** Entry **0x800** `Game Bootstrap Settings`
-> (`GameBootstrap`, in `DataPC` and its patch) names the start world in its first field and keeps a
-> name→World registry. Wildlands' 0x800 has the same shape, pointing at `GRN_WorldMap`. Both exes
-> also hardcode the IDs in one constructor. Cheapest in-game test, when the maintainer wants it:
-> repoint that first field at `GRN_GhostRoom` and see where the game starts. **Done 2026-10-09/10**
-> (the note above). See the 2026-10-09 entries.
-
-> **🧥 New (2026-11-29): the poncho rig exists as files, and samFisher was not what we thought.**
-> Lane 2B, on SylDesk, read-only on the game. Nothing was launched.
->
-> - **The comparison the 2026-09-22 reconciliation asked for is done.** `Addon_body_samFisher` has
->   **no type-21 record**. It is seven back-of-torso units: a type-19 driver that follows a blend of
->   the spine, a type-7 aim helper and a type-24 ball joint with its cone off. Only the seven ball
->   joints carry weight (the census's 5,105). It has no chains and no 9.8 anywhere. So it lends the
->   poncho a **donor and a painting rule, not numbers**. The limits stay the hair's.
->   [`reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md), Template 8 and *The
->   poncho rig*.
-> - **The rig is generated.** Six four-link strands under `Spine2` (30 bones, 24 type-21 records)
->   go into a copy of `Addon_body_samFisher` beside its own 22 records, which are kept byte for byte
->   (`reflex3_write.py --append`, new). **ATK's reader accepts it, and ATK's writer re-emits it byte
->   for byte**, as it does the vanilla rig. A placeholder poncho is weighted to the chain in Blender:
->   `rebind_check --spec` passes 24 of 24 bones (new flag), and ATK's importer would write the
->   donor top's own vertex format. [`examples/poncho-rig/`](../examples/poncho-rig/README.md).
-> - **⚠️ SylDesk's live DataPC, Resources and Bootstrap patch forges are post-update vanilla**
->   (2026-10-08); its MaungaNui patch still carries lane 6's W7. The Resources patch
->   holds no skeletons, so the "124 rigs overridden by ID" proof is SylG5's install. The Resources
->   unpack folder is stale.
-> - **Fixed on the way:** `rebind_check --donor` read joints at fixed bytes 24/28, which is wrong for
->   any stride-48 donor.
-> - **Next, at the keyboard:** Hill → R1 → R2, in lane 2B step 2 below. Files staged in
->   `D:\GRB_Backups\2026-11-29_poncho-rig\`. See the 2026-11-29 (second) research-log entry.
-
-> **🪡 New (2026-11-29): the mapping ENCODER exists, and it reproduces Ubisoft's own rebind.**
-> [`tools/clothbind.py`](../tools/clothbind.py) is `clothmap.py` in reverse. It binds a render mesh
-> to a donor cloth's cage and writes the mapping block, every MotionBody section that repeats it,
-> and the LOD's VisualMesh handle. **Verified, offline, against vanilla:**
->
-> - **Ubisoft's Bodark rebind, regenerated from Blake's cloth.** Given Kropotkine's mesh and Ubisoft's
->   bound set, the table, §4414, the cage and the VisualMesh ID come out identical, and 99.38 % of
->   triangles match. Ours rebuilds his mesh to 0.23 mm median (max 0.73), theirs to 0.42 (max 13.3).
-> - **The whole extracted GRB corpus re-encoded from its own meshes** (114 LODs): every result
->   re-reads cleanly and matches the shipped structure field for field. The triangle matches Ubisoft's
->   on 98.8 % of records (the rest are ties). Positions rebuild to 0.33 mm (median of medians)
->   against the shipped 0.44, and directions to 0.35–0.47° against 2.7–3.8°. The bytes themselves can't
->   match, because Ubisoft's values aren't an exact inverse of the mesh they shipped.
-> - **Wildlands regenerated too:** the plastic poncho on the ghillie top's cage gets 99.64 % of
->   Ubisoft's triangles (untied vertices) and rebuilds exactly, and so do two capes, two plates, the
->   El Yayo poncho, Carter Reeds' coat, the ghillie top and a skirt.
-> - **Decoded on the way:** §4389–4393 are each mapping group's own records (position, normal,
->   triangle index), §4414 is the per-record render index, and the LOD↔LOD groups rebuild the other
->   cage to 0.25 mm. The binormal's sign always follows `T × N` (114/114 LODs), so the mapping drops UV
->   handedness. Each LOD tail holds the render mesh's ID, and a rebind changes it.
->
-> **Not verified:** that GRB loads any of it (STEP 1 below, still the gate), and the bound set, which
-> is an authoring choice no rule recovers (`--bind near:0.03|all|mesh|donor`). ~~**Not built:**
-> putting a `.Cloth` whose length changed back into a `.data`.~~ **Built 2026-11-30:**
-> `clothwrap.py --pack`.
->
-> ~~⚠️ **This blocks STEP 1 as written:** `clothwrap.py`'s `.data` writer aborts on *every* input~~
-> **✅ Unblocked 2026-11-30 — see the 🧪 callout below.** All three steps of the old list are done
-> or staged: the writer is fixed, STEP 1 is rebuilt, and the kilt re-encode is staged as E1.
->
-> See the 2026-11-29 (third) research-log entry.
-
-> **🎯 New (2026-11-30): lane 4's first write test is restaged for SylDesk, and is one ATK unpack
-> from running.** The 2026-09-23 staging was for SylG5's modded install. SylDesk's live
-> `DataPC_patch_01.forge` is the post-2026-10-08-update vanilla file (byte-identical to the
-> 2026-10-09 backup). Its forge-level unpack folder still matches it entry for entry. The DB container
-> inside was never unpacked. The edit is built from the live container, is the same 5 bytes at @75,
-> and is staged with checksums in `D:\GRB_Backups\2026-11-30_lane4-omniscience\`. `--compare` predicts
-> exactly one changed record. New checks for the run: `forge_inspect.py --folder` (is ATK's forge
-> folder still the forge?) and `db_patch.py --compare` with a folder on one side (what a container
-> repack will do, before running it). Steps in lane 4 step 2. They start and end on a clean folder,
-> because lane 2A's STEP 1 repacks the same forge from it. **Also answered, offline:** what the
-> MK1/2/3 tier changes in the data (lane 4 item 3). See the 2026-11-30 (second) research-log entry.
-
-> **🧪 New (2026-11-30): lane 2A unblocked. STEP 1 and the encoder's first in-game test are staged,
-> not run.** Files: `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk). Its `README.md` has the keyboard
-> steps, and STEP 1 below has the summary. See the 2026-11-30 (third) research-log entry.
->
-> - **The `.data` writer is fixed and byte-exact on vanilla.** It now rebuilds both container blocks,
->   so a cloth can change length, and it compresses the way Ubisoft does: Mermaid SuperFast, a block
->   kept raw unless it shrinks by 10 %. An unchanged vanilla cloth `.data` comes back **identical to
->   the input file**. `clothwrap.py --selftest` passes 361 of 361 cases on 61 vanilla containers.
->   `--pack` puts a `clothbind` `.Cloth` into its donor's container.
-> - **Parked lead 8 is answered: no §4356 flag tracks §4414.** `MeshMappingsCount` equals the §4374
->   group count in 108 of 108 bodies, and `bind` now refuses a body where it doesn't.
-> - **`--gravity` had edited one of four copies** (§4357 and §4398 sit twice per body). Fixed.
-> - **New for the overrides:**
->   - The kilt cloths are in **neither** live patch forge, so the overrides are new entries, and each
->     patch forge needs their prefetch records (staged).
->   - The two base copies differ in two header bytes, so each family gets its own build, as
->     Ubisoft's Bodark override does.
->   - SylDesk's `Extracted\…Bootstrap_Split_patch_01.forge\` is stale and still holds July's broken
->     `90001`/`90002` cloths: move it aside and re-extract before any repack.
-
-> **📍 Where this left us (2026-09-09 — superseded; see *Start here* and the lane table).**
->
-> **What now works.** Export a real GRB garment to GLB, move weights in Blender, check the
-> result against the rig's physics bones, import it back through ATK, and be told whether the
-> file you would write is *structurally identical to the original* — all headless, all scripted,
-> all read-only. Four garments have been through it end to end.
->
-> **What that is NOT.** Nothing has been written into a `.data`. **No modified mesh and no
-> modified skeleton has ever been confirmed to load in GRB** — that wall has not moved since
-> July, and every tool built since assumes past it. "ATK's own arithmetic says the bytes would
-> match" is a much weaker claim than "the game accepted it", and the gap between them is the
-> whole remaining risk. **Moved since:** modded skeletons carrying physics blobs load (SylG5,
-> 2026-09-20 second), and a container rebuilt by our tools loaded into a world (2026-10-09/10).
->
-> **What to do next.** ~~Lane 2B step 1: get an ATK XML export of `PLAYER_Template`.~~
-> **DONE 2026-09-09**, and the answer moved the target: a rig assignment is **not** an
-> `EntityBuilder` field at all. `PLAYER_Template` reaches its rigs through a `BuildTable` named
-> **`PLAYER_SkelAddons`** (ID `1898138514560`), which it **shares with `TEAMMATE_Template`**.
-> ~~The new step 1 is: find where that BuildTable lives.~~ **FOUND, same day.** It is a
-> `BuildTable` resource **inside the `TEAMMATE_Template.data` container** — verified in bytes at
-> offset 94,195 of the patch copy. ~~**The new blocker is our own code:** `data_inspect.py`
-> mis-parses that container, so the resource cannot yet be read or exported. See step 1c below.~~
-> **CLOSED 2026-09-16.** The walker was one byte off: it never skipped the FileHeader byte between a
-> resource's name and its payload. Fixed from ATK's source, `TEAMMATE_Template` walks to its last
-> byte as 2,451 resources (3,963 live), and `PLAYER_SkelAddons` exports to XML headlessly
-> (`atk_bridge.py … --xml out.xml --resource PLAYER_SkelAddons`).
->
-> **And reading it moved the target again.** `PLAYER_SkelAddons` holds five **player-wide** rigs
-> (FakeGun, ENVInfluence, Props, `Regular_Male_Reflex_SklAdd`, a default holster). **A garment's rig
-> is assigned from the garment's own build table:** the kilt from `TP_PANT_Kilt` (Index 10), the
-> scarf from eight mask/head tables, and Blake's flowing trench coat from
-> `Tsec_IanBlake_Trench_Mcloth_MISSION` (Index 4). Two mods installed on SylG5, Bison Belt and Tactical Human
-> Set, already assign rigs per item this way, in files that byte-match the live container. The next
-> step is lane 2B step 2 below, retargeted.
 
 ---
 
@@ -727,8 +323,8 @@ has never been validly tested.
 **(A) Cloth→mesh REBIND** (the render↔sim remap). The hard, long-standing problem — see
 [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md). The cloth is welded to the
 coat's vertices; a poncho needs its binding recomputed. ~~Blocked on cracking the wrap/binding
-encoding **and** on STEP 1.~~ **The encoding is cracked (2026-09-18)** — see the callout at the top and
-`tools/clothmap.py`. STEP 1 is now the only blocker between a written mapping and the game. The
+encoding **and** on STEP 1.~~ **The encoding is cracked (2026-09-18)** — see the 2026-09-18 callout in
+[*Provenance*](#provenance) and `tools/clothmap.py`. STEP 1 is now the only blocker between a written mapping and the game. The
 encoder exists and is validated against vanilla (`clothbind.py`, 2026-11-29); E1 is its first
 in-game test.
 
@@ -745,8 +341,10 @@ in-game test.
 > `GenerateVisualMapping`, whose unsigned area ratios can't express GRB's negative weights and
 > heights; `clothbind.py` keeps the idea and solves it exactly.)*
 
-**(B) The `.skeleton` bone-physics path — ⭐ START HERE. As of 2026-08-14 this has a name, a
-format, and a vanilla exemplar.** Sami's key lead: GRB's `.skeleton` secondary-motion **transfers
+**(B) The `.skeleton` bone-physics path.** ~~⭐ START HERE.~~ *(2026-08-14 framing, struck
+2026-12-01: STEP 1 runs first, and the order across lanes is the
+[keyboard order](#keyboard-order-across-lanes-set-2026-12-01) at the top.)* **As of 2026-08-14 this
+has a name, a format, and a vanilla exemplar.** Sami's key lead: GRB's `.skeleton` secondary-motion **transfers
 to new meshes via weight-paint**, and **ATK can read GRB skeletons** (unlike cloth). That system is
 called **Reflex3**, and it is now characterized —
 see [`reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md).
@@ -842,7 +440,8 @@ shape a player garment would copy.
      ```
      The pack body of the Hill backpack (mass 5, normally ±2°) gets ±30°. **On SylDesk, do step 0
      of the poncho-rig tests below first** (move the stale unpack folder aside, re-extract, back up,
-     and check `forge_inspect.py <forge> --folder <dir>` reports IN SYNC). Drop the file as
+     and check `forge_inspect.py <forge> --folder <dir>` reports IN SYNC), and take the file out with
+     the same block afterwards. Drop the file as
      `1_-_…` into `Extracted\DataPC_Resources_patch_01.forge\`, **back up the live Resources
      patch forge** (SylG5: 36.9 GB, modded; SylDesk: 176,390,144 B vanilla), repack in ATK, launch, wear the Hill
      backpack with straps and sprint. **If the pack sways: a blob the game did not compile loads,
@@ -875,6 +474,44 @@ shape a player garment would copy.
      - The rig lives in base `DataPC.forge` and `DataPC_TGT_WorldMap_Bootstrap_Split.forge`, as
        identical copies, and in no patch forge. Overriding it from the Resources patch alone is the
        *Sling Positions* precedent: the Hill rig is shadowed the same way.
+
+     **Put in, take out: every 2B test (Hill, R1, R2) starts and ends here.** Lane 4's shape, on the
+     Resources patch. GRB and ATK closed, from the repo root:
+
+     ```powershell
+     $G  = "H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
+     $F  = "$G\DataPC_Resources_patch_01.forge"
+     $XR = "$G\Extracted\DataPC_Resources_patch_01.forge"         # ATK's forge-level unpack folder
+     $ST = "D:\GRB_Backups\2026-11-29_poncho-rig"                  # staged files and SHA256SUMS.txt
+     # first time only: move the pre-update folder aside (don't delete it), then unpack the live forge fresh in ATK
+     Rename-Item $XR "DataPC_Resources_patch_01.forge.stale-pre-2026-10-08"
+     # clean start?
+     python tools\forge_inspect.py $F --folder $XR                 # IN SYNC
+     (Get-FileHash $F).Hash                                        # 8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF
+     # back up the live forge YOURSELF (first time; afterwards check the copy still hashes the same)
+     New-Item -ItemType Directory -Force "$ST\live_backup" | Out-Null
+     Copy-Item $F "$ST\live_backup\"
+     (Get-FileHash "$ST\live_backup\DataPC_Resources_patch_01.forge").Hash   # the same 8C295AFD...
+     ```
+
+     - **Put in, one test at a time.** Check the staged file against `$ST\SHA256SUMS.txt`, then copy
+       it in: Hill is `Copy-Item "$ST\H_hill\1_-_BP_wStraps_Hill_MEDIUMVEST.data" $XR`; R1 is
+       `Copy-Item "$ST\R1_rig\1_-_Addon_body_samFisher.data" $XR`; R2 is R1's file plus the
+       `1_-_Tpri_Top_SamFisher_LOD0.data` made in ATK's GUI (keep a copy in `$ST\R2_mesh\`). Repack
+       the forge in ATK. Then `forge_inspect.py $F --folder $XR` → **IN SYNC** (the repacked forge is
+       exactly the folder, so the file landed), and the forge no longer hashes to `8C295AFD…`. Launch.
+     - **Take out, after every test, GRB closed:**
+
+       ```powershell
+       Copy-Item "$ST\live_backup\DataPC_Resources_patch_01.forge" $G
+       Remove-Item "$XR\1_-_BP_wStraps_Hill_MEDIUMVEST.data", "$XR\1_-_Addon_body_samFisher.data", "$XR\1_-_Tpri_Top_SamFisher_LOD0.data" -ErrorAction SilentlyContinue
+       python tools\forge_inspect.py $F --folder $XR               # IN SYNC: clean end
+       (Get-FileHash $F).Hash                                      # 8C295AFD... again
+       ```
+
+       Undo by copying back, not through ATK: an ATK repack writes its own layout, so the forge would
+       not hash back to `8C295AFD…`, and the next clean start would stop on it. A hang is taken out the
+       same way, after `taskkill /F /T`.
 
      **R1 — the rig alone.** Drop `D:\GRB_Backups\2026-11-29_poncho-rig\R1_rig\1_-_Addon_body_samFisher.data`
      (6,595 B, SHA-256 `8144d384…697220c`) into the fresh `Extracted\DataPC_Resources_patch_01.forge\`.
@@ -921,6 +558,19 @@ shape a player garment would copy.
      Mirage-style source records. *Loads but the pack is rigid:* the values are ignored or cached
      somewhere else. R1 is still a useful load test, but expect R2's panels to be rigid. Check that
      the Hill entry really reached the forge before you blame the runtime.
+
+     **A cheaper fallback confirmation: SCUBA CoD** ([research log, 2026-10-07](research-log.md#entry--2026-10-07--a-grbmod-package-read-end-to-end-new-items-by-merge-ops-an-edited-reflex3-blob-and-the-prefetch-table-decoded)).
+     It is a published `grbmod` (Nexus 2164) whose vest rig, `BP_Scuba_TubeRig_P3`, is vanilla
+     `BP_TacTailor_HydrAdvPack_MEDIUMVEST` with two Reflex3 values changed: `p3` 0 → 0.5 on two
+     physics records. That is a blob the game did not compile, made by someone else, so it answers the
+     Hill question without our writer. The entry's recipe: install it on a backed-up install, look at
+     the vest's hose, then set the two values back to 0 and compare. ⚠️ It is cheaper to make, not to
+     run. GRB Mod Manager 1.15.7 installs it by repacking `DataPC_patch_01`,
+     `DataPC_Resources_patch_01` and the Bootstrap patch itself, so it touches lanes 2A's, 2B's and
+     4's forges at once: run it outside their tests, from your own backups, and take all three out
+     with their IN SYNC checks. It was read on SylG5 before the 2026-10-08 update, and what `p3` does
+     is not known, so a visible difference is not guaranteed. *Community evidence only; nothing here
+     has run it.*
    - **Then add one row component to a wearable garment's table**, pointing a `Skeleton` Handle at a
      physics-carrying rig and copying `TP_PANT_Kilt` (Index 10) or
      `Tsec_IanBlake_Trench_Mcloth_MISSION` (Index 4). Vanilla tables declare a same-typed column
@@ -1473,12 +1123,66 @@ crash at a collision build points at physics. `terrain_block9` rewrites GRB's `.
 reverts byte for byte, and a vanilla copy with checksums is in `tbf_vanilla\`, but applying it needs
 the maintainer's explicit OK.
 
-> ⚠️ **The install is not vanilla here (checked 2026-11-30, file metadata only).** SylDesk's live
-> `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is 829,652,992 B and was written 2026-10-10
-> 14:06. That is W7, not the 779,780,096 B vanilla copy in the backup folder. The `.tbf` files are
-> untouched (2025-09-30). Restore the vanilla forge if the maintainer wants to play normally.
-> Hash-check the live forge before staging the next build. W8 was left staged in the ATK unpack
-> folder on 2026-10-10, so compare that folder with `w8\` before repacking.
+> ⚠️ **SylDesk's install is vanilla except MaungaNui's split patch, which carries W7 (live since
+> 2026-10-10; checked 2026-11-30, file metadata only).** The live
+> `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is 829,652,992 B, written 2026-10-10 14:06:
+> W7, not the 779,780,096 B vanilla copy in the backup folder (SHA-256 `20BA95E3…8638`, re-hashed
+> 2026-12-01). The `.tbf` files are untouched (2025-09-30). **W7 is this lane's clean state:** every
+> test below starts and ends on it. W8 has sat staged in the ATK unpack folder since 2026-10-10; the
+> first clean start takes it out.
+
+**Put in, take out: every build starts and ends on W7.** Lane 4's shape. A build is a set of drop-in
+files for the MaungaNui patch's unpack folder. The vanilla patch has 1,404 entries, with the
+prefetch table (145) at position 1403 (read from the vanilla copy's index, 2026-12-01). So a build
+overwrites `1403_-_PrefetchingFileInfos.PrefetchInfo` and adds everything from `1404_-_` up: the
+host cell `Cell45147_DataBlock`, then the new entries (`tools/grw_cell.py` numbers them that way).
+Copy only the `*_-_*` files: `w9c` and the three block builds also hold a `_build.log` and one or
+two `_…_snapshot.py` files, which `--folder` would report as extra (`w7` and `w8` hold entries only). GRB and ATK closed, from the repo
+root:
+
+```powershell
+$G  = "H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint"
+$F  = "$G\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge"
+$XM = "$G\Extracted\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge"   # ATK's forge-level unpack folder
+$ST = "D:\GRB_Backups\2026-10-10_bolivia-world"
+# 1. the folder back on W7: every build entry out (1404 and up), then W7's files in (the first time, this takes W8 out)
+Get-ChildItem $XM -File | Where-Object { $_.Name -match '^(\d+)_-_' -and [int]$Matches[1] -ge 1404 } | Remove-Item
+Copy-Item "$ST\w7\*_-_*" $XM
+# 2. clean start?
+python tools\forge_inspect.py $F --folder $XM      # IN SYNC
+(Get-FileHash $F).Hash                             # the W7 hash (the first backup records it)
+# 3. back up the live W7 forge YOURSELF (first time; afterwards check the copy still hashes the same)
+New-Item -ItemType Directory -Force "$ST\live_w7_backup" | Out-Null
+Copy-Item $F "$ST\live_w7_backup\"
+(Get-FileHash "$ST\live_w7_backup\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge").Hash
+```
+
+1. **Clean start.** `NOT IN SYNC` at the `# 2.` check means `w7\` is not exactly what the forge
+   holds, or the vanilla part of the folder drifted. Stop, rename `$XM` aside, unpack the live forge
+   fresh in ATK and re-run the check. The KB has no W7 hash yet: the first backup records it, so write it in
+   here, and every later check compares with it.
+2. **Put in a build** (`$B` = `w8`, `w9c`, `block9`, `block9c` or `block9t`):
+   `Get-ChildItem $XM -File | Where-Object { $_.Name -match '^(\d+)_-_' -and [int]$Matches[1] -ge 1404 } | Remove-Item`,
+   then `Copy-Item "$ST\$B\*_-_*" $XM`. Repack the MaungaNui split patch in ATK. Then
+   `forge_inspect.py $F --folder $XM` → **IN SYNC** (the build landed) and the forge no longer hashes
+   to W7's. Launch.
+   - **block9t only, and only with the maintainer's explicit OK:** first
+     `python tools\tbf_patch.py apply "$ST\terrain_block9" --backup-dir "$ST\tbf_vanilla"`. It
+     rewrites GRB's three `PCtgt_terrainlin*.tbf` files and refuses to run unless the backup matches
+     the vanilla SHA-256s in `tbf_vanilla\SHA256SUMS.txt`.
+3. **Take out, after every build, GRB closed:**
+
+   ```powershell
+   Copy-Item "$ST\live_w7_backup\DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge" $G
+   Get-ChildItem $XM -File | Where-Object { $_.Name -match '^(\d+)_-_' -and [int]$Matches[1] -ge 1404 } | Remove-Item
+   Copy-Item "$ST\w7\*_-_*" $XM
+   python tools\forge_inspect.py $F --folder $XM   # IN SYNC: clean end
+   (Get-FileHash $F).Hash                          # W7's hash again
+   ```
+
+   After block9t, also `python tools\tbf_patch.py revert "$ST\terrain_block9" --backup-dir "$ST\tbf_vanilla"`,
+   then check the three `.tbf` hashes against `tbf_vanilla\SHA256SUMS.txt`. Undo by copying back,
+   not through ATK, for the same reason as lane 4: an ATK repack would not hash back to W7.
 
 ---
 
@@ -1641,6 +1345,18 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
     `.Cloth`, in the same row as the `GraphicObject` Handle for the mesh it simulates (Walker coat
     sub-table: SoftBody @7 + GraphicObject @8; trench coats: @5 + @1). Still open: whether the render
     mesh must carry `IsGeneratedFromCloth` + a matching `ClothEditorDataClothID`.
+11. **Test in a fresh `_patch_02` forge instead of repacking `_patch_01`** (a lead from the
+    [2026-10-04 entry](research-log.md#entry--2026-10-04--how-grbexe-finds-forges-patch-slots-are-a-wildcard-any-number-and-a-higher-number-wins)).
+    GRB.exe mounts every `*_patch_<N>*.forge` beside its base and ranks it by N, so a `_patch_02`
+    should outrank every `_patch_01` (read from the loader of SylG5's pre-update exe,
+    `ChangeList:7793716`; whether the 2026-10-08 update shipped a new exe is open). ATK's author
+    reports a working Resources `_patch_02` in which only the MetaFile's CL values had to differ;
+    another modder's renamed copy, with the MetaFile unedited, hung. **Untested here whether the
+    game loads one.** If it does, a test lives in a forge of its own, so taking it out becomes
+    deleting one file, and `_patch_01` and its unpack folder never change. *(Inferred.)* The cheapest
+    probe the entry names: a tiny `DataPC_Resources_patch_02.forge` holding one visible texture
+    override, its GMF copied from `Resources_patch_01` and a matching 145, watched with Process
+    Monitor. Needs the maintainer's go-ahead.
 
 ---
 
@@ -1714,3 +1430,443 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
 - Don't edit one localization container and assume you're done. English (US) is split across
   **seven**, items may appear in more than one, and a partial edit silently fails. And `&` must be
   `&amp;` — a raw ampersand corrupts the file.
+
+---
+
+## Provenance
+
+The dated callouts that used to open this file, moved here on 2026-12-01 with their text unchanged.
+Each also has a research-log entry. Inside them, "above" and "below" mean their old place, between
+*Start here* and the lane table; the lanes, STEP 1 and lane 2B step 2 they point to all sit above
+this section now. The file's own history comes first.
+
+*Rewritten 2026-08-09; lane 3 added 2026-08-24; refreshed 2026-09-09 to fold in the 2026-09-08
+round trip; **refreshed again 2026-09-16** — lane 4 (the gameplay/AI database) written down, lane
+2B's container blocker closed, and the claims a one-byte walker bug had propped up struck. The
+2026-07-03 version described only the cloth-rebind investigation, which has been parked since
+2026-07-09 while later sessions went somewhere else entirely. Every lane is written down now, so
+none of them gets lost again.*
+
+> **🧊 New (2026-08-31): Blender is scriptable from the command line, and there is now a bridge
+> for it** — [`tools/blender/`](../tools/blender/README.md). `doctor`, `selftest`, `inspect`,
+> `transfer-weights`, `run`. Blender 5.2.1 LTS lives at
+> `D:\SteamLibrary\steamapps\common\Blender` (SylG5; on SylDesk `G:\…`). **This is lane-2B tooling**: a scripted, checkable
+> weight transfer is the Blender-side half of the bone-physics route. ~~The selftest passes on
+> synthetic data; **no real GRB mesh has been through it yet** — that is the next cheap
+> experiment.~~ **SUPERSEDED 2026-09-08** — the Walker coat has since been through the whole
+> bridge, twice; see the 2026-09-08 callout below. The selftest still passes, 7/7.
+
+> **⚙️ New (2026-09-01): ATK's format engine is CALLABLE from Python** —
+> [`tools/atk_bridge.py`](../tools/atk_bridge.py). The 2026-08-31 finding said the types were
+> *reflectable* and honestly flagged that nothing had been invoked. Now they have: ATK's own mesh
+> reader runs headless and **agrees with this repo's independent parser** on the Walker coat
+> (1816/3263 and 956/1631). Four gates, all silent when wrong — `Libs\` needs an `AssemblyResolve`
+> handler, `DataStorage.GlobalScimitarClassReader` must be populated before anything is constructed,
+> `Mesh.Read` swallows its own exceptions into a plausible-looking half-built object, and
+> `DataStorage.ActiveGame` silently reads as `BlackFlag` until something sets it *(4th found
+> 2026-09-09; `arm()` now handles it)*. **Three more are loud rather than silent, and all three
+> are WPF** — `MeshFromGLTF` shows a modal dialog for a GLB with no colours/UVs; `ToXml` needs an
+> **STA thread**; and `GameFileList` offers to *download* its file list unless
+> `Lists/<Game>.gfl` resolves from the **working directory**. `import_gltf` and `export_xml`
+> handle all three *(found 2026-09-09)*.
+> ~~⚠️ **`Failed` is not a success signal** (ATK wants one byte past the payload)~~ **RESOLVED
+> 2026-09-16 — that byte was our container slicer cutting off the payload's last byte; sliced
+> correctly, `Failed` is False with no pad.** The bridge still deliberately never touches `DataFile`
+> — its `Deserialize` writes to your install.
+> ⚠️ **It also corrected a fact this KB carried as VERIFIED since 2026-07-01:** GRB garment meshes
+> are **four-influence**, not two-bone. That matters directly to lane 2B's weight transfer.
+
+> **🧵 New (2026-09-01): the lane-2B pre-flight check exists** —
+> [`tools/rebind_check.py`](../tools/rebind_check.py). Point it at a physics-carrying skeleton and
+> your candidate GLB and it answers *does the new mesh's weight painting reach the bones Reflex3
+> actually drives?*, plus influences/coverage/UVs/vertex-colours. **It is the first thing here that
+> needs ATK and this repo's own decoders at once** — ATK reads meshes but is gated out of Reflex3;
+> `reflex3.py` reads Reflex3 but knows nothing about meshes.
+> **Do this before any in-game test**, then spend the launch. ~~Tested on five inputs including
+> the real Blender transfer output; **no real GRB garment has been through it**, because that
+> still needs an ATK GLB export.~~ **SUPERSEDED the same day** — the ATK export got automated
+> and a real garment went through it, which found two bugs, one of them a **false FAIL on
+> known-good input**. ⚠️ **Scope it with `--donor`.** Unscoped, it checks your mesh against *every*
+> bone the rig drives — hair, straps, other garments' bones — and fails a garment that is
+> correct.
+
+> **🔁 New (2026-09-08): the round trip RUNS, and ATK's cloth gate is dead as a route.** Three
+> things landed, and one of them closes a lead rather than opening one.
+>
+> 1. **`AnvilGLTF.FromGLTF` was called for the first time.** One call is the whole import side — it
+>    runs `LoadBoneNodes` and `MeshFromGLTF` itself. The Walker coat went out to GLB, came back in,
+>    and was diffed against the original: **verts and faces round-trip exactly** (1816/3263). Three
+>    deltas — bones **30 → 25** (the importer keeps only bones that carry weight), `VertexStride`
+>    and `VertexBuffer` still `0` (the buffer isn't built until write, and `RemapBuffers` does
+>    **not** rebuild it), and **`Col4ub` dropped** from the vertex format.
+> 2. **⛔ `SoftBody` is the wrong door, and the gate is LOAD-BEARING.** `SoftBody` *is* ATK's cloth
+>    class, and GRB is absent from its `SupportedGames` — but appending GRB at runtime does not
+>    open it, it produces **garbage**: `Read` takes the leading `int32` as a state count, gets
+>    **257**, and runs off the end of a 436 KB file. AC-era `SoftBody` is a list of `ObjectPtr`
+>    states; GRB cloth is a `ClothPackage` of section streams. **Don't spend time patching that
+>    list**, at runtime or in the assembly. What survives is the **72 ungated
+>    `Physics.MotionCloth.*` types**, which [`tools/motioncloth.py`](../tools/motioncloth.py)
+>    already reads independently.
+> 3. **The mesh write-back loses a colour channel.** ~~`AnvilGLTF.MeshFromGLTF` rebuilds a
+>    vertex with `ColorCount` **2** where the original had **3**; find why, and the write-back is
+>    faithful.~~ **ANSWERED 2026-09-09, and it is worse than a colour channel — see the callout
+>    below.**
+>
+> ⚠️ **Two numbers `inspect` reports are upper bounds, not measurements.** ATK's writer emits all
+> five UV and all five colour channels unconditionally, padding the absent ones. The Walker coat's
+> GLB carries five of each; the **mesh** holds `UVCount = 1`, `ColorCount = 3`. Both are true.
+>
+> ⚠️ **The phantom `Icosphere` is Blender's doing**, not the file's — its glTF importer
+> synthesises a bone-display mesh for every skinned GLB. `inspect` filters it as of 2026-09-08;
+> before that it raised a spurious *"no vertex colors"* warning on **every rigged GRB garment**,
+> i.e. on exactly the files it exists to validate.
+>
+> 🖥️ **Blender is drivable live now**, not just headless: the official Blender Lab MCP add-on
+> (`bl_ext.lab_blender_org.mcp`) is installed alongside this repo's `grb_blender_addon`. The
+> Claude-side server was always running — the Blender-side add-on was the missing half, which is
+> why `localhost:9876` was closed.
+
+> **🎯 New (2026-09-09): the write-back does not reconstruct a vertex format — it NORMALISES
+> one.** This answers yesterday's blocker and replaces it with a sharper rule.
+>
+> - **The dropped colour was an unset global.** `DataStorage.ActiveGame` is a `public static Game`
+>   with **no initialiser**, and the sentinel `Game.Null` is **-1** — so unset it reads as
+>   `(Game)0` = **`BlackFlag`**. Only ATK's GUI ever assigns it (`MainWindow`, `GameSelector`);
+>   **68 files read it**. `MeshFromGLTF` is one, and its Black Flag branch carries
+>   `if (Joints.Count != 0) Vertices[0].Color2 = null;` — which fires on every skinned GRB
+>   garment. **Fixed:** [`atk_bridge.py`](../tools/atk_bridge.py)'s `arm()` now sets it. Treat this
+>   as a **fifth silent gate** alongside the four already in that module's docstring.
+> - **⚠️ But do NOT read the round trip as a reconstruction.** With the game set, *every* skinned
+>   GRB mesh comes back as **`ColorCount 3, UVCount 4`** regardless of what went in — measured on
+>   four garments. Most GRB garments already sit at (3, 4), so the round trip *looks* lossless;
+>   the Walker coat, at (3, **1**), is the one that exposed it. Symmetric with the export, which
+>   pads all five channels unconditionally: **nothing in the GLB distinguishes a real channel from
+>   a pad.**
+> - **⚠️ A second wrong-game trap sits on the write path.** `MeshFromGLTF` builds its Mesh with
+>   `ScimitarClassReader.New(Game.BlackFlag, …)` and **never assigns `mesh.Version`**, while
+>   `Mesh.WriteToFile` switches on `base.Version` in ten places. A re-imported mesh claims to be a
+>   Black Flag mesh whatever the active game is. It is settable; set it.
+> - **✅ Three corrections reproduce the Walker coat exactly** — `ActiveGame = GRB`,
+>   `mesh.Version = GRB`, and clear the padded `TEXCOORD_1..4` on vertex zero: format
+>   `…_Tex2s_Joint4_Col4ub`, game id 1, **stride 36**, identical to what is stored on disk.
+>   Note the middle step *widens* the stride to 48 before the trim brings it back — fixing the
+>   game alone lands **further** from the truth than the bug did.
+>
+> - **🛠️ There is now a tool for this.** `python atk_bridge.py <donor.data> --import new.glb`
+>   runs the import, applies all three corrections and tells you whether the file would get the
+>   donor's exact format and stride; exit 2 when it would not. It also survives a **sixth gate**
+>   the other tools never hit — `MeshFromGLTF` opens a **WPF modal dialog** for a GLB with no
+>   vertex colours or UVs, which kills a headless import outright. **Run this before any
+>   write-back.**
+>
+> **The rule to carry forward: take the target vertex format from the donor `.data`, never from
+> the round trip.** ⚠️ Still unwritten and unloaded — the format agrees with the original as
+> computed by ATK's own write path; no bytes were produced and nothing was tested in game.
+>
+> Incidental: `RemapBuffers` rebuilds the vertex list from face traversal, so vertices no face
+> references are dropped (`Tsec_Madera_Coat_LOD0`: 12,502 → 12,498). A vertex-count check alone
+> will flag that as a loss; it isn't one.
+
+> **✅ New (2026-09-17): the lane-2B EDIT is proven on paper, and the donor rig has a shortlist.**
+> Two things landed, both read-only, neither needing the game.
+>
+> 1. **ATK's XML round trip is byte-exact on BuildTables.** `XmlUtils.CompileXml(Stream) → byte[]`
+>    is an in-memory XML→binary compiler with **no output path**, so the whole edit path runs
+>    headless with nothing on disk to overwrite. **2,443 of 2,444** BuildTables in
+>    `TEAMMATE_Template` export and recompile byte-identical — so row-component `Index` values do
+>    survive, and the *"binary `BuildRow.Write` writes every Index as 0"* worry does not apply here.
+>    A rig repoint changes only that handle's bytes; **adding** a `Skeleton` Handle costs exactly
+>    **+25 B** — a component-count bump plus one 25-byte component, which confirms the row-component
+>    layout from the *write* side — and the result reads back through ATK with `Failed=False`.
+>    ⚠️ One table in 2,444 is lossy: a row component that **embeds an object** (`Type 0x150000`) is
+>    exported as an empty `<BaseObjectPtr />` and loses its payload. `Skeleton`, `GraphicObject` and
+>    `SoftBody` assignments are all `Handle` (`0x120000`) and unaffected. Round-trip an unfamiliar
+>    table unmodified before editing it.
+>    ⚠️ `Directory.SetCurrentDirectory` moves the **process** CWD — a relative `open(…, "w")` during
+>    an `export_xml`/`prime_filelist` window writes into your **ATK install**.
+>
+> 2. **117 of 148 physics rigs really do drive a mesh** — [`tools/rig_census.py`](../tools/rig_census.py),
+>    47 s over `TEAMMATE_Template` + `PLAYER_Template`. The 2026-09-16 evening conclusion rested on
+>    five rigs checked by hand; all 148 have now been checked, and it **softens**: no vanilla flowing
+>    *coat* moves on bones, but `Addon_body_samFisher` drives a **torso garment** with 22 constrained
+>    bones and zero weight on parents. *(2026-11-29: 22 record heads, 7 weighted, no chain, no type
+>    21 — a back-of-torso deformation rig; see the "Sharpened" note under the lane table.)* The shortlist is in lane 2B step 2 below.
+>    ⚠️ It also generalises the trench trap: three more rigs are assigned to garments that carry
+>    **no** weight on their driven bones. **Assignment ≠ motion; weight painting is the real
+>    assignment.**
+>
+> ⚠️ Still arithmetic, not evidence: nothing was written, nothing was repacked, nothing was loaded.
+
+> **🧶 New (2026-09-18): the cloth wrap is DECODED, and vanilla ships a rebind.** Lane 2A had been
+> parked since July on two static blockers — the wrap record's "6-u16 weight encoding" and which render
+> vertex each record belongs to. Both are closed, and without a game launch.
+>
+> - **A record is twelve quantized bytes:** `(u, v, h)` on a sim triangle for each of **position,
+>   normal, tangent and binormal**, weights `(u, v, 1−u−v)`, height along the cage's vertex normals.
+>   The table in front of the records is per render vertex (`0xFFFF` = skinned only), and records are
+>   in render-vertex order.
+> - **Proven against the game's own meshes:** it rebuilds the real render mesh from the cage to a
+>   median of **0.45 mm** across **87 cloth LODs / 489,472 vertices**. Every structural rule holds on
+>   **all 156** bodies, and 1,716/1,716 block↔body cross-checks pass. Tool:
+>   [`tools/clothmap.py`](../tools/clothmap.py).
+> - **ATK's "22 unmodelled sections" were this all along.** §4403–4410 are quantization headers plus
+>   SIMD copies of the wrap's tangent/binormal bytes; §4374–4380/4386 hold one group **per mesh
+>   mapping**, which answers why `MeshMappingsCount` exceeds the §4395 slots.
+> - **⭐ Kropotkine's trench coat is Blake's cloth, rebound.** The cage is byte-identical, and the
+>   mapping is regenerated for Kropotkine's mesh. Ubisoft did Sami's operation in shipped content.
+>
+> **Next, still no launch:** ~~write the encoder (new mesh + donor cage → mapping block + body sections),
+> then validate it by re-encoding vanilla~~ **Done 2026-11-29** (`clothbind.py`; see the 2026-11-29 callout): Walker, Blake and Bodark from their own meshes, compared
+> with the shipped bytes and geometry. Only then spend the launch — STEP 1 below is still the gate on
+> whether the game accepts a cloth we wrote.
+
+> **🧩 New (2026-09-20): the Reflex3 physics record is fully decoded, and a rig has a recipe.**
+> A self-delimiting parse of all 204 distinct blobs replaced the August scan, whose "204 of 205
+> exact" test was vacuous. The physics record is `BoneInfo (5 matrices) | 5 gated limit slots
+> (slide X/Y/Z in metres, two swing axes in radians) | 9 floats`; the floats read as mass\*,
+> spring\*, slide damping\*, `p3`, gravity 9.8, gravity factor\*, wind factor\*, 0, 0 (\* inferred).
+> The matrices are the bone's local bind (twice), the **parent's character-space frame** — a 90°
+> turn plus 0.964 m over the male body rig, exact for five rigs — and the swing rest frame (twice).
+> Bones can be referenced **by name string** (`Spine2`, `T_BackPack`); type 9's second byte is a
+> count; types 8 and 11 were hiding in the old tails; the scarf and NVG straps use a different
+> physics type (24). Hair strand, ponytail, kilt, backpack and trench recipes are tabulated in
+> [`reference/reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md) with an inferred
+> poncho recipe. Still open: `p3`, the type-9 body, whether the runtime reads the baked matrices.
+> **Nothing was written or launched.**
+
+> **🧱 New (2026-09-20, second): the wall is one step wide.** A content-hash diff of the live forges
+> against SylG5's pristine copies shows what the game already loads from other people's mods (SylG5's
+> install; on SylDesk the 2026-10-08 update reset the patch forges):
+> 37 resource types added or modified — among them **124 backpack rigs overridden by vanilla ID with
+> two bones moved and their 19–62 KB Reflex3 blobs intact** (*Sling Positions*), 65 weapon and
+> holster rigs as edited copies under new IDs, the three holster rigs with the holster bone
+> re-parented to `Hips`, twenty AI-database record types modified in place, and this repo's own
+> eleven July test cloths still live in base `DataPC.forge` with the game booting on them. **Zero
+> installed mods change a Reflex3 blob** *(2026-10-07: a published `grbmod`, SCUBA CoD, ships an edited
+> blob; community evidence, untested here)*. So for lane 2B everything is proven by proxy except one thing: a blob
+> the game did not compile. The generator's first test should change one swing limit in one rig the
+> install already overrides, and nothing else. Also: the GRB Mod Manager writes containers *without*
+> ATK's trailer, so unsigned no longer means vanilla.
+> [`reference/install-edit-classes.md`](../reference/install-edit-classes.md).
+
+> **🧷 New (2026-09-20, third): the writer exists.** `tools/reflex3_write.py` re-emits every one of
+> the install's 204 blobs byte-exact, edits swing/slide limits and the nine parameters by bone,
+> generates a physics-only blob from a JSON spec (regenerating the kilt and Casper hair from their
+> own fields reproduces every matrix to the float), and splices the result into the skeleton's
+> `.data` with both container blocks rebuilt and verified. The game is never touched. The first
+> write test — one swing limit in the Hill backpack rig SylG5's install already overrides — is one
+> command in lane 2B step 2 below.
+
+> **🦴 New (2026-09-21): skeleton authoring works, judged by ATK itself.** `tools/skeleton_bones.py`
+> appends bones to a GRB skeleton from a JSON spec (name, parent, local position). ATK cannot make a
+> skeleton from a Blender glTF, but its reader accepts ours and its writer re-serialises the result
+> **byte for byte** — on the kilt with an anchor and four 10 cm links added, and again after
+> `reflex3_write.py --generate` put four physics records on the chain. `ChildrenCount` is the subtree
+> size, not the direct-child count. The holster mods keep vanilla skeleton keys after re-parenting a
+> bone, so the keys are not checked against the hierarchy. **Everything a poncho rig needs can now be
+> written from one spec; nothing has been launched.**
+
+> **🔀 Reconciled (2026-09-22): the five callouts dated 2026-09-17 to 2026-09-20 above come from two
+> parallel lines.** SylDesk wrote the 2026-09-17 and 2026-09-18 ones, and SylG5 the three dated
+> 2026-09-20. Both started from the 2026-09-16 state, and neither saw the other. Where they meet:
+>
+> - **The census holds on the new parser.** Re-run on the 2026-09-20 `reflex3.py`, it still finds
+>   148 rigs, split 117 / 22 / 9, over 694 pairs. Eleven rigs' own counts moved, because the August
+>   scan had invented two records and hidden the type-8/11 ones. See the 2026-09-22 research-log
+>   entry.
+> - **Compare the poncho recipe against `Addon_body_samFisher` before generating one from nothing.**
+>   It is the census's vanilla garment body on bones (22 constrained bones, 0 weight on parents), and
+>   the 2026-09-20 recipe was drafted without it. **DONE 2026-11-29:** no chain, no type 21; it gave
+>   the poncho a donor and a painting rule, not numbers.
+> - **The 2026-09-17 "nothing was loaded" is superseded** by 2026-09-20 (second): edited skeletons
+>   carrying physics blobs already load. What remains is a blob the game did not compile, and the
+>   first write test in lane 2B step 2 isolates exactly that.
+
+> **🎛️ New (2026-09-23): lane 4's first write test is staged, and a repack is now predictable.**
+> `tools/db_patch.py` replays ATK's container repack against the live forge (`--sync`), lists a
+> record's handles (`--record`), makes one type-checked repoint (`--repoint`) and diffs containers
+> after each repack (`--compare`). On SylG5 the DB unpack folder reproduces all 61,446 live records,
+> and with the edit in, a repack changes exactly one: MK1 riflemen get `Miter_Omniscience`. Steps in
+> lane 4 step 2. *(Those SylG5 steps were retired 2026-11-30; step 2 now holds the SylDesk restage.)* ⚠️ **Found on the way: ATK's automatic backups never refresh** (`AddDateToBackups`
+> off, the shipped default) — `Backups\` holds the oldest copy ATK made (SylG5: the 2023 originals;
+> SylDesk: a 2025-10-20 pre-update copy), and restoring it wipes every mod. Back up the live forge yourself, every time.
+
+> **🔀 Reconciled again (2026-10-03): the 2026-09-21, 09-22 (crowdfund) and 09-23 callouts were a
+> second parallel line.** SylG5 wrote them from the 2026-09-20 state, without the SylDesk merge just
+> above, which had been pushed that morning. They are rebased onto it, and every entry is kept in
+> date order. On the merged tree, `reflex3_write.py --selftest` is 204 of 204 byte-exact and every
+> tool compiles and imports. SylDesk's `reflex3.py` change is a refactor (`load_blob` split around
+> `blob_from_files`), and nothing the skeleton tool imports moved. **Not re-run:**
+> `skeleton_bones.py`'s ATK byte-for-byte check and `db_patch.py --sync`. *(Both re-run since:
+> 2026-11-29 (second) and 2026-11-30 (second).)* **Now possible:**
+> `db_patch.py`'s private forge-entry reader can give way to `forge_inspect.forge_entries`, which
+> arrived with the merge.
+
+> **🦙 New (2026-10-08): Wildlands is a second cloth corpus, and it has ponchos.** GRW is installed on
+> SylDesk at `D:\SteamLibrary\steamapps\common\Wildlands` (vanilla). It uses the same forge (v27),
+> and its containers are LZO with `uint16` block info. ATK has no GRW. **Its 378 cloths include two
+> ponchos** (`Cloth_UNP_ElYayo_Poncho`, `Cloth_bol_E_PonchoPlastic`). `motioncloth.py` round-trips
+> them byte for byte, and their section types are a strict subset of GRB's: 54 shared, 32 GRB-only,
+> the GRB-only ones being the whole quantized wrap among them. GRW stores the wrap as float
+> `SoftBodyVertexMapping` objects (ATK's Unity/Syndicate layout), so a GRW poncho comes with its
+> binding already computed. That makes it lane 2A's encoder input *and* a test oracle. **No
+> Reflex3 in any of 7,444 GRW skeletons**, so lane 2B gains nothing. Read-only; nothing written or
+> launched. See the 2026-10-08 research-log entry.
+>
+> **Same day, later: the tools read Wildlands, and the mapping is proven.** `data_inspect.py`
+> decodes LZO containers and reads entries straight from a forge (`--forge`, `--extract`), and the
+> cloth tools follow. **`grw_mesh.py`** reads Wildlands meshes without ATK and writes OBJ.
+> `clothmap.py` decodes the Wildlands mapping (height + weights `(1−u−v, u, v)`) and rebuilds five
+> garments' meshes from their cages to **0.12–0.45 mm** median; a shuffled-pairing null scores
+> 452 mm. **⭐ Wildlands' plastic poncho runs on the ghillie top's cage, byte-identical, with a
+> mapping for the poncho's own mesh:** a vanilla poncho rebind. **Next:** the encoder (mesh + cage →
+> mapping), validated by regenerating these Wildlands mappings from geometry, and then GRB's
+> quantized form. **Done 2026-11-29** (`clothbind.py`). See the 2026-10-08 (third) entry; the (second) entry compares the two worlds.
+>
+> **🧱 2026-10-09 (later): THE WALL MOVED, and our own writer had been building it.** The first
+> in-game tests of the day froze GRB at its splash. A control proved why: `reflex3_write` and
+> `clothwrap` wrote `0` in a container header field where Ubisoft writes `32768`. With that one
+> constant fixed, a 110 MB container **rebuilt by our tools loaded into a live world**, the first
+> time anything this repo wrote has run in game. **Every container written before the fix carried
+> the bug, July's staged STEP 1 cloths included; rebuild them before testing.** July's "a
+> single-patch cloth override hangs the load" is now better explained by this bug than by the
+> forge shadow. See the 2026-10-09 (fourth) research-log entry.
+>
+> **🗺️ 2026-10-10: the start-world switch, tested.** Entry 0x800's first field set to
+> `GRN_GhostRoom` (header-fixed container): GRB's boot load stalls at **34 %**, before the main
+> menu. With `TGT_WorldMap` in the same field, it reaches the menu and loads Auroa. So the field
+> drives the boot world; ~~the Ghost Room is a stub with nothing to load~~ *(corrected the same day:
+> it is a small real world, so "nothing to stream" doesn't explain the stall, and it is not the menu
+> scene; 2026-10-10 (third))*. Next for the map question:
+> a world that *can* load. See the 2026-10-10 entry.
+>
+> **🗺️ 2026-10-09: what loads `TGT_WorldMap`.** Entry **0x800** `Game Bootstrap Settings`
+> (`GameBootstrap`, in `DataPC` and its patch) names the start world in its first field and keeps a
+> name→World registry. Wildlands' 0x800 has the same shape, pointing at `GRN_WorldMap`. Both exes
+> also hardcode the IDs in one constructor. Cheapest in-game test, when the maintainer wants it:
+> repoint that first field at `GRN_GhostRoom` and see where the game starts. **Done 2026-10-09/10**
+> (the note above). See the 2026-10-09 entries.
+
+> **🧥 New (2026-11-29): the poncho rig exists as files, and samFisher was not what we thought.**
+> Lane 2B, on SylDesk, read-only on the game. Nothing was launched.
+>
+> - **The comparison the 2026-09-22 reconciliation asked for is done.** `Addon_body_samFisher` has
+>   **no type-21 record**. It is seven back-of-torso units: a type-19 driver that follows a blend of
+>   the spine, a type-7 aim helper and a type-24 ball joint with its cone off. Only the seven ball
+>   joints carry weight (the census's 5,105). It has no chains and no 9.8 anywhere. So it lends the
+>   poncho a **donor and a painting rule, not numbers**. The limits stay the hair's.
+>   [`reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md), Template 8 and *The
+>   poncho rig*.
+> - **The rig is generated.** Six four-link strands under `Spine2` (30 bones, 24 type-21 records)
+>   go into a copy of `Addon_body_samFisher` beside its own 22 records, which are kept byte for byte
+>   (`reflex3_write.py --append`, new). **ATK's reader accepts it, and ATK's writer re-emits it byte
+>   for byte**, as it does the vanilla rig. A placeholder poncho is weighted to the chain in Blender:
+>   `rebind_check --spec` passes 24 of 24 bones (new flag), and ATK's importer would write the
+>   donor top's own vertex format. [`examples/poncho-rig/`](../examples/poncho-rig/README.md).
+> - **⚠️ SylDesk's live DataPC, Resources and Bootstrap patch forges are post-update vanilla**
+>   (2026-10-08); its MaungaNui patch still carries lane 6's W7. The Resources patch
+>   holds no skeletons, so the "124 rigs overridden by ID" proof is SylG5's install. The Resources
+>   unpack folder is stale.
+> - **Fixed on the way:** `rebind_check --donor` read joints at fixed bytes 24/28, which is wrong for
+>   any stride-48 donor.
+> - **Next, at the keyboard:** Hill → R1 → R2, in lane 2B step 2 below. Files staged in
+>   `D:\GRB_Backups\2026-11-29_poncho-rig\`. See the 2026-11-29 (second) research-log entry.
+
+> **🪡 New (2026-11-29): the mapping ENCODER exists, and it reproduces Ubisoft's own rebind.**
+> [`tools/clothbind.py`](../tools/clothbind.py) is `clothmap.py` in reverse. It binds a render mesh
+> to a donor cloth's cage and writes the mapping block, every MotionBody section that repeats it,
+> and the LOD's VisualMesh handle. **Verified, offline, against vanilla:**
+>
+> - **Ubisoft's Bodark rebind, regenerated from Blake's cloth.** Given Kropotkine's mesh and Ubisoft's
+>   bound set, the table, §4414, the cage and the VisualMesh ID come out identical, and 99.38 % of
+>   triangles match. Ours rebuilds his mesh to 0.23 mm median (max 0.73), theirs to 0.42 (max 13.3).
+> - **The whole extracted GRB corpus re-encoded from its own meshes** (114 LODs): every result
+>   re-reads cleanly and matches the shipped structure field for field. The triangle matches Ubisoft's
+>   on 98.8 % of records (the rest are ties). Positions rebuild to 0.33 mm (median of medians)
+>   against the shipped 0.44, and directions to 0.35–0.47° against 2.7–3.8°. The bytes themselves can't
+>   match, because Ubisoft's values aren't an exact inverse of the mesh they shipped.
+> - **Wildlands regenerated too:** the plastic poncho on the ghillie top's cage gets 99.64 % of
+>   Ubisoft's triangles (untied vertices) and rebuilds exactly, and so do two capes, two plates, the
+>   El Yayo poncho, Carter Reeds' coat, the ghillie top and a skirt.
+> - **Decoded on the way:** §4389–4393 are each mapping group's own records (position, normal,
+>   triangle index), §4414 is the per-record render index, and the LOD↔LOD groups rebuild the other
+>   cage to 0.25 mm. The binormal's sign always follows `T × N` (114/114 LODs), so the mapping drops UV
+>   handedness. Each LOD tail holds the render mesh's ID, and a rebind changes it.
+>
+> **Not verified:** that GRB loads any of it (STEP 1 below, still the gate), and the bound set, which
+> is an authoring choice no rule recovers (`--bind near:0.03|all|mesh|donor`). ~~**Not built:**
+> putting a `.Cloth` whose length changed back into a `.data`.~~ **Built 2026-11-30:**
+> `clothwrap.py --pack`.
+>
+> ~~⚠️ **This blocks STEP 1 as written:** `clothwrap.py`'s `.data` writer aborts on *every* input~~
+> **✅ Unblocked 2026-11-30 — see the 🧪 callout below.** All three steps of the old list are done
+> or staged: the writer is fixed, STEP 1 is rebuilt, and the kilt re-encode is staged as E1.
+>
+> See the 2026-11-29 (third) research-log entry.
+
+> **🎯 New (2026-11-30): lane 4's first write test is restaged for SylDesk, and is one ATK unpack
+> from running.** The 2026-09-23 staging was for SylG5's modded install. SylDesk's live
+> `DataPC_patch_01.forge` is the post-2026-10-08-update vanilla file (byte-identical to the
+> 2026-10-09 backup). Its forge-level unpack folder still matches it entry for entry. The DB container
+> inside was never unpacked. The edit is built from the live container, is the same 5 bytes at @75,
+> and is staged with checksums in `D:\GRB_Backups\2026-11-30_lane4-omniscience\`. `--compare` predicts
+> exactly one changed record. New checks for the run: `forge_inspect.py --folder` (is ATK's forge
+> folder still the forge?) and `db_patch.py --compare` with a folder on one side (what a container
+> repack will do, before running it). Steps in lane 4 step 2. They start and end on a clean folder,
+> because lane 2A's STEP 1 repacks the same forge from it. **Also answered, offline:** what the
+> MK1/2/3 tier changes in the data (lane 4 item 3). See the 2026-11-30 (second) research-log entry.
+
+> **🧪 New (2026-11-30): lane 2A unblocked. STEP 1 and the encoder's first in-game test are staged,
+> not run.** Files: `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk). Its `README.md` has the keyboard
+> steps, and STEP 1 below has the summary. See the 2026-11-30 (third) research-log entry.
+>
+> - **The `.data` writer is fixed and byte-exact on vanilla.** It now rebuilds both container blocks,
+>   so a cloth can change length, and it compresses the way Ubisoft does: Mermaid SuperFast, a block
+>   kept raw unless it shrinks by 10 %. An unchanged vanilla cloth `.data` comes back **identical to
+>   the input file**. `clothwrap.py --selftest` passes 361 of 361 cases on 61 vanilla containers.
+>   `--pack` puts a `clothbind` `.Cloth` into its donor's container.
+> - **Parked lead 8 is answered: no §4356 flag tracks §4414.** `MeshMappingsCount` equals the §4374
+>   group count in 108 of 108 bodies, and `bind` now refuses a body where it doesn't.
+> - **`--gravity` had edited one of four copies** (§4357 and §4398 sit twice per body). Fixed.
+> - **New for the overrides:**
+>   - The kilt cloths are in **neither** live patch forge, so the overrides are new entries, and each
+>     patch forge needs their prefetch records (staged).
+>   - The two base copies differ in two header bytes, so each family gets its own build, as
+>     Ubisoft's Bodark override does.
+>   - SylDesk's `Extracted\…Bootstrap_Split_patch_01.forge\` is stale and still holds July's broken
+>     `90001`/`90002` cloths: move it aside and re-extract before any repack.
+
+> **📍 Where this left us (2026-09-09 — superseded; see *Start here* and the lane table).**
+>
+> **What now works.** Export a real GRB garment to GLB, move weights in Blender, check the
+> result against the rig's physics bones, import it back through ATK, and be told whether the
+> file you would write is *structurally identical to the original* — all headless, all scripted,
+> all read-only. Four garments have been through it end to end.
+>
+> **What that is NOT.** Nothing has been written into a `.data`. **No modified mesh and no
+> modified skeleton has ever been confirmed to load in GRB** — that wall has not moved since
+> July, and every tool built since assumes past it. "ATK's own arithmetic says the bytes would
+> match" is a much weaker claim than "the game accepted it", and the gap between them is the
+> whole remaining risk. **Moved since:** modded skeletons carrying physics blobs load (SylG5,
+> 2026-09-20 second), and a container rebuilt by our tools loaded into a world (2026-10-09/10).
+>
+> **What to do next.** ~~Lane 2B step 1: get an ATK XML export of `PLAYER_Template`.~~
+> **DONE 2026-09-09**, and the answer moved the target: a rig assignment is **not** an
+> `EntityBuilder` field at all. `PLAYER_Template` reaches its rigs through a `BuildTable` named
+> **`PLAYER_SkelAddons`** (ID `1898138514560`), which it **shares with `TEAMMATE_Template`**.
+> ~~The new step 1 is: find where that BuildTable lives.~~ **FOUND, same day.** It is a
+> `BuildTable` resource **inside the `TEAMMATE_Template.data` container** — verified in bytes at
+> offset 94,195 of the patch copy. ~~**The new blocker is our own code:** `data_inspect.py`
+> mis-parses that container, so the resource cannot yet be read or exported. See step 1c below.~~
+> **CLOSED 2026-09-16.** The walker was one byte off: it never skipped the FileHeader byte between a
+> resource's name and its payload. Fixed from ATK's source, `TEAMMATE_Template` walks to its last
+> byte as 2,451 resources (3,963 live), and `PLAYER_SkelAddons` exports to XML headlessly
+> (`atk_bridge.py … --xml out.xml --resource PLAYER_SkelAddons`).
+>
+> **And reading it moved the target again.** `PLAYER_SkelAddons` holds five **player-wide** rigs
+> (FakeGun, ENVInfluence, Props, `Regular_Male_Reflex_SklAdd`, a default holster). **A garment's rig
+> is assigned from the garment's own build table:** the kilt from `TP_PANT_Kilt` (Index 10), the
+> scarf from eight mask/head tables, and Blake's flowing trench coat from
+> `Tsec_IanBlake_Trench_Mcloth_MISSION` (Index 4). Two mods installed on SylG5, Bison Belt and Tactical Human
+> Set, already assign rigs per item this way, in files that byte-match the live container. The next
+> step is lane 2B step 2 below, retargeted.
