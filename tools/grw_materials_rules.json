@@ -1,5 +1,5 @@
 {
- "about": "Learned by grw_materials.py learn from GRW/GRB conversion twins; see meta/notes-materials.md",
+ "about": "Learned by grw_materials.py learn from GRW/GRB conversion twins: material pairs that share a TextureMap, i.e. Ubisoft's own conversions, not every Mesh ID the two games share; see meta/notes-materials.md",
  "twins": 238,
  "unparsed": 0,
  "drop_slots": [

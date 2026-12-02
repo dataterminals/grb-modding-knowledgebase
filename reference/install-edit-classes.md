@@ -24,7 +24,7 @@ namesake. Read-only; nothing was written or launched. Method and caveats are at 
 | --- | --- | --- |
 | **2B — bone physics** | **Modified skeletons load, physics blobs and all.** The *Sling Positions* mod overrides **124** vanilla backpack rigs **by their vanilla IDs** with two bones moved and a 19–62 KB Reflex3 blob carried byte-for-byte. 63 weapon and holster rigs ship edited copies under new IDs. The three holster mods re-parent the holster bone from `RightUpLeg` to `Hips`. | **No mod on this install changed a Reflex3 blob** (2026-10-07: the published *SCUBA CoD* `grbmod` does — `p3` 0→0.5 on two records; community evidence, not run here). Whether the runtime accepts a blob it did not compile itself is the one untested step, and it is exactly the step an authored rig needs. |
 | **2A — cloth** | Eleven modified `Cloth` resources have sat in the live base `DataPC.forge` since the 2026-07-01 test, and the game has booted and run with them for eleven weeks. | Whether that copy is ever read: all eleven are shadowed by copies in the WorldMap forges. No mod on this install ships a cloth. |
-| **4 — AI database** | Twenty `DB*` / `GR_*` record types are modified in place by installed mods, among them the radio-call config, a sound-detection record, spawn descriptors and the sensor shapes. | Anything about records that change size: every precedent keeps its record the same length. |
+| **4 — AI database** | Twenty `DB*` / `GR_*` record types are modified in place by installed mods, among them the radio-call config, a sound-detection record, spawn descriptors and the sensor shapes. | That an edit of *ours* loads: none has been tried. Records that change size are **not** a gap: *Fear the Radio*'s `DBAIRadioCallConfig_CallPMC` grew from 54 to 224 B (vanilla `CallBodark`'s six-entry body on `CallPMC`'s ID, [`docs/14`](../docs/14-ai-and-npc-behaviour.md)) and runs on this install. Tenebrae's scope add, which inserts a 9-byte Handle into a weapon's DB entry, is field-proven too ([`hex-item-swaps.md`](hex-item-swaps.md)). *(Corrected 2026-12-01; this cell first said every precedent kept its length.)* |
 
 ## Install-wide: resource types found added or modified
 
@@ -65,7 +65,7 @@ Types **never** touched by any installed mod include `Cloth` (added), `SoftBody`
 
 ## Skeletons, bone by bone
 
-277 `Skeleton` resources in the three live patch forges match no backup copy. Compared with the
+277 `Skeleton` resources in the three live patch forges match no backup copy. *(The table above counts 278 added. The 2026-09-20 log entry gives both numbers and doesn't say what the one-skeleton gap is: a duplicate across two forges, or one outside these three, are the obvious guesses. Not settled: a recount on SylG5 with the same diff would settle it, since SylDesk's patch forges were reset by the 2026-10-08 update.)* Compared with the
 vanilla skeleton of the same name (indexed from the base forges):
 
 | Verdict | Count | Physics blob | ClassID | What it is |

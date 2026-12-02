@@ -19,7 +19,7 @@ What we can read directly:
 | --- | --- | --- |
 | `0x00` | `73 63 69 6D 69 74 61 72` | ASCII **`scimitar`** — the magic / signature. Every GRB forge starts with this. |
 | `0x08` | `00` | Null / flag byte. |
-| `0x09` | `1B 00 00 00` | **Version = 27** (`0x1B`), little-endian int32. (GRB / Origins-Odyssey-era forges.) |
+| `0x09` | `1B 00 00 00` | **Version = 27** (`0x1B`), little-endian int32. (GRB. Origins and Odyssey use the same layout but write 28; see the table below.) |
 | `0x0D` | `1A 04 00 00 00 00 00 00` | **HeaderSize** = `0x41A` (1050), int64 LE (see the note below). |
 
 > **Verified (now from ATK source, not just the hex):** magic = `scimitar`, version = 27, little-endian, 64-bit offsets/IDs. The `0x41A`/`1050` value is the **header size field**; ATK reads the header as `ReadBytes((int)headerSize - 21)`.
@@ -31,7 +31,7 @@ ATK's own reader/writer for GRB (version 27) lays the header out exactly like th
 | Field | Type | Value (GRB) | Notes |
 | --- | --- | --- | --- |
 | Magic | null-terminated string | `scimitar\0` | 9 bytes |
-| Version | uint32 | **27** | (Origins/Odyssey=28, Mirage/Valhalla=29, Ezio/AC1=25) |
+| Version | uint32 | **27** | (Origins/Odyssey=28, Mirage/Valhalla=29, Ezio/AC1=25). Origins and Odyssey go through the same `Serialize27`/`Deserialize27` as GRB; `Serialize27` only swaps the number it writes to 28 for those two games (ATK 1.3.1, decompiled 2026-12-01). |
 | HeaderSize | int64 | **1050** | the `0x41A` we saw in the hex |
 | (constant) | int64 | 16 | |
 | (constant) | int32 | 1 | |
@@ -57,7 +57,7 @@ Each entry has two parts in two parallel tables:
 | ID | **uint64** | the 64-bit file ID (uint32 for old Ezio games) |
 | LengthOnDisk | int32 | compressed/stored size |
 
-Offset records are **20 bytes**; info records are **192 bytes** for GRB-era forges (188 for older). The second, **info/metadata table** record (`ForgeEntry.ReadInfo`) carries: `LengthOnDisk`, `UMACHash` (uint64), `EngineVersion`, **`Extension` (uint32 — the resource *type* id)**, revision numbers, `Parent`, `TimeStamp`, **`Name`** (null-terminated, padded to 127 bytes), SCC status fields, `MetaFileKey` (class id), and `IsHidden`. When `Name` is empty, ATK writes the ID into the name (e.g. `DBContainerEntry_0X104634F921`). The leading `<N>` of an unpacked `<N>_-_<Name>` is still a positional index (below).
+Offset records are **20 bytes**; info records are **192 bytes** for GRB-era forges (188 for older). The second, **info/metadata table** record (`ForgeEntry.ReadInfo`) carries: `LengthOnDisk`, `UMACHash` (uint64), `EngineVersion`, **`Extension` (uint32 — the resource *type* id)**, revision numbers, `Parent`, `TimeStamp`, **`Name`** (null-terminated, padded to 127 bytes), SCC status fields, `MetaFileKey` (class id), and `IsHidden`. Names like `DBContainerEntry_0X104634F921` are stored that way in the forge itself. They are not filled in by ATK: on SylDesk's post-update install, 0 of `DataPC.forge`'s 48,707 entries and 0 of `DataPC_patch_01`'s 2,409 have an empty `Name`, and those two strings sit in the index as written (index read, 2026-12-01). Only for an empty `Name` would ATK fall back to its game file list (below). The leading `<N>` of an unpacked `<N>_-_<Name>` is still a positional index (below).
 
 > **Key takeaway for modding:** a forge entry is *nothing but* `{ID, offset, size, type, name, timestamp}`. There is **no field tying an entry to a particular forge or to siblings** — identity is the ID alone. This is the technical basis for the load-time merge and for why the "three-forge split" is a convention, not a requirement (see [`05-three-forge-model.md`](05-three-forge-model.md) and [`06-game-load-and-reassembly.md`](06-game-load-and-reassembly.md)).
 
@@ -85,7 +85,7 @@ Across the Anvil forge family, the format is consistently shaped like this:
 
 The **file ID** is the key concept. It is a stable 64-bit handle for a resource. The game and other resources reference assets *by ID*, not by filename. This is what makes the patch-override mechanism work: a patch forge that contains an entry with the *same ID* as a base entry will, at load time, take precedence (see [`06-game-load-and-reassembly.md`](06-game-load-and-reassembly.md)).
 
-> ATK exposes these IDs in the forge index, but **the number in an unpacked filename `<N>_-_<Name>.data` is a positional index, not the file ID** — `FileSet.cs` writes `SetIndex*5000 + i`. The real 64-bit file ID (`ForgeEntry.ID`) equals the resource's **embedded `ClassID`** and is what references resolve against; see [`03-data-and-resources.md`](03-data-and-resources.md). The name is resolved from a hash dictionary ATK ships (it has added "around 35000 new hashes" and more across versions — many names are known, some remain numeric).
+> ATK exposes these IDs in the forge index, but **the number in an unpacked filename `<N>_-_<Name>.data` is a positional index, not the file ID** — `FileSet.cs` writes `SetIndex*5000 + i`. The real 64-bit file ID (`ForgeEntry.ID`) equals the resource's **embedded `ClassID`** and is what references resolve against; see [`03-data-and-resources.md`](03-data-and-resources.md). The name after `_-_` is the index's own **`Name` field**, with illegal characters stripped and any extension dropped. Only when that field is empty does ATK look the ID up in its **Game File List** (`Lists\<Game>.gfl`, an ID → name list per game, downloaded from ATK's resources repository on first use), and only when the list has no entry does the name become the ID as 16 hex digits (`ForgeEntry.ReadInfo` → `GameFileList.GetOriginalFileName`, ATK 1.3.1, decompiled 2026-12-01). ATK's CRC32 **hash dictionary** (`hashes.hl`) is a different table: it resolves 32-bit hashes such as resource type ids and bone names, and plays no part in a forge entry's name. *(Verified from the decompiled methods. Which table the changelog's "around 35000 new hashes" grew is inferred: the name suggests `hashes.hl`.)*
 
 ## Compression
 

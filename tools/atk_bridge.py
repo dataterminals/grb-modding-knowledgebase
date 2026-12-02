@@ -318,8 +318,9 @@ def prime_hashes(timeout=60.0):
 
     Note this is plateau detection, not a completion signal - ATK exposes no
     'done' flag. ~820,000 hash entries in about a second on the dev machine. ATK keys
-    each name as written, lower- and upper-case, so this is *inferred* to be the
-    same 276,087 names `atk_hashes.py` extracts, not 3x as many."""
+    each name as written, lower- and upper-case, so these are the same 276,087
+    lines `atk_hashes.py` extracts, not 3x as many (verified 2026-12-01: 820,037
+    entries, 275,110 names once case is folded)."""
     import time
     System, _asm = start()
     hd = T("AnvilToolkit.Utils.HashedData")

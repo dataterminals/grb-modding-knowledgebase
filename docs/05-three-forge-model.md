@@ -27,7 +27,7 @@ USP Tactical + Burris FF3/
 │     ├── 28580_-_WI_HDG_P12.data
 │     ├── 30091_-_WI_HDG_P12_Main.data
 │     └── 30093_-_WI_HDG_P12_Barrel.data
-├── DataPC_extra_patch_01.forge/     ← gameplay definitions          (WG_…)
+├── DataPC_extra_patch_01.forge/     ← gunsmith definitions          (WG_…)
 │     ├── 26_-_WG_HDG_P12.data
 │     ├── 3950_-_WG_HDG_P12_Main.data
 │     └── 3952_-_WG_HDG_P12_Barrel.data
@@ -45,8 +45,18 @@ USP Tactical + Burris FF3/
 | Forge | Role | Typical contents | Size feel |
 | --- | --- | --- | --- |
 | **`DataPC_patch_01`** | *Item* layer | `WI_…` (Weapon Item / inventory entries), **BuildTables**, entity defs | small (KB) |
-| **`DataPC_extra_patch_01`** | *Gameplay* layer | `WG_…` (Weapon Gameplay entries) | small (KB) |
+| **`DataPC_extra_patch_01`** | *Gunsmith / UI* layer | `WG_…` gunsmith (menu) weapon builders, plus UI records | small (KB–MB) |
 | **`DataPC_Resources_patch_01`** | *Resource* layer | the actual **meshes** (`…_LOD0–4`) and **textures** (`…_Mip0–N`), UI maps | large (MB–GB) |
+
+> **Verified (SylDesk, 2026-12-01, index read only):** the post-update vanilla `DataPC_extra_patch_01`
+> (2,621,440 B, written by the 2026-10-08 update and not since) holds 281 entries: **196 `WG_`
+> `EntityBuilder`s** (`WG_HDG_P227`, `WG_SMG_MP5`, `WG_ASR_AK74`, …), **68 `PhoenixData` UI records**,
+> 13 `TextureMapSpec`s and 2 materials. It holds no `DB*` or `GR_*` records. The base `DataPC_extra`
+> (15,437 entries) is UI textures and `PhoenixData` widgets, the gunsmith's `WG_` skeletons,
+> builders and materials, and weapon sound banks. The gameplay database (`DBContainerEntry`) is in
+> `DataPC` / `DataPC_patch_01`. `WG_` is the gunsmith model (field-reported, see
+> [`weapon-attachments.md`](../reference/weapon-attachments.md)). So the old "gameplay" label for this
+> layer was a guess from the prefix, and it was wrong.
 
 The small definition forges say *"this item/weapon exists and is built from these parts"*; the resources forge supplies the *bytes* (geometry + pixels). A mod that changes only a texture might touch just the resources forge; a mod that adds a whole new weapon variant touches all three. (`WI_`/`WG_`/prefix meanings are in [`08-naming-conventions.md`](08-naming-conventions.md).)
 

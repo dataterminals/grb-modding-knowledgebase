@@ -14,11 +14,19 @@ time control, then posing and animating the character.
 > **Verified (web, logged 2026-10-04):** BattlEye was removed from GRB in 2023. Code running inside
 > the game process is no longer fighting an anti-cheat.
 
-> **Verified (Nexus, 2026-10-13):** other modders already change GRB at runtime.
-> - A Cheat Engine first-person table ([Nexus 532](https://nexusmods.com/ghostreconbreakpoint/mods/532))
->   requires the DX11 executable.
-> - *Easy First Person* ([Nexus 2053](https://www.nexusmods.com/ghostreconbreakpoint/mods/2053)) is
->   a DLL-style mod. Nexus's scan reports "some suspicious files". It was **not** run for this KB.
+> **Verified (Nexus mod pages, re-read 2026-12-01):** other modders already change GRB at runtime.
+> - *First Person View* ([Nexus 532](https://nexusmods.com/ghostreconbreakpoint/mods/532), uploaded
+>   2023-11-24, updated 2025-04-01) is a Cheat Engine table (`.ct`). Its install steps say to launch
+>   GRB in DirectX 11, not Vulkan, and attach Cheat Engine to `GRB.exe`.
+> - *Easy First Person* ([Nexus 2053](https://www.nexusmods.com/ghostreconbreakpoint/mods/2053),
+>   uploaded 2026-08-13, updated 2026-08-17) installs through Vortex with a FOMOD and says it handles
+>   DX11 itself. It was **not** run for this KB.
+>
+> *Provenance:* these lines were first written with the 2026-10-13 (second) log entry, which doesn't
+> record the Nexus reads. On 2026-12-01 the mod 2053 page's description did not say how the mod hooks
+> the game, so the earlier "DLL-style" reading is **inferred**. Its virus-scan badge then read "Some
+> manually verified files", not the "some suspicious files" quoted before; the badge may have changed
+> since October. The Files tab sat behind a bot check and wasn't read.
 
 > **Inferred:** GRB still needs a connection to Ubisoft's services. Keep runtime experiments to solo
 > play, never PvP. A web guide says vanilla photo mode is disabled in PvP anyway.
@@ -59,9 +67,11 @@ ACTIVITY_SPECTATE
 | --- | --- | --- | --- |
 | `DataPC_extra` | `PhotoModeGameContext` (`0x1b350c06014`) | `#3683486083` | UI game context |
 | `DataPC_extra` | `PhotoModeMainContainer`, `PhotoModeMenu`, `PhotoModeGrid`, `PhotoModeSubCategoryItemList`, `PhotoModeListButtonContainer*`, `PhotoModeNonEditableButtonsLoader`, `PhotomodeTabNav*` | `#3683486083` | UI widgets. Each name carries a GUID suffix |
-| `DataPC_extra` + `DataPC_extra_patch_01` | `PhotoModeDescription` (`0x1b350c11c72`) | `#3683486083` | Overridden in the patch forge. Not checked whether by Ubisoft or by an installed mod |
+| `DataPC_extra` + `DataPC_extra_patch_01` | `PhotoModeDescription` (`0x1b350c11c72`) | `#3683486083` | Overridden in the patch forge **by Ubisoft**: the same ID sits in SylDesk's post-update vanilla `DataPC_extra_patch_01` (written by the 2026-10-08 update and not since; index read 2026-12-01) |
 | `DataPC_extra` | `UI_ICO_PhotoMode_{Camera,Effects,Shutter,WorldSettings}_MapDesc` | `TextureMapSpec` | Tab icons |
 | `DataPC` | `Entity_ObserverCamera` (`0x132c56d5d30`) | `Entity` | Not opened |
+
+Type `#3683486083` is **`PhoenixData`**, the UI records' type (CRC32 of the name, checked 2026-12-01).
 
 > **Inferred:**
 > - The icon names suggest four photo-mode tabs: Camera, Effects, Shutter and World Settings.

@@ -123,7 +123,7 @@ window), and the two `.bat` launchers — these are **read-only**. Also here:
 the render↔sim wrap; can set the cloth's gravity — all four places a body stores it, §4357 and
 §4398 twice each — for in-game tests; `--pack` puts a whole `.Cloth`, such as a
 `clothbind.py bind` result of any length, into its donor's container; rebuilds a
-game-loadable **Oodle-compressed** `.data`). **The `.data` writer was broken from 2026-10-08 to
+**Oodle-compressed** `.data` at vanilla's own level; no edited one has been loaded in game yet). **The `.data` writer was broken from 2026-10-08 to
 2026-11-30** (it aborted on every input with `resource length changed (N+1 != N)`). Since the
 fix it rebuilds both container blocks, compressing the way Ubisoft does (Mermaid SuperFast,
 blocks kept raw unless they shrink by 10 %). An unchanged vanilla cloth `.data` comes back
@@ -201,6 +201,10 @@ python data_inspect.py --forge "D:\...\Wildlands\DataPC.forge" Cloth_UNP_ElYayo_
 python data_inspect.py --forge "D:\...\Wildlands\DataPC.forge" Cloth_UNP_ElYayo_Poncho --extract grw
 python motioncloth.py grw\Cloth_UNP_ElYayo_Poncho.data --roundtrip
 ```
+The first line selects **two** entries: the cloth by name, and `406584141038`, which is the poncho's
+*mesh* (`CN_Primary_ElYayo_Poncho_LOD0`). The cloth's own ID is `1232441844093`. (The other GRW
+poncho: `Cloth_bol_E_PonchoPlastic` is `372745116739`, its mesh `bol_E_PonchoPlastic_LOD0`
+`372745115222`. All four from a read of the Wildlands `DataPC.forge` index on SylDesk, 2026-12-01.)
 `--forge` works on GRB forges too. `motioncloth.py`, `cloth_inspect.py` and `clothmap.py` read
 Wildlands cloth, and [`grw_mesh.py`](grw_mesh.py) reads Wildlands meshes. Background: the
 2026-10-08 entries in [`../meta/research-log.md`](../meta/research-log.md).
@@ -422,7 +426,8 @@ re-emitted, comes back byte for byte. Physics records are rebuilt from their
 fields; every other record type is carried through verbatim.
 
 **Edit** a rig — swing limits in degrees, slide limits in metres, the nine
-parameters by index (0 is mass):
+parameters by index (0 is mass). The input below is the *Sling Positions* mod's copy of the Hill
+rig from SylG5's `Extracted\GRBMods\` (sling bones moved, blob vanilla), not a vanilla file:
 
 ```
 python reflex3_write.py 45229_-_BP_wStraps_Hill_MEDIUMVEST.data --set-swing 9650dc43 1 -30 30 --set-swing 9650dc43 2 -10 30 --out 1_-_BP_wStraps_Hill_MEDIUMVEST.data
@@ -869,6 +874,11 @@ python rebind_check.py --skeleton Tsec_Trench_AddonSkeleton.data --mesh MyPoncho
 python rebind_check.py --skeleton Player_Kilt_Addon.data --mesh New.glb ^
        --donor 87874_-_TP_Tacvest_Walker_Coat_LOD0.data
 ```
+
+*(The second command only shows where `--donor` goes. As written it pairs the kilt's rig with
+the Walker coat, which most likely trips the hard stop, "This skeleton drives NONE of the bones
+your donor uses": the coat weights its own dangle bones, and the kilt rig drives the kilt's.
+Untested as a pair. For a real check, pass the donor garment that the skeleton belongs to.)*
 
 ```
 [  ok  ] Influences per vertex within GRB's Joint4 limit

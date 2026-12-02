@@ -1,6 +1,6 @@
 # 08 — Naming conventions
 
-GRB resources carry highly structured names. ATK resolves many of them from its hash dictionary, so when you unpack a forge you see names like `107094_-_FTP_Head_Angel_DiffuseMap_PC_Mip0.data`. Decoding these names tells you *what a resource is, what it's part of, and which variant it represents* — essential for finding the right thing to replace.
+GRB resources carry highly structured names. The forge stores most of them itself (ATK falls back to its game file list only for an empty name; see [`03-data-and-resources.md`](03-data-and-resources.md)), so when you unpack a forge you see names like `107094_-_FTP_Head_Angel_DiffuseMap_PC_Mip0.data`. Decoding these names tells you *what a resource is, what it's part of, and which variant it represents* — essential for finding the right thing to replace.
 
 > **Verification note:** the *patterns* below (LOD/Mip suffixes, the `_-_` separator, component/variant naming, the `77777` placeholder) are **verified** by direct observation across the studied corpus. The expansions of short **prefixes** (`FTP`, `TP`, `WG`, `WI`, `HDG`, `ENV`…) are **inferred** from context and are marked accordingly. Corrections welcome — log them in [`meta/research-log.md`](../meta/research-log.md).
 
@@ -117,7 +117,8 @@ if (dictionary2.ContainsKey(key)) { biendianBinaryReader2.Close(); continue; }  
 if (ReadIDs.TryGetValue(forgeEntry.ID, out value)) continue;                         // ForgeFile
 ```
 
-> **Verified** in ATK 1.3.1's source, and measured on a real install: ATK's unpack folder for a
+> **Verified** in ATK 1.3.1's source, and measured on a real install (SylG5's modded one, 2026-09-16; *inferred*:
+> that log entry names no machine, but the same day's night entry walks "the SylG5 install"): ATK's unpack folder for a
 > modded `TEAMMATE_Template` held 4,234 files but only 3,963 distinct `ClassID`s. **259 `ClassID`s had
 > more than one file, and in 259 of 259 the repacked container held the lowest-numbered one** (e.g.
 > `1_-_TP_BalaclavaC-Nomad` over `1228_-_TP_BalaclavaC-Nomad`). No warning is printed for the files

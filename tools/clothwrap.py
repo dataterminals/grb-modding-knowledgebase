@@ -252,7 +252,7 @@ def set_gravity(payload, gx, gy, gz):
 # vanilla cloth .data comes back out of this writer IDENTICAL to the input file. That
 # is the writer's acid test (--selftest). Until 2026-11-30 it used level 4 (Normal),
 # which GRB also loads (reflex3_write.py's level-4 container reached a live world on
-# 2026-10-10), but which never reproduces vanilla bytes.
+# 2026-10-09), but which never reproduces vanilla bytes.
 
 import zlib, ctypes
 import data_inspect as di

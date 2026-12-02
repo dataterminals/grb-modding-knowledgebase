@@ -105,23 +105,75 @@ Better: Ubisoft shipped **null variants** of most AI configs — `_NoDetection`,
 `_NoConfidence`, `_NoReactionPack`, `_Civilian_Invincible`. Diffing a live config against its
 own null variant lights up the entire tunable surface at once.
 
-`tools/db_inspect.py --diff` on the sound-detection pair does exactly that:
+`tools/db_inspect.py --diff` on the sound-detection pair does exactly that. This is the tool's own
+output, unedited: the two records were extracted with `--grep … --out` from the post-update
+vanilla `DataPC_patch_01` container (a backup copy on SylDesk, 61,462 records) on 2026-12-01.
 
 ```
-DBSoldierSoundDetectionConfig_Default  vs  DBSoldierSoundDetectionConfig_NoDetection  (303 B)
-  125 differing bytes
-    @24     1 -> 0      @77     50 -> 0     @167    25 -> 0      @263    10 -> 0
-    @28     3 -> 0      @81    135 -> 0     @171    25 -> 0      @267    15 -> 0
-    @32     8 -> 0      @85    150 -> 0     @175    25 -> 0      @283    25 -> 0
-    @36    15 -> 0      @98..@126: 10 ×8    @199..@223: 100 ×7   @291   150 -> 0
-  (49 differing float-plausible fields)
+$ python db_inspect.py --diff DBSoldierSoundDetectionConfig_Default.bin DBSoldierSoundDetectionConfig_NoDetection.bin
+DBSoldierSoundDetectionConfig_Default.bin  vs  DBSoldierSoundDetectionConfig_NoDetection.bin   (303 B / 303 B)
+  125 differing bytes (the first 8 are the record's own ClassID)
+    @1         -0.01414   ->         -1285
+    @24               1   ->             0
+    @28               3   ->             0
+    @32               8   ->             0
+    @36              15   ->             0
+    @44               1   ->             0
+    @77              50   ->             0
+    @81             135   ->             0
+    @85             150   ->             0
+    @90               4   ->             0
+    @98              10   ->             0
+    @102             10   ->             0
+    @106             10   ->             0
+    @110             10   ->             0
+    @114             10   ->             0
+    @118             10   ->             0
+    @122             10   ->             0
+    @126             10   ->             0
+    @135              1   ->             0
+    @139              1   ->             0
+    @143              1   ->             0
+    @147              1   ->             0
+    @151              1   ->             0
+    @155              1   ->             0
+    @159              1   ->             0
+    @167             25   ->             0
+    @171             25   ->             0
+    @175             25   ->             0
+    @179             25   ->             0
+    @183             25   ->             0
+    @187             25   ->             0
+    @191             25   ->             0
+    @199            100   ->             0
+    @203            100   ->             0
+    @207            100   ->             0
+    @211            100   ->             0
+    @215            100   ->             0
+    @219            100   ->             0
+    @223            100   ->             0
+    @263             10   ->             0
+    @267             15   ->             0
+    @271             15   ->             0
+    @275             15   ->             0
+    @279             15   ->             0
+    @283             25   ->             0
+    @287             50   ->             0
+    @291            150   ->             0
+    @295             75   ->             0
+    @299             25   ->             0
+    (49 differing float-plausible fields)
 ```
 
-Every value is a clean human-scaled number, laid out in **runs**: 10 ×8, 25 ×7, 100 ×7
-(research log, 2026-09-16).
+Read past `@1`: it falls inside bytes 0–7, the record's own ClassID, so it isn't a field. Every
+other value is a clean human-scaled number, and most of them come in **runs**: 10 ×8 at @98–@126,
+1 ×7 at @135–@159, 25 ×7 at @167–@191, 100 ×7 at @199–@223, and 15 ×4 at @267–@279 (research log,
+2026-09-16, which reported the same 125 bytes from the base container; this page's earlier
+condensed block left out the 1 ×7 run and the fields at @44 and @90).
 
 > **Inferred:** these are hearing radii in metres, banded across seven levels (alert states, or
-> sound classes). The run-of-seven shape is verified; the meaning of the seven is not. The
+> sound classes), with the 1 ×7 run perhaps an on/off or weight per level. The runs of seven are
+> verified; what the seven mean is not. The
 > singletons (50 / 135 / 150 at @77–@85, and 10 / 15 / 25 / 50 / 150 / 75 / 25 at @263–@299)
 > read like per-sound-type ranges — gunshot, suppressed shot, footstep, body fall.
 

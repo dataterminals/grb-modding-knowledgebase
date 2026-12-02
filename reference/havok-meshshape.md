@@ -98,7 +98,11 @@ not GRB's exact bytes.
 > 300th is the tree-less shape). Every converted GRW blob parses back.
 
 [`../tools/grw_cell.py`](../tools/grw_cell.py) `--collision` uses this to ship a transplanted cell's
-MeshShapes. Each one becomes its own entry, the way GRB stores 9,409 `_RT` entries.
+MeshShapes. Each one becomes its own entry, the way GRB stores its `_RT` entries: SylDesk's world-map
+forges hold **15,600** entries named `*_RT`, every one typed `MeshShape`, over **8,676** distinct IDs. Most
+of them are in the base forges: MaungaNui 7,905, Golem 2,770, Darkwood 2,644, Windy 1,643, Egg 493,
+OrphanCells 141, Bootstrap 3, plus 1 in Golem's patch (index read, 2026-12-01). An earlier figure of
+9,409 has no recorded source and matches none of these counts.
 
 ## Collision materials: GRB kept GRW's library
 
@@ -118,7 +122,8 @@ GRN collision materials **under the same IDs**. GRB embeds copies next to the sh
 
 GRB `_RT` entries come in two styles:
 - **Embedded:** `[MeshShape, CollisionMaterial, PhysicsCollisionMaterial]`. In 40 samples, 22 of 50
-  material references were embedded like this.
+  material references were embedded like this. *(No recorded source: neither the log nor commit
+  `2e6c66e` gives this count. Re-sampling 40 `_RT` containers, a payload read, would settle it.)*
 - **Referenced:** the shape points at a material in the global DB container instead. Both games'
   `_RT` entries reference `0x1523930094` that way.
 
