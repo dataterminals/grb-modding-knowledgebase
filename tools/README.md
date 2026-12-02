@@ -1036,6 +1036,7 @@ the garment's own render mesh, **rebuilds the mesh from the cage** so you can se
 python clothmap.py 34224_-_TP_WalkerCoat_Cloth.data
 python clothmap.py 34224_-_TP_WalkerCoat_Cloth.data --install "H:/SteamLibrary/steamapps/common/Ghost Recon Breakpoint"
 python clothmap.py cloth.data --mesh 87874_-_TP_Tacvest_Walker_Coat_LOD0.data --lod 0
+python clothmap.py staging\cloth.data --oodle "<install>\oo2core_7_win64.dll"   # a .data outside the game tree
 ```
 
 ```
@@ -1410,5 +1411,6 @@ it when run with no arguments; `grw_materials.py`, `terrain_material.py` and `tb
 | [`grw_materials.py`](grw_materials.py) | convert Wildlands Materials and TextureSets to Breakpoint templates, by rules learned from shared assets | [`../meta/notes-materials.md`](../meta/notes-materials.md) |
 | [`grw_reid.py`](grw_reid.py) | deterministic re-ID of ported Wildlands objects, and a rewriter for the 64-bit references inside them | [`../meta/notes-id-collisions.md`](../meta/notes-id-collisions.md) |
 | [`id_census.py`](id_census.py) | every resource ClassID in an install, and which IDs two installs share | [`../meta/notes-id-collisions.md`](../meta/notes-id-collisions.md) |
+| [`linkcheck.py`](linkcheck.py) | check every relative link and `#anchor` in the KB's Markdown, by GitHub's heading-slug rules: `python tools/linkcheck.py <repo root>`. Reads Markdown only; exit 1 when a link is broken. No flags beyond `-h`/`--help` | [`../meta/research-log.md`](../meta/research-log.md) (the 2026-11-30 reader audit) |
 | [`terrain_material.py`](terrain_material.py) | read `TerrainMaterialBank` / `TerrainMaterial` in both games and convert Wildlands terrain materials | [`../meta/notes-materials.md`](../meta/notes-materials.md), [`../meta/notes-terrain-tbf.md`](../meta/notes-terrain-tbf.md) |
 | [`tbf_read.py`](tbf_read.py) | read and re-encode terrain `.tbf` files (both games); the reader behind `tbf_patch.py` and `grw_cell.py --ground` | [`../meta/notes-terrain-tbf.md`](../meta/notes-terrain-tbf.md) |

@@ -158,7 +158,11 @@ def main(argv):
         return
 
     target = args[0]
-    oodle = Oodle(find_oodle(target, override))
+    # find_oodle walks up from the DIRNAME of what it is given, so for a folder
+    # hand it a path inside the folder (as rig_census does); otherwise an
+    # install folder skips its own oo2core DLL and searches its parent
+    start = os.path.join(target, "_") if os.path.isdir(target) else target
+    oodle = Oodle(find_oodle(start, override))
     if not oodle.ok:
         print("  ! no Oodle DLL found - pass --oodle path\\to\\oo2core_7_win64.dll")
         return

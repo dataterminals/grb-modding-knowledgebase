@@ -125,15 +125,37 @@ undoable (`Ctrl+Z`), but know which way round it goes.
 10. **Export a GLB** — File → Export → glTF 2.0, or the add-on's *Export GLB for ATK*
     button, which presets tangents, colours, every UV set, all bone influences and **+Y Up**,
     and exports the **whole scene** (delete the vanilla garment first: the add-on's transfer
-    keeps it; the CLI drops it unless `--keep-source`).
+    keeps it; the CLI drops it unless `--keep-source`). Both are options in the export
+    dialog's sidebar: *+Y Up*, and *Selected only*, which also takes the armatures the selected
+    meshes are skinned to (Blender's own *Selected Objects* with only the mesh selected writes
+    no skin; verified on Blender 5.2.1, 2026-12-01).
 
     **Up axis.** ATK's importer takes GLB coordinates as they are, with no y-up turn. GRB mesh
     space is x = left, y = back, z = height above the ground, in metres (verified 2026-11-29: a
     placeholder exported y-up landed in ATK with its height on y). +Y Up undoes Blender's own
-    import turn, so it suits a mesh lined up with a donor imported from ATK's GLB *(inferred:
-    assumes ATK's exporter writes the frame its importer reads)*. A mesh modelled directly in
+    import turn, so it suits a mesh lined up with a donor imported from ATK's GLB (verified
+    2026-12-01: ATK 1.3.1's exporter writes the positions raw too, with only `Mesh.Scale` on
+    the node, and a GLB imported into Blender 5.2.1 and exported with +Y Up keeps every
+    position exactly; with +Y Up off it comes out turned 90°). A mesh modelled directly in
     GRB's frame needs +Y Up off — `export_glb(path, export_yup=False)`, as
     [`examples/poncho-rig/placeholder_poncho.py`](../examples/poncho-rig/placeholder_poncho.py) does.
+
+    **Vertex colours.** Blender 4.2 replaced the glTF exporter's `export_colors` with *Use Vertex
+    Color* (default *Material*) and *Export All Vertex Colors* (default on). With those defaults,
+    Blender 5.2.1 writes fake white `COLOR_0`/`COLOR_1` (and `COLOR_2` when the mesh has a
+    material) ahead of the real sets. ATK reads colour set *n* from `COLOR_n` before `_COLOR_n`,
+    so it imports white (traced in the 2026-12-01 fact-check entry of
+    [`../meta/research-log.md`](../meta/research-log.md); ATK's lookup order is in its decompiled
+    `AnvilGLTF.GetVertexColor`). The add-on's button and `grbblend.py` now export every colour
+    set where ATK looks. The mesh's first colour attribute, in the order the Color Attributes
+    panel lists them, goes out as `COLOR_0`, and the next ones as `_COLOR_1` … `_COLOR_4`. The
+    attribute names are put back afterwards (verified 2026-12-01 on Blender 5.2.1 and 5.3.0: three
+    sets in, the same three out, in order, with or without a material). Exporting by hand from
+    File → Export, set *Use Vertex Color* to *Active*, untick *Export All Vertex Colors*, and tick
+    *Attributes*. That writes the active colour as `COLOR_0`, and the other sets only if their
+    names start with `_`. Rename them `_COLOR_1`, `_COLOR_2` first, or only one set reaches ATK.
+    *(Inferred: that ATK, which reads colours through SharpGLTF, imports the `_COLOR_n` sets as
+    written. No GLB exported this way has been through ATK's importer yet.)*
 
 ---
 

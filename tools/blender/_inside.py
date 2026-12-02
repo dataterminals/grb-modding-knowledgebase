@@ -194,9 +194,10 @@ def describe_mesh(obj):
     if not mesh.uv_layers:
         warnings.append(
             "no UV layer - ATK warns and fills (0,0); shading and tangents will be wrong")
-    if len(mesh.uv_layers) > 5:
+    if len(mesh.uv_layers) > 5:          # 5 is ATK's own GLB padding, so not flagged
         warnings.append(
-            "%d UV sets - GRB meshes carry up to 5" % len(mesh.uv_layers))
+            "%d UV sets - ATK reads 5 and a GRB mesh keeps at most 4; match the "
+            "donor's count" % len(mesh.uv_layers))
     if not mesh.color_attributes:
         warnings.append(
             "no vertex colors - GRB uses them; match the donor mesh or ATK warns")
@@ -319,33 +320,110 @@ def run_transfer(src, dst, data_type, mapping):
             **op_kwargs(bpy.ops.object.data_transfer, kwargs))
 
 
+#: ATK reads colour set n from the first of COLOR_n, COL.00n, _COLOR_n, _COL.00n
+#: it finds, for n = 0..4 (ATK 1.3.1 AnvilGLTF.GetVertexColor); GRB keeps 0..2.
+ATK_COLOUR_SETS = 5
+
+
+class atk_colour_sets:
+    """
+    While exporting, lay out each mesh's colour attributes where ATK reads them.
+
+    Blender 4.2+ glTF export lost `export_colors`. Its replacement writes only
+    the active colour, or (with "all vertex colors", the default) a fake white
+    COLOR_0/COLOR_1 in front of the real ones - and ATK takes COLOR_n before
+    _COLOR_n, so it imported white (Blender 5.2.1, 2026-12-01). Inside this
+    block attribute 0 is the active and render colour, exported as COLOR_0, and
+    attributes 1..4 are named _COLOR_1.._COLOR_4, which `export_attributes`
+    writes under exactly that name. Names, the active colour and the render
+    colour are put back on exit, whatever happens.
+    """
+
+    def __init__(self, meshes):
+        self.meshes = [m for m in meshes if len(m.color_attributes)]
+        self.undo = []
+
+    @staticmethod
+    def _rename(ca, old, new):
+        for i, nm in enumerate(old):                 # via temp names: no collisions
+            ca[nm].name = "GRBTMP%d" % i
+        for i, nm in enumerate(new):
+            ca["GRBTMP%d" % i].name = nm
+
+    def __enter__(self):
+        for me in self.meshes:
+            ca = me.color_attributes
+            old = [a.name for a in ca][:ATK_COLOUR_SETS]
+            new = ["GRB_COLOR_0"] + ["_COLOR_%d" % i for i in range(1, len(old))]
+            others = {a.name for a in me.attributes} - set(old)
+            clash = sorted(others & (set(new) | {"GRBTMP%d" % i for i in range(len(old))}))
+            if clash:                                # checked before anything is renamed
+                self.__exit__(None, None, None)
+                raise RuntimeError("%s: another attribute is already named %s; rename it "
+                                   "and export again" % (me.name, ", ".join(clash)))
+            active = ca.active_color.name if ca.active_color else None
+            render = getattr(ca, "default_color_name", None)
+            self._rename(ca, old, new)
+            self.undo.append((me, new, old, active, render))
+            ca.active_color = ca[new[0]]
+            if render is not None:
+                ca.default_color_name = new[0]
+        return self
+
+    def __exit__(self, *exc):
+        for me, new, old, active, render in reversed(self.undo):
+            ca = me.color_attributes
+            self._rename(ca, new, old)
+            if active is not None:
+                ca.active_color = ca[active]
+            if render is not None:
+                ca.default_color_name = render
+        self.undo = []
+        return False
+
+
 def export_glb(path, **overrides):
     """
     Export the scene to GLB with settings that survive the trip into ATK.
 
     Tangents go out because missing ones were a classic ATK import crash; it
     recalculates now, but shipping them costs nothing. Vertex colours and every
-    UV set go too - GRB reads them.
+    UV set go too - GRB reads them. Colours go out as COLOR_0 + _COLOR_1..4 on
+    Blender 4.2+ (see `atk_colour_sets`), as COLOR_0..n where the exporter
+    still has `export_colors`.
     """
     path = os.path.abspath(path)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     wanted = {
         "filepath": path,
         "export_format": "GLB",
+        # +Y Up undoes Blender's import turn: GLB in -> GLB out keeps positions
+        # exactly (Blender 5.2.1, 2026-12-01), which transfer-weights relies on.
+        # ATK reads positions raw, so a mesh modelled upright in GRB's frame
+        # passes export_yup=False (examples/poncho-rig/placeholder_poncho.py).
         "export_yup": True,
         "export_apply": False,
         "export_texcoords": True,
         "export_normals": True,
         "export_tangents": True,
-        "export_colors": True,
-        "export_attributes": True,
+        "export_colors": True,                       # Blender < 4.2; dropped where gone
+        "export_vertex_color": "ACTIVE",             # 4.2+: with atk_colour_sets below
+        "export_all_vertex_colors": False,           # True writes fake white sets first
+        "export_active_vertex_color_when_no_material": True,
+        "export_attributes": True,                   # carries _COLOR_1.._COLOR_4
         "export_skins": True,
         "export_all_influences": True,
         "export_materials": "EXPORT",
         "use_selection": False,
     }
     wanted.update(overrides)
-    bpy.ops.export_scene.gltf(**op_kwargs(bpy.ops.export_scene.gltf, wanted))
+    kwargs = op_kwargs(bpy.ops.export_scene.gltf, wanted)
+    if "export_vertex_color" in kwargs:
+        meshes = {o.data for o in bpy.context.scene.objects if o.type == 'MESH'}
+        with atk_colour_sets(meshes):
+            bpy.ops.export_scene.gltf(**kwargs)
+    else:
+        bpy.ops.export_scene.gltf(**kwargs)
     return path
 
 

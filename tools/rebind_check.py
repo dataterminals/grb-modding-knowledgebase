@@ -19,6 +19,8 @@ from files alone, the question a rebind actually fails on:
 
 READ-ONLY. Reads a skeleton `.data`, a `.glb`, and optionally a donor mesh
 `.data` or a rig spec. Writes nothing, launches nothing, and never touches a forge.
+`--oodle PATH` names the Oodle DLL (`oo2core_7_win64.dll`) for the skeleton and
+donor reads when it is not found by walking up from the `.data`.
 
 SCOPE. `--donor` scopes the physics check to the bones a vanilla garment weights
 (a rebind of that garment's own physics). `--spec` scopes it to the bones a
@@ -434,7 +436,7 @@ def _label(bone_hash, skel_bones):
     return str(bone_hash) + ("" if bone_hash in skel_bones else " (?)")
 
 
-def check_donor(donor_path, rep):
+def check_donor(donor_path, rep, oodle_dll=None):
     """Profile the vanilla garment -> the set of bone hashes it actually weights.
 
     That set is what scopes the physics check: it is the difference between
@@ -442,7 +444,7 @@ def check_donor(donor_path, rep):
     try:
         sys.path.insert(0, _HERE)
         import atk_bridge as ab
-        mesh = ab.read_mesh(donor_path)
+        mesh = ab.read_mesh(donor_path, oodle_dll=oodle_dll)
     except Exception as e:
         rep.add("WARN", "Donor profile unavailable",
                 f"atk_bridge could not read it: {str(e).splitlines()[0][:90]}\n"
@@ -511,7 +513,8 @@ def main(argv):
     glb = GLB(args["--mesh"])
     names, weighted, _n = check_mesh(glb, rep)
     # Donor first: its bone usage scopes the physics check below.
-    donor_bones = check_donor(args["--donor"], rep) if "--donor" in args else None
+    donor_bones = (check_donor(args["--donor"], rep, args.get("--oodle"))
+                   if "--donor" in args else None)
     if "--spec" in args:
         import json, zlib
         spec = json.load(open(args["--spec"], encoding="utf-8"))

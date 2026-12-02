@@ -7756,3 +7756,131 @@ hand-rolled CLIs; Joint8 donors in `rebind_check`; the add-on's `bl_info` minimu
 Nine commits on the audit branch, one per area: AI DB and runtime; skeleton and Reflex3; cloth; entry
 points, core docs and glossary; authoring and examples; reference and crowdfunds; tools; next-session;
 and this entry. Nothing outside the repo was written except the session's own scratch files.
+
+---
+
+## Entry — 2026-12-01 — The reader audit's code follow-ups: tool fixes, a link checker, an export default that was right, and colours Blender stopped exporting
+
+**Trigger:** the FTC hub's tool-fixes card. The 2026-11-30 (fourth) reader audit left eight code
+follow-ups. The maintainer accepted the hub's recommendation to do them, holding two back:
+`reflex3_write`'s level-1 compressor port waits for lane 2B's in-game runs, and the `.exe` releases
+wait for the merge. Neither was touched. Structure and fact-check work ran in parallel sessions. One
+more fix came in mid-session: the fact-check session traced lost vertex colours in Blender 5.2.1's
+GLB export, and the hub routed the fix here. Real-file reads ran on SylDesk in one window the hub
+granted, one job at a time, each under a Windows Job Object memory cap (1–1.5 GB).
+
+### VERIFIED — ATK's GLB exporter writes the frame its importer reads, so +Y Up is right for donor work
+- **Source:** ATK 1.3.1 `AnvilGLTF`, decompiled with `ilspycmd -t` from SylDesk's
+  `E:\Anvil Toolkit\AnvilToolkit.dll`. `ToGLTFS4`/`ToGLTFS8` write each vertex's `Position.ToVec3`
+  unchanged, and the mesh node's only transform is `CreateScale(Mesh.Scale)`. `MeshFromGLTF` reads
+  the `POSITION` accessor unchanged and takes only the scale back from the node. The 2026-11-29
+  (second) finding ("the importer takes GLB coordinates raw") now holds in both directions, and
+  `docs/13`'s *inferred* note is settled.
+- **Blender 5.2.1 LTS and 5.3.0, headless:** a GLB imported and exported again with +Y Up keeps
+  every accessor position. With +Y Up off, `(0, 0.3, 2)` comes back as `(0, −2, 0.3)`.
+- **So:** a mesh lined up with a donor imported from ATK's GLB needs +Y Up. That covers the
+  add-on's own transfer and `grbblend transfer-weights`, which goes GLB in, GLB out. A mesh modelled
+  upright in GRB's frame needs +Y Up off; `placeholder_poncho.py` already exports that way. The
+  audit asked whether +Y Up was a wrong default. It isn't, and flipping it would turn every transfer
+  output 90°.
+- **Selection:** glTF's *Selected Objects*, with only a skinned mesh selected, writes the mesh with
+  **no skin** (`skins: 0`). With the armature also selected, it writes one skin and leaves the
+  unselected donor out.
+- **Changed:** the defaults stay (+Y Up, whole scene). The add-on's *Export GLB for ATK* now offers
+  both in the file dialog: *+Y Up*, and *Selected only*. *Selected only* also selects the armatures
+  the selected meshes are skinned to (through the modifier or the parent), then restores the
+  selection. Tested on both Blenders: whole scene writes `Donor`+`New` with 1 skin; selected only
+  writes `New` with 1 skin and deselects the rig again. Add-on version 1.1.0.
+
+### VERIFIED — a GRB mesh keeps at most 4 UV sets (ATK source)
+`MeshFromGLTF` reads `TEXCOORD_0..4`. Its `GhostReconBreakpoint` write-prep branch then nulls
+`TEXCOORD_4`, `Color3` and `Color4` on vertex 0 before the format lookup, as `docs/10` says. The
+add-on's `MAX_UV_SETS` is now 4. ATK's GLB export pads every mesh to 5, so the panel shows a fifth
+set as *info* ("GRB keeps 4"); 0 sets, or more than 5, are errors. The bridge's `inspect` keeps its
+> 5 threshold but no longer claims "GRB meshes carry up to 5".
+
+### VERIFIED — Blender 4.2+ glTF export lost GRB's vertex colours; fixed
+- **Cause** (traced by the fact-check session, full table in the 2026-12-01 fact-check entry;
+  reproduced here): the exporter no longer has
+  `export_colors`, so the bridge's `op_kwargs` dropped it without a word. The new defaults,
+  `export_vertex_color='MATERIAL'` and `export_all_vertex_colors=True`, write fake white sets in
+  front of the real ones. ATK's `GetVertexColor(n)` looks for `COLOR_n`, then `COL.00n`, then
+  `_COLOR_n`, then `_COL.00n` (decompiled), so it read the white sets.
+- **Reproduced on 5.2.1:** a triangle carrying three mid-range colour sets, imported from an
+  ATK-shaped GLB (`COLOR_0..2`), and exported through both the bridge and the add-on. ATK's lookup
+  finds white, white, then set 2. With a material it finds white ×3, with set 2 pushed to slot 3.
+  The first two sets never reach the file. No combination of the exporter's own colour options
+  gives all three in order. *Active* with *all* off and *Attributes* on works only when the other
+  sets' names start with `_`. A GLB imported into Blender names them `Color.001`, `Color.002`, so
+  with those names only the active set survives.
+- **Fix** (`atk_colour_sets`, in `_inside.py` and copied into the one-file add-on): only for the
+  length of the export, colour attribute 0 becomes the active and render colour and is written as
+  `COLOR_0` (`ACTIVE`, *all* off). Attributes 1..4 are renamed `_COLOR_1..4`, which
+  `export_attributes` writes under exactly that name. Names and the active and render colours are
+  restored afterwards. A clash with an existing attribute name is reported before anything is
+  renamed. Exporters that still have `export_colors` keep using it; that path is untested, since
+  SylDesk has no Blender older than 5.2.1.
+- **After, on 5.2.1 and 5.3.0:** ATK's lookup finds sets 0, 1 and 2 in order with their own values
+  (0.2 → 0.202, byte rounding only; linear on both paths), with or without a material, through both
+  export routes. The mesh's state comes back unchanged. *Inferred, not run in ATK this session:* that
+  SharpGLTF's `AsColorArray`, which ATK calls, decodes the normalized `u16` `VEC4` Blender writes.
+
+### The fixes, each its own commit
+| Fix | How it was exercised |
+| --- | --- |
+| `skeleton_reflex.py`: a folder looks for Oodle inside itself (`find_oodle(<folder>\_)`) | offline: the old lookup misses a stub DLL in a folder, the new one finds it. R1 below |
+| `atk_bridge.summarize`: influences read at the `VertexFormat`'s joint offset (`rig_census.joint_offset`, imported lazily because rig_census imports atk_bridge). Falls back to ATK's per-vertex decode, and reports unskinned meshes as unskinned | offline: stub meshes (stride 36, stride 48, an unparseable format, an unskinned mesh) all come out right. R2 below |
+| `rebind_check`: `--oodle` reaches the donor read | offline: a stubbed `read_mesh` receives the DLL path, or `None` without the flag. R3 below |
+| `-h`/`--help` in `forge_inspect`, `clothwrap`, `data_inspect` | before: all three die with `FileNotFoundError: '--help'`. After: usage, exit 0 |
+| `clothmap --oodle` (cloth and `--mesh` reads; `--install` still uses the install's DLL) | offline: a stubbed payload read receives the DLL path. R4 below |
+| Blender add-on `bl_info` 3.2 (`Mesh.color_attributes`) | the add-on registers on 5.2.1 and 5.3.0 (3.0 and 3.1 not available to test) |
+| `grbblend doctor` honours `--blender` (it used to ignore the flag and probe the auto-detected Blender) | `--blender G:\…\blender.exe doctor` reports 5.3.0 where it used to report the C: 5.2.1; a bad path exits 1 |
+| `tools/linkcheck.py`, moved in from the audit's hub notes | identical output to the original on a fixture of good and broken links; the KB: 0 problems |
+| colour sets in GLB export (above) | R5 below |
+
+`linkcheck.py`'s checking logic is unchanged. Around it come a docstring, `-h`, exit 1 when a link
+is broken, and UTF-8 stdout; the original crashed on a cp1252 console when it printed a target
+holding U+FE0F. The original parsed `--all` and never read it, so the flag is gone.
+
+### Real-file reads (SylDesk, one window from the hub)
+- **R1, `skeleton_reflex.py <install folder>`:** the base copy (2e5ad2c) prints "no Oodle DLL
+  found". The fix scans all 27 forges in 2 s and reads **2,183 skeletons, 0 unreadable, 386 with a
+  Reflex3 blob**, every blob `0x12341234` / `3012000`. 2,183 matches the forge-level `Skeleton`
+  count the 2026-10-08 Wildlands entry recorded for this install. The KB's **2,469 / 512** come from
+  the 2026-08-14 sweep, before the game's 2026-10-08 update. **Inferred:** the update (or the other
+  machine) accounts for the 286 fewer skeletons and 126 fewer blobs; this run doesn't say which.
+  `DataPC_patch_01` holds 2 skeletons and the MaungaNui split patch (Bolivia W7) holds none, so
+  neither explains it. Where a page gives 2,469 / 512 as if it were the current count
+  (`reference/skeleton-reflex3-physics.md`, `reference/resource-type-ids.md`,
+  `meta/next-session.md`), that is the 2026-08-14 pre-update sweep. On SylDesk's post-update
+  install it is 2,183 / 386. Those pages were left to the merge.
+- **R2, `influence_histogram` on staged stride-48 meshes** (`D:\GRB_Backups\…`, Oodle from the
+  install): on the samFisher top (11,978 vertices) and `TP_Pants_Tactical_Kilt_LOD0` (6,727), the
+  new histogram equals ATK's per-vertex decode exactly, weights at byte 36 of 48. The old fixed byte
+  28 gave `{1: 2, 2: 11162, 3: 54, 4: 760}` on the top and called the kilt fully unweighted
+  (`{0: 6727}`).
+- **R3, `rebind_check` with `--skeleton R1_rig\…samFisher --mesh placeholder_poncho.glb --donor
+  <samFisher top> --oodle`:** the base copy's donor read fails ("no Oodle DLL available") and falls
+  back to whole-rig scope. With the fix, the donor is profiled: 11,978 vertices, 87 bones, 78
+  weighted, the same histogram as R2. **Note for lane 2B:** under donor scope the verdict is
+  **FAIL**, because 7 rig-driven bones that the vanilla top weights carry no weight from the
+  placeholder: `806876648` (`0x3017F5E8`), `930755057` (`0x377A31F1`), `1081934183`
+  (`0x407D0167`), `2837357650` (`0xA91EA452`), `2926796875` (`0xAE73604B`), `3648278749`
+  (`0xD97450DD`), `3726218436` (`0xDE1994C4`). The hashes are the only names they have: none is in
+  ATK's 276,087-name dictionary (extracted with `atk_hashes.py`, CRC32 of each name as written,
+  lower- and upper-case) or in [`../reference/grb-bone-names.tsv`](../reference/grb-bone-names.tsv).
+  That fits samFisher's own dangle bones, which that dictionary doesn't cover. The 2026-11-29 runs
+  used `--spec`, where it passes 24/24. Which scope fits a new chain is a lane-2B question, not a
+  tool defect.
+- **R4, `clothmap --oodle` on the staged `Cloth_FTP_Kilt`:** the base copy can't decompress it.
+  With the fix: 2 LODs, layout OK, 11/11 body checks. With `--mesh
+  FTP_Pants_Tactical_Kilt_LOD0 --lod 0`, the cage rebuilds the 6,395 cloth-driven vertices to
+  median 0.391 mm, p99 1.14 mm, max 9.63 mm (normals 2.18°, tangents 1.71°, binormals 1.82°).
+- **R5, colour sets:** as above. No game files.
+
+### Left for later
+- `atk_bridge.py`'s CLI has no `--oodle`, so `summarize` and `--export` can't read a staged `.data`
+  outside the game tree (R2 called `read_mesh(..., oodle_dll=)` directly).
+- The audit's Joint8-donor note on `rebind_check` wasn't in this card.
+- Whether ATK, which reads colours through SharpGLTF, imports the new `_COLOR_n` layout as
+  expected: one `atk_bridge.py <donor.data> --import <exported.glb>` run would settle it.

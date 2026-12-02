@@ -19,8 +19,8 @@ GRB Modding Knowledgebase.
 bl_info = {
     "name": "GRB Modding Helper",
     "author": "GRB Modding Knowledgebase",
-    "version": (1, 0, 0),
-    "blender": (3, 0, 0),
+    "version": (1, 1, 0),
+    "blender": (3, 2, 0),            # Mesh.color_attributes arrived in 3.2
     "location": "View3D > Sidebar (N) > GRB",
     "description": "Mesh checks and weight transfer for Ghost Recon: Breakpoint modding",
     "category": "Object",
@@ -35,9 +35,14 @@ from bpy_extras.io_utils import ExportHelper
 
 WEIGHT_EPS = 1e-5
 
-# GRB meshes carry up to 5 UV sets; glTF carries 4 bone influences per JOINTS
-# set. Both numbers come from docs/10-meshes-and-skeletons.md.
-MAX_UV_SETS = 5
+# A GRB mesh keeps at most 4 UV sets: ATK's importer reads TEXCOORD_0..4, then
+# its GRB branch nulls TEXCOORD_4 before the vertex format is chosen (ATK 1.3.1
+# AnvilGLTF.MeshFromGLTF; docs/10-meshes-and-skeletons.md). ATK's GLB export
+# pads every mesh to 5 UV sets, so a mesh fresh out of ATK shows 5 here: the
+# fifth is padding, dropped again on import. glTF carries 4 bone influences
+# per JOINTS set.
+MAX_UV_SETS = 4
+ATK_GLB_UV_SETS = 5
 MAX_INFLUENCES = 4
 
 
@@ -266,6 +271,68 @@ class GRB_OT_transfer_weights(Operator):
         return {'FINISHED'}
 
 
+#: ATK reads colour set n from the first of COLOR_n, COL.00n, _COLOR_n, _COL.00n
+#: it finds, for n = 0..4 (ATK 1.3.1 AnvilGLTF.GetVertexColor); GRB keeps 0..2.
+ATK_COLOUR_SETS = 5
+
+
+class atk_colour_sets:  # same as tools/blender/_inside.py; the add-on is one file
+    """
+    While exporting, lay out each mesh's colour attributes where ATK reads them.
+
+    Blender 4.2+ glTF export lost `export_colors`. Its replacement writes only
+    the active colour, or (with "all vertex colors", the default) a fake white
+    COLOR_0/COLOR_1 in front of the real ones - and ATK takes COLOR_n before
+    _COLOR_n, so it imported white (Blender 5.2.1, 2026-12-01). Inside this
+    block attribute 0 is the active and render colour, exported as COLOR_0, and
+    attributes 1..4 are named _COLOR_1.._COLOR_4, which `export_attributes`
+    writes under exactly that name. Names, the active colour and the render
+    colour are put back on exit, whatever happens.
+    """
+
+    def __init__(self, meshes):
+        self.meshes = [m for m in meshes if len(m.color_attributes)]
+        self.undo = []
+
+    @staticmethod
+    def _rename(ca, old, new):
+        for i, nm in enumerate(old):                 # via temp names: no collisions
+            ca[nm].name = "GRBTMP%d" % i
+        for i, nm in enumerate(new):
+            ca["GRBTMP%d" % i].name = nm
+
+    def __enter__(self):
+        for me in self.meshes:
+            ca = me.color_attributes
+            old = [a.name for a in ca][:ATK_COLOUR_SETS]
+            new = ["GRB_COLOR_0"] + ["_COLOR_%d" % i for i in range(1, len(old))]
+            others = {a.name for a in me.attributes} - set(old)
+            clash = sorted(others & (set(new) | {"GRBTMP%d" % i for i in range(len(old))}))
+            if clash:                                # checked before anything is renamed
+                self.__exit__(None, None, None)
+                raise RuntimeError("%s: another attribute is already named %s; rename it "
+                                   "and export again" % (me.name, ", ".join(clash)))
+            active = ca.active_color.name if ca.active_color else None
+            render = getattr(ca, "default_color_name", None)
+            self._rename(ca, old, new)
+            self.undo.append((me, new, old, active, render))
+            ca.active_color = ca[new[0]]
+            if render is not None:
+                ca.default_color_name = new[0]
+        return self
+
+    def __exit__(self, *exc):
+        for me, new, old, active, render in reversed(self.undo):
+            ca = me.color_attributes
+            self._rename(ca, new, old)
+            if active is not None:
+                ca.active_color = ca[active]
+            if render is not None:
+                ca.default_color_name = render
+        self.undo = []
+        return False
+
+
 class GRB_OT_export_glb(Operator, ExportHelper):
     """Export to GLB with the settings ATK expects."""
     bl_idname = "grb.export_glb"
@@ -276,28 +343,75 @@ class GRB_OT_export_glb(Operator, ExportHelper):
     filename_ext = ".glb"
     filter_glob: StringProperty(default="*.glb", options={'HIDDEN'})
 
+    # ATK reads GLB positions as they are and writes them the same way (ATK 1.3.1
+    # AnvilGLTF, decompiled 2026-12-01). Blender turns a GLB on import, and +Y Up
+    # turns it back: import -> export is an identity on positions (Blender 5.2.1,
+    # 2026-12-01). So +Y Up suits anything lined up with a donor imported from
+    # ATK's GLB; a mesh modelled upright in GRB's frame (z = height) needs it off.
+    export_yup: BoolProperty(
+        name="+Y Up",
+        description=("On: for a mesh lined up with a donor imported from ATK's GLB "
+                     "(undoes Blender's import turn). Off: for a mesh modelled upright "
+                     "in GRB's own frame, z = height"),
+        default=True)
+    # Selected-only drops the skin unless the armature is selected too, so this
+    # adds the armatures of the selected meshes before exporting.
+    use_selection: BoolProperty(
+        name="Selected only",
+        description=("Export the selected objects and the armatures they are skinned "
+                     "to. Off exports the whole scene: delete the vanilla garment first"),
+        default=False)
+
     def execute(self, context):
+        added = []
+        if self.use_selection:
+            for ob in list(context.selected_objects):
+                if ob.type != 'MESH':
+                    continue
+                rigs = [m.object for m in ob.modifiers
+                        if m.type == 'ARMATURE' and m.object is not None]
+                if ob.parent is not None and ob.parent.type == 'ARMATURE':
+                    rigs.append(ob.parent)
+                for rig in rigs:
+                    if not rig.select_get():
+                        rig.select_set(True)
+                        added.append(rig)
         wanted = {
             "filepath": self.filepath,
             "export_format": 'GLB',
-            "export_yup": True,
+            "export_yup": self.export_yup,
             "export_texcoords": True,
             "export_normals": True,
             "export_tangents": True,
-            "export_colors": True,
-            "export_attributes": True,
+            "export_colors": True,                   # Blender < 4.2; dropped where gone
+            "export_vertex_color": 'ACTIVE',         # 4.2+: with atk_colour_sets below
+            "export_all_vertex_colors": False,       # True writes fake white sets first
+            "export_active_vertex_color_when_no_material": True,
+            "export_attributes": True,               # carries _COLOR_1.._COLOR_4
             "export_skins": True,
             "export_all_influences": True,
             "export_materials": 'EXPORT',
-            "use_selection": False,
+            "use_selection": self.use_selection,
         }
         try:
             known = set(bpy.ops.export_scene.gltf.get_rna_type().properties.keys())
             wanted = {k: v for k, v in wanted.items() if k in known}
         except Exception:
             pass
-        bpy.ops.export_scene.gltf(**wanted)
-        self.report({'INFO'}, "Wrote %s" % self.filepath)
+        meshes = ({o.data for o in context.scene.objects if o.type == 'MESH'}
+                  if "export_vertex_color" in wanted else ())
+        try:
+            with atk_colour_sets(meshes):
+                bpy.ops.export_scene.gltf(**wanted)
+        except RuntimeError as exc:                  # a name clash, reported before any rename
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        finally:
+            for rig in added:                 # leave the selection as it was
+                rig.select_set(False)
+        self.report({'INFO'}, "Wrote %s (%s, %s)" % (
+            self.filepath, "+Y Up" if self.export_yup else "Z up, as modelled",
+            "selection + rigs" if self.use_selection else "whole scene"))
         return {'FINISHED'}
 
 
@@ -331,9 +445,13 @@ class GRB_PT_main(Panel):
 
         n_uv = len(mesh.uv_layers)
         row = col.row()
-        row.alert = (n_uv == 0 or n_uv > MAX_UV_SETS)
-        row.label(text="UV sets: %d" % n_uv,
-                  icon='ERROR' if (n_uv == 0 or n_uv > MAX_UV_SETS) else 'CHECKMARK')
+        row.alert = (n_uv == 0 or n_uv > ATK_GLB_UV_SETS)
+        if n_uv == 0 or n_uv > ATK_GLB_UV_SETS:   # none, or more than ATK reads
+            row.label(text="UV sets: %d" % n_uv, icon='ERROR')
+        elif n_uv > MAX_UV_SETS:                  # ATK's padding; GRB drops the 5th
+            row.label(text="UV sets: %d (GRB keeps %d)" % (n_uv, MAX_UV_SETS), icon='INFO')
+        else:
+            row.label(text="UV sets: %d" % n_uv, icon='CHECKMARK')
 
         n_col = len(mesh.color_attributes)
         row = col.row()
@@ -427,6 +545,8 @@ class GRB_PT_export(Panel):
         box.scale_y = 0.7
         box.label(text="Tangents, colors and every", icon='INFO')
         box.label(text="UV set switched on.", icon='BLANK1')
+        box.label(text="+Y Up and Selected only are", icon='BLANK1')
+        box.label(text="in the file dialog's sidebar.", icon='BLANK1')
 
 
 # --------------------------------------------------------------------------

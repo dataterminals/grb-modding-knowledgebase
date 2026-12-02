@@ -351,6 +351,9 @@ def main(argv):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+    if "-h" in argv[1:] or "--help" in argv[1:]:   # before any flag eats it as a value
+        print(__doc__)
+        return
     def opt(flag):
         if flag not in argv:
             return None

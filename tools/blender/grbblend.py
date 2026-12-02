@@ -234,12 +234,20 @@ def cmd_doctor(args):
     """Say what is installed and where, without running anything heavy."""
     print("Looking for Blender...")
     found = candidate_blenders()
+    if args.blender:                     # the same Blender every other command would run
+        if not os.path.isfile(args.blender):
+            print("  no Blender executable at %s" % args.blender)
+            return 1
+        found = [args.blender] + [f for f in found
+                                  if os.path.normcase(os.path.abspath(f))
+                                  != os.path.normcase(os.path.abspath(args.blender))]
     if not found:
         print("  none found.")
         print()
         print("Install Blender from https://www.blender.org/download/ (free), or")
-        print("the Steam listing, then re-run. Point at it with --blender or the")
-        print("GRB_BLENDER environment variable if it lands somewhere unusual.")
+        print("the Steam listing, then re-run. Point at it with")
+        print("  python grbblend.py --blender <path to blender.exe> doctor")
+        print("or the GRB_BLENDER environment variable if it lands somewhere unusual.")
         return 1
     for i, path in enumerate(found):
         print("  %s %s" % ("->" if i == 0 else "  ", path))
