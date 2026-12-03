@@ -8361,3 +8361,166 @@ repacked or launched. Write-up: [`toolkit-census.md`](toolkit-census.md) (what w
 ### Files
 `meta/toolkit-census.md`, `meta/toolkit-design.md`, and this entry. Nothing in `tools/`, `docs/` or
 `next-session.md` was edited. The decompile stays in the session's scratch folder.
+
+---
+
+## Entry — 2026-12-03 — ATK's GRB gates re-checked: `HairMesh`, `LODSelector`, the schema path, `Animation`, and what Compile writes after an error
+
+**Trigger:** the FTC hub's card for five fact-check items:
+- the three pages the 2026-12-01 (fourth) session found contradicting ATK 1.3.1's source;
+- the coverage map's `#3683486083` row, and any rows the earlier 2026-12-01 entries had changed;
+- lane 1's offline check 2.
+
+**Offline only:** nothing in either install was read or written, nothing was repacked or launched,
+and ATK's GUI was not run. Machine: SylDesk. ATK 1.3.1 (`E:\Anvil Toolkit\AnvilToolkit.dll`) was
+decompiled with `ilspycmd -p` (11.1.0) into the session scratch (896 files), and one method's IL was
+read with `ilspycmd -il`. Four small read-only probes loaded the DLL through `atk_bridge.start()`
+(pythonnet). They checked reflection results and ran two methods in memory. One more script read
+ATK's own `Lists\GhostReconBreakpoint.gfl` under a 1 GB Job Object cap. ATK's logic is described
+here in our own words; no code is copied.
+
+### VERIFIED — what ATK's GUI does with a type gated away from GRB
+- `FileHandler.ProcessFile` reads the resource class's `SupportedGames` field by reflection (public,
+  static, flatten-hierarchy) before it looks at the class's action. When the active game isn't in
+  the list, it calls `HandleSchemaXML`.
+- `HandleSchemaXML` passes any `Animation` or `AnimTrackBuiltinTracksTable` file straight to the
+  Windows shell. It does the same with everything else when `ActiveSchema` is null, which for GRB it
+  always is (item 2). The hand-off is `OpenInExplorer.OpenFile`, a `ShellExecute` of the file, so
+  Windows opens it with whatever program owns the extension.
+- Reflection on the loaded DLL shows which list the dispatcher actually finds:
+
+  | Class | List found on | GRB in it | List |
+  | --- | --- | --- | --- |
+  | `HairMesh` | `HairMesh` | no | Unity, Syndicate |
+  | `Mesh` | `Mesh` | yes | 14 games |
+  | `LODSelector` | `LODSelector` | no | AC2, Brotherhood, Revelations, AC3, AC3Remastered, BlackFlag, Rogue, Unity, Syndicate |
+  | `Cloth` | `SoftBody` | no | `SoftBody`'s nine |
+  | `Animation` | `Animation` | no | empty |
+
+### VERIFIED — item 1: `HairMesh` and `LODSelector`
+- **`HairMesh`** is a `Mesh` subclass that declares its own list, hiding `Mesh`'s. Its reader is
+  `Mesh`'s, but the GUI never sends a GRB hair mesh to it. Even in Unity and Syndicate the Mesh
+  Viewer only previews hair: Export and Replace are hidden for a hair frame.
+- **`LODSelector`**'s `Read` throws for any game outside its list, catches the throw and marks the
+  resource `Failed`. Its `Write` prints the error instead. That is the `Failed=True` the 2026-09-17
+  sweep saw on GRB. The reader models five LOD slots and per-game flag tails for the AC games.
+  GRB's layout has eight descriptors and a seven-byte flag run
+  ([`notes-entities.md`](notes-entities.md#lodselector)).
+- **GRB's data, from ATK's own GRB file list.** `Lists\GhostReconBreakpoint.gfl` is 6,763,362 B,
+  dated 2025-10-20, and decodes (LZMA) to 61,817,363 B. Per `GameFileList.Load`, it holds one record
+  per resource (type id, 64-bit ID, name) under forge and container headers. It lists **1,053,342
+  resources over 1,852 type ids**, exactly the type count of the 2026-09-16 census on SylG5:
+
+  | Type | Type id | Records | Where most sit |
+  | --- | --- | ---: | --- |
+  | `HairMesh` | `0x7E6BE629` | **0** | — |
+  | `LODSelector` | `0x51DC6B80` | 23,462 | MaungaNui 9,749; `DataPC` 6,763; Darkwood 3,693; Golem 2,989 |
+  | `Animation` | `0x0FA3067F` | 23,039 | `DataPC` 21,333 |
+  | `PhoenixData` | `0xDB8D8983` | 4,916 | `DataPC_extra` 4,907; `DataPC_extra_patch_01` 9 |
+  | `Mesh` | `0x415D9568` | 74,204 | `DataPC_Resources` 74,184 |
+  | `BuildTable` | `0x22ECBE63` | 7,855 | `DataPC` 6,370; `DataPC_extra` 1,474 |
+
+- [`resource-types.md`](../reference/resource-types.md)'s two rows now say what ATK does and doesn't
+  do for GRB, with these counts.
+
+### VERIFIED — item 2: the schema path cannot run for GRB
+- ATK embeds 14 `.schema` files, all for Assassin's Creed games. `DataStorage.SchemaFileNames` has
+  ten keys, AC1 to Syndicate.
+- **Run through ATK's own code:** with GRB active, `LoadSchema` returns and `ActiveSchema` stays
+  null. The Syndicate control gets past the key check and into `Schema.Deserialize`, which then
+  needs GUI state the probe doesn't set.
+- `XmlUtils.CompileXml` refuses a schema-made XML with "Failed to compile XML." when `ActiveSchema`
+  is null.
+- The shader-graph export is a developer test entry (`Context_TestCompileShader_Click`). It reads a
+  `MaterialTemplate` through the schema without a null check, and writes to a hard-coded
+  `E:\Mods\Assassin's Creed IV Black Flag\…` path.
+- `docs/11`'s paragraph now says "cannot run". The tooling-gap paragraph above it now also says that
+  a GRB cloth never reaches the Mesh Viewer, because the dispatcher diverts it first.
+
+### VERIFIED — item 3: ATK reads no GRB animation
+- `Animation` has a binary reader, a writer and XML both ways, but its `SupportedGames` is empty, so
+  `Read` throws for every game. The reader has one layout and no per-game branch. In the GUI an
+  `Animation` goes to the shell.
+- `docs/15` now says ATK does not read GRB animations; the 22 clips edited in place by mods
+  (`install-edit-classes.md`) stand.
+- `docs/15`'s stale "the name of `#3683486083` is unresolved" bullet is replaced. A verified note
+  now says ATK has no `PhoenixData` class: neither its registry nor any decompiled source names the
+  type or its id.
+
+### VERIFIED — item 4: the coverage map and the outline, against the 2026-12-01 entries
+- **I3:** the widgets are `PhoenixData` (4,907 in base, 68 in the post-update patch, SylDesk). The
+  open item is now the format, and the first step diffs `PhotoModeDescription`'s base and patch
+  copies. Ranking row 3 follows.
+- **B4** and ranking row 12: `HairMesh` is settled (none in ATK's GRB list).
+- **G1:** "records that change size" now cites the 2026-12-01 (second) correction: `CallPMC`
+  (proof of load, SylG5) and Tenebrae's scope add (field-proven).
+- **The header** gains how the GUI handles gated types, and the `.gfl`'s 1,852 type ids. *For the
+  hub* marks its three items fixed.
+- **The outline:** chapter 4 (the shell hand-off; `OverwriteFileBackups`; `HairMesh`'s own list as
+  an exercise), 13 (B4 without `HairMesh`), 17 (the partial write) and 21 (`PhoenixData`).
+- **Checked and left alone:** A6, B1, B2, B3, C3, E4, F1, G7 and the rest of the outline. None of
+  them contradicts the first, second or third 2026-12-01 entry. G5 belongs to another session and
+  wasn't touched.
+
+### VERIFIED — item 5: what Compile does after `BuildTable.ReadXml` swallows an exception
+- **Two routes reach the same code.**
+  - *Compile* on an `.xml` (`FileHandler`, the `xml` case) calls `XmlUtils.CompileXml(path)`, which
+    writes `<xml name>.BuildTable` beside the XML.
+  - *Import* on a typed `.BuildTable` (`ScimitarFile.ImportXml`) calls `CompileXml(xml, target)`.
+- **Nothing checks the failure.** `CompileXml` builds the object with `ScimitarClassReader.Read`,
+  which returns the half-read BuildTable, and hands it to `ScimitarFile.Serialize`.
+  `BuildTable.ReadXml` sets no `Failed` flag.
+- **The write goes ahead.** `Serialize` calls `CreateBackup`, serializes in memory, then opens the
+  target. `BuildTable.Write` catches its own exceptions and only prints them, so `Serialize` returns
+  true and *Compile* prints "Finished compiling XML".
+- **A failure in the column or row lists cuts the file short.** It leaves `DefaultSelections` as the
+  parameterless `BaseObject`, whose `Value` is null, and `Write` hits that just after
+  `ShuffleSelection`.
+  - **Run in memory:** a GRB BuildTable in that state serializes to 22 bytes, with no exception: the
+    ClassID, `63 BE EC 22`, `01`, 0 columns, 0 rows, `00`. ATK's console shows "Object reference not
+    set to an instance of an object."
+  - A failure inside `SubTables` writes a well-formed but short table (from source, not run).
+- **A malformed tag goes the same way.** The streaming parser raises it inside `ReadXml`, so the same
+  catch swallows it. **Run:** after a parse error, .NET's `XmlReader` sits in `ReadState.Error` and
+  `Read()` returns false, so ATK's skip loop ends and the write goes ahead.
+- **The *Import* route's check is inverted.** In the closure's IL, `CompileXml(…)` is followed by a
+  `brfalse` that jumps past `throw new Exception("Failed to compile XML.")`. So *Import* shows
+  "Saving Error: Failed to compile XML." when it wrote the file, and nothing when it didn't.
+- **The `.bak`.** `CreateBackup` copies the target only when the target exists and
+  `CreateFileBackups` is on. With `OverwriteFileBackups` on, it copies every time.
+  - Both settings default to `True` (the `[DefaultSettingValue]` attributes and the shipped
+    `.dll.config`), and both are `True` in SylDesk's ATK (`Settings.xml`).
+  - *Restore* copies the `.bak` back and deletes it.
+  - So the `.bak` holds the table as it was before the *latest* compile. Restore before compiling
+    again.
+- **Compile-on-repack.** `CompileXMLWhenRepacking` (default `False`, `False` on SylDesk) runs the
+  same compile on `.xml` files at repack, straight into the container, with no `.bak`.
+- [`buildtable-xml.md`](../reference/buildtable-xml.md#what-compile-writes-after-an-import-xml-error-traced-2026-12-03)
+  has the trace in a new subsection, and its two table rows and recovery note are corrected. Lane
+  1's check 2 is marked done in `next-session.md`.
+
+### INFERRED
+- GRB ships no `HairMesh` (the list covers one GRB version, one record per ID), and its hair is
+  ordinary `Mesh`.
+- Three field reports match this partial write, or a later read of a cut-off table: "it still
+  replaces it", "lost 80% of the code lines" and "Unable to read beyond the end of stream". The
+  inverted *Import* message may explain reports of "it errored but replaced it".
+
+### Not verified / left open
+- **No GUI run.** The message boxes and console lines are read from source, not seen. The in-memory
+  `Write` run skipped `ReadXml`, whose catch opens a WPF box.
+- What the game does with a cut-off BuildTable.
+- **A lead for the hub: the type census can largely be built offline.** ATK's `.gfl` carries every
+  resource's type id, forge and container, so most of the coverage map's "type census"
+  infrastructure chip needs no install read, only ATK's folder. The list has no sizes,
+  first-position counts or duplicates (one record per ID). It describes the GRB version ATK's author
+  listed, not either install.
+- **Two `resource-types.md` rows outside this brief.** `MaterialTemplate` is marked ✅, but ATK has
+  no `MaterialTemplate` class: the ✅ only means its name is in the dictionary. `FacialSolverData`
+  has no gate. Neither row was edited.
+
+### Files
+`reference/resource-types.md`, `docs/11-cloth-and-physics.md`, `docs/15-runtime-and-photo-mode.md`,
+`meta/coverage-map.md`, `meta/textbook-outline.md`, `reference/buildtable-xml.md`,
+`meta/next-session.md` (lane 1's check 2 only), and this entry. `linkcheck.py` reports 0 problems.
+The probe scripts and the decompile stay in the session scratch.
