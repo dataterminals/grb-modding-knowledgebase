@@ -9705,5 +9705,39 @@ to see whether it keeps reading the pad from behind. It needs its own granted wi
 - The guard ignores only our own pad's slot.
 - Neutral follows every hold, and the pad is unplugged before the command returns.
 - **Verified offline** (selftest).
-- **Not yet run against GRB.**
 - **Sprint on the stick click is inferred.**
+
+### Addendum, same day: the pad route live, and a fake activation (SylDesk, 15:34–15:38)
+
+The hub granted a third window against the same GRB (pid 50792). Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.9 and §1.10.
+
+**VERIFIED (live).**
+- **`kilt-motion --input pad` ran on GRB.** All seven phases ran, the pad plugged in 71 ms and was
+  unplugged at the end, and the guard didn't trip.
+- **It exited 1 `did_not_arrive`, ratio 1.84.** Two causes:
+  - It was night in-game, so the frames were nearly black, even though the operator moved (the
+    hub's eye: the scene and the minimap marker).
+  - A bug cut the frames off mid-sprint: `ops_ms()` didn't count pad holds. Fixed the same day.
+- **A fake activation in the background** (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted, GRB not in front,
+  2 runs) did not move the character: walk ratios 0.39 and 0.42.
+- **But GRB showed its "Input device connected." toast** in both runs, about 0.75 s after the
+  first stick input. In the plain-background run P1 it never appeared.
+- **The cursor was never clipped,** and GRB never came to the front.
+
+**INFERRED.**
+- With the fake activation, GRB's input-device layer reads the pad, but gameplay movement is gated
+  on real focus.
+- The motion check can't judge night scenes.
+
+**Not run.**
+- A layer 3 overlap: its locate took 30.9 s, and its samples began 11.8 s after the drive ended.
+
+**Then B3 (15:41, its own short window).** The B2 sequence, with `WM_NCACTIVATE(TRUE)` and
+`WM_SETFOCUS` posted as well.
+- **Verified (live):** the character didn't move, the toast appeared, the cursor was never clipped,
+  and GRB was never in front.
+- **A false positive:** the raw walk ratio was 22.62, but frames 12–14 are a flash, inferred to be
+  lightning (brightness 2 → 56 → 43 → 35 → 2). Every other frame stays at the standing level.
+- **Inferred:** movement needs the real foreground or real keyboard focus. The motion check needs a
+  median, or a brightness-normalized measure, to survive flashes.
