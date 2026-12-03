@@ -501,7 +501,7 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 | **Layers 2–4** | — | **decided 2026-12-03:** each has its own session ([§10](#10-who-builds-what-and-the-interface-contract-v1-pinned-2026-12-03)). Layer 4 is a headless ATK repack on copies |
 | **The verdict's thresholds** | placeholders · calibrated | calibrate on a vanilla run first: layer 3's hem number with the kilt worn, unmodded |
 | **Ending a normal run** | layer 2 quits the game · the maintainer quits · the harness kills it | layer 2's `WM_CLOSE` quit, which worked live (3 s, no dialog), with the maintainer as the fallback. The harness kills only on a hang |
-| **Driving GRB without focus** (open since 2026-12-03) | a virtual gamepad (a driver install) · the harness owning the machine for about 30 s per run · self-paced runs: the maintainer moves on cue while layer 3 samples | **the maintainer decides.** Injected keys moved the character in 2 runs of 6 even with GRB in front, and Esc never opened a menu. Until the maintainer decides, S1a runs self-paced: the probe's cues, no drive. Nothing is built on scripted motion |
+| **Driving GRB without focus** (open since 2026-12-03) | a virtual gamepad (a driver install) · the harness owning the machine for about 30 s per run · self-paced runs: the maintainer moves on cue while layer 3 samples | **the maintainer decides.** Injected keys moved the character in 2 runs of 6 even with GRB in front, and Esc never opened a menu. Until the maintainer decides, S1a runs self-paced: the probe's cues, no drive. Nothing is built on scripted motion. If scripted motion is chosen, one more choice follows: whether layer 2's `did_not_arrive` (the frames show no motion) forces a rerun, or counts as an idle-standing verdict, as the orchestrator reads it today |
 | **A put-in from a fresh headless repack** | allowed, as a pinned hook under `--granted` · put-ins copy only saved forges the maintainer has seen, such as `S1_repacked\` | no recommendation yet. S1a doesn't need it. Layer 4's notes page holds the same question as its decision point 1 |
 
 ## 9. Next, in order
@@ -610,13 +610,13 @@ So attaching to a game already in the world can't fire `boot-timeout`. The orche
 `--stall 600` to the end-of-run watch, so a pause menu left still while the maintainer is asked to
 quit isn't killed as `frozen`; `not-responding` still catches a real hang.
 
-**Layer 2, `grb_drive.py`.** Pinned by its session, 2026-12-03 (commit `da356dd` on its branch;
-tested offline, nothing live yet).
+**Layer 2, `grb_drive.py`.** Pinned by its session, 2026-12-03 (commit `da356dd` on its branch,
+then `6854500`, `d4c547b`, `b97a288` and `62f49eb`; its live window's results are below).
 
 | Command | What it does | Exit |
 | --- | --- | --- |
-| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | The in-world step. About 17 s from "world loaded", third person: stand, walk, stop, sprint, settle, a camera swing. A frame every 100 ms, at half size by default (`--scale 2`: about 240 MB and 33 s at worst, where full size would take about 950 MB and 56 s), goes under `D\motion\`. JSON: `script`, `steps`, `aborted`, `abort_kind`, `metric` (`verdict`: `hangs`, `rides_up`, `unclear` or `indeterminate`; null without `--baseline`). The orchestrator's bound: 60 s | 0 the motion ran clean. **The hem verdict doesn't set the exit code.** 1 aborted (`real_input`: someone touched the keys or mouse; `focus_lost`; `no_capture`). 3 the pid has no window. 5 no `--granted`, or the game wasn't in front within `--wait-focus` (10 s); nothing is sent |
-| `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | The end step. It posts `WM_CLOSE` to the game window, as the title bar's X does, then waits for the process | 0 the game exited; 1 `still_running` or `quit_failed`. **Untested on GRB:** a "quit?" dialog would need `--confirm-key`. Until a live window shows it works, the run spec keeps `fallback: maintainer` |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | The in-world step. About 17 s from "world loaded", third person: stand, walk, stop, sprint, settle, a camera swing. A frame every 100 ms, at half size by default (`--scale 2`: about 240 MB and 33 s at worst, where full size would take about 950 MB and 56 s), goes under `D\motion\`. JSON: `script`, `steps`, `aborted`, `abort_kind`, `metric` (`verdict`: `hangs`, `rides_up`, `unclear` or `indeterminate`; null without `--baseline`). The orchestrator's bound: 60 s | 0 the motion ran clean. **The hem verdict doesn't set the exit code.** 1 aborted (`real_input`: someone touched the keys or mouse; `focus_lost`; `no_capture`; since `62f49eb`, `did_not_arrive`: the frames show no motion). 3 the pid has no window. 5 no `--granted`, or the game wasn't in front within `--wait-focus` (10 s); nothing is sent |
+| `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | The end step. It posts `WM_CLOSE` to the game window, as the title bar's X does, then waits for the process | 0 the game exited; 1 `still_running` or `quit_failed`. **Worked live** (2026-12-03): GRB exited in 3.0 s, with no dialog, so no `--confirm-key`. The run spec keeps `fallback: maintainer` for a run where it fails |
 | `find --pid P` · `capture --pid P …` · `hem --frames DIR …` | Read-only helpers: the window's state, a burst of frames, and the hem metric offline (`--save-baseline` calibrates it on vanilla) | — |
 
 - **Since `d4c547b` on layer 2's branch,** the run JSON and `motion\frames.json` carry `phases`:
@@ -639,6 +639,20 @@ tested offline, nothing live yet).
   - **So `kilt-motion`'s exit 0 means "the keys were sent", not "the character moved".**
   - The maintainer doesn't want GRB kept in front for the harness.
   - A guard fix that surfaced live is `b97a288`.
+- **Since `62f49eb` on layer 2's branch, `kilt-motion` checks its own frames before it trusts a run.**
+  - It compares the largest change in a walk, sprint or turn frame (against the last stand frame)
+    with the largest change within stand. Under `--min-motion` (default 2.0) it exits 1 with
+    `abort_kind: did_not_arrive`, and the reason names the ratio. A `moved` step carries `ratio`,
+    `still_change` and `moving_change`; `phases` stay as before. `--min-motion 0` switches it off.
+  - As layer 2 reported, from today's five live bursts: the ignored ones read 1.32, 1.48 and 1.33;
+    the walked ones 2.61 and 4.97. Replaying the 1.32 run gives exit 1 `did_not_arrive` with all 7
+    phases. **Inferred:** the 2.0 line comes from five bursts at one spot, and a walk into a wall
+    could read as `did_not_arrive`, which costs a rerun.
+  - **What the orchestrator does with it today (from its code, unchanged):** exit 1 is an aborted
+    drive, and the standing median over the phases it reached decides, with "drive aborted" in
+    `verdict_why`. Since nothing moved, that is an idle-standing reading, the same basis S1a uses on
+    purpose. Whether `did_not_arrive` should force a rerun instead is part of the open decision on
+    driving GRB without focus ([§8](#8-decisions-for-the-maintainer)); nothing is built on it yet.
 
   **Consequence:** S1a has **no drive** step. The maintainer stands still on cue while layer 3
   samples ([§11](#11-the-orchestrator-one-test-end-to-end)). The quit stays, as the end step.

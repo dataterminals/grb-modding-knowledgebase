@@ -8583,6 +8583,13 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   - **So S1a has no drive.** The orchestrator gained `cue_before` and `cue_after` on the probe step,
     lines said loudly on stderr for the hub to relay. The maintainer stands still in third person
     while the probe samples, and the whole-run median, which is then a standing median, decides.
+- **Layer 2, after the window (`62f49eb`):** `kilt-motion` now checks its own frames. If the largest
+  change in a walk, sprint or turn frame is under `--min-motion` (2.0) times the largest change
+  within stand, it exits 1 with `abort_kind: did_not_arrive`. Offline against the five live bursts:
+  ignored 1.32, 1.48, 1.33; walked 2.61, 4.97. The 2.0 line is **inferred** from five bursts at one
+  spot. The orchestrator, unchanged, reads that exit 1 as an aborted drive and judges the standing
+  phases it reached, which are then idle standing. Whether it should force a rerun instead waits on
+  the decision about driving GRB without focus.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;
