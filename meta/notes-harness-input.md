@@ -439,6 +439,19 @@ without moving the focus, so that it would keep reading the pad from behind.
 > - **The flash.** Frames 12–14 have a mean brightness of 56, 43 and 35 against about 2. That is a
 >   flash fading over 0.75 s, inferred to be lightning in a night storm. Every other walk and stop
 >   frame differs from the last stand frame by 1.0–1.4, as in B1 and B2.
+> - **The minimap and a centre crop confirm it.** Each frame was compared with the last stand
+>   frame:
+>   - In P2, which moved, the minimap changes by about 19 and the centre by about 60, and the change
+>     lasts.
+>   - In B1 and B2, every frame stays at 1.8–3.2 for the minimap and 0.7 for the centre.
+>   - In B3, every frame stays at those levels too, except the flash frames. Those spike, then fall
+>     straight back, so nothing persists.
+>
+>   The hub's eye agrees: the waypoint square holds its place beside the arrow throughout.
+> - **A "real input" flag** fired during B3. `GetLastInputInfo` counts any input on the system, so it
+>   was either the maintainer's input to the app in front, or Windows counting the pad as activity.
+>   The script had no hooks to tell which. Nothing but the posted messages and the pad's reports went
+>   to GRB.
 > - **A second try** was refused by the gate: the keyboard and mouse never went quiet within 60 s.
 >   Nothing was posted.
 >
