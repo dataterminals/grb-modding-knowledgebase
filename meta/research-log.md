@@ -8903,3 +8903,115 @@ named, and the community's claims sorted into verified, field-reported and wrong
 `reference/community-tutorials.md` (four rows absorbed, inventory and next picks trimmed);
 `meta/coverage-map.md` (G5 and its ranking row); `meta/next-session.md` (lane 1 checks 6 and 7
 only); this entry. The scratch scripts and the zip stay in the session's scratch folder.
+
+
+## Entry — 2026-12-03 — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
+
+**Question.** Layer 2 of the lane 2A test harness has to press keys in GRB, see its frames, know
+which screen it is on, and turn a burst of frames into a hem verdict for the kilt test (STEP 1).
+What works on Windows, and what can be proven without touching the maintainer's game?
+
+**Sources and method (SylDesk, offline).**
+- **The tool.** `tools/grb_drive.py`, stdlib plus ctypes. It has a selftest that drives a test
+  window of its own, in child processes, plus synthetic frames.
+- **The interface.** It follows the harness contract v1, which layer 1 pinned (`meta/test-harness.md`
+  §10–§11 on branch `test-harness`).
+- **Subagents.** At the maintainer's request ("let those layers get their own dynamic subagents
+  running"), four subagents worked in parallel:
+  - a Windows.Graphics.Capture grabber;
+  - a safety review of the input path;
+  - a stress test of the hem metric;
+  - GRB's menus and the path engine.
+
+  They read, researched and wrote code in scratch only. No window, input, capture or game, and each
+  capped at 512 MB. I merged their work three-way and re-ran their tests on the merged file.
+- **Read only:** `DefaultBindings.map` and `GRB.ini` in the install, a listing of the install root,
+  and GRB's live window properties through `GetWindowLong` and `GetClientRect`. Nothing was written
+  in the install. No input or capture reached the game.
+
+### VERIFIED (offline, SylDesk)
+- **Scan codes reach every input layer.** `SendInput` with `KEYEVENTF_SCANCODE` (plus
+  `EXTENDEDKEY` for E0 keys) reaches all three, down and up, arrows included:
+  - `WM_KEYDOWN`;
+  - raw input (`WM_INPUT`): `MakeCode` = the scan code, `RI_KEY_E0` set, `hDevice` = 0, and
+    `ExtraInformation` = our `dwExtraInfo` mark;
+  - a DirectInput 8 keyboard's `GetDeviceState` in another process.
+- **GRB's key numbering** in `DefaultBindings.map` is DirectInput's `DIK_` set: W = 17, Esc = 1,
+  Up = 200.
+- **Two Windows behaviours:**
+  - a process that registers keyboard raw input (`RIDEV_INPUTSINK`) stops getting its own
+    `WH_KEYBOARD_LL` callbacks, while its mouse hook keeps working;
+  - creating a DirectInput 8 keyboard device takes over the process's keyboard raw-input
+    registration.
+- **Capture.** DXGI desktop duplication, a GDI BitBlt and PrintWindow all read the test window
+  exactly, at 15–20 ms a frame.
+- **GRB's window** on SylDesk: windowed (`WindowMode=0`), class `ScimitarEngineWindowClass`, a 1584×861
+  client, `GRB.exe` (DX11), not elevated.
+- **Frame cost.** A PNG at 1584×861 takes 151 ms; at half size, 24 ms. So kilt-motion saves
+  half-size frames, and a burst holds ~240 MB, not ~950 MB.
+- **WGC (static only).** The grabber's 14 interface IDs, 30 vtable slots, 30 call sites,
+  24 constants, 2 structs and 10 flat functions match the Windows SDK 10.0.26100.0 headers:
+  142 checks. The checker caught all six errors planted in a copy.
+- **Input-path review (stubbed tests).** Before the fixes:
+  - an aborted click left the left mouse button down;
+  - a killed run left keys down system-wide;
+  - a failed capture left input running blind for 3.04 s;
+  - a hook Windows had dropped went unnoticed;
+  - a release from another thread raced a new key press.
+
+  After the fixes, each case lets go, or stops: in 0.04 s for the capture case, 0.51 s for the
+  dropped hook.
+- **Path engine (fake game model, 22 checks):** popups, groups, refines, stable polls, `gone`, no
+  blind retries, and usage errors raised before any send.
+- **Hem metric v2 (synthetic, 53 stress cases):** confident wrong verdicts drop from 10 (v1) to 0.
+  Right verdicts go from 33 to 50. ROI and sample boxes that missed the kilt made v1 read a
+  ridden-up burst as `hangs`; v2 answers `unclear` there.
+- **No BattlEye in the install.** The install root holds no BattlEye folder, `BEService` or `BE*`
+  file (read-only listing). That agrees with docs/15's record that it was removed in 2023. The
+  Ubisoft Store page's line that it "is automatically installed" is stale.
+
+### VERIFIED (documentation)
+- A low-level hook that misses `LowLevelHooksTimeout` is removed silently on Windows 7 and later,
+  and "There is no way for the application to know" (Microsoft Learn, `LowLevelKeyboardProc`). The
+  guard therefore re-hooks every second and checks that our own events come back through it.
+
+### REPORTED (web, not tested here)
+- **Keys:** Shift sprint (hold), N walk, Ctrl crouch, C prone, I inventory, L loadout, M TacMap
+  (Shacknews' launch list, fetched twice).
+- **Quitting:** Esc opens the menu, and Esc → *Exit to Desktop* quits. Alt+F4 also closes the game,
+  with no dialog mentioned.
+- **Clothing** is changed in *Customize*, Gear › Pants for the kilt. Customize also has a *Reset to
+  default*.
+- **Menus:** some don't close with the key that opened them, and a "Discover AI Teammates" card can
+  freeze input.
+
+### INFERRED
+- `WM_CLOSE`, which `run --script quit` posts, is what Alt+F4 and the title-bar X become, so it
+  should close GRB the same way. Whether a dialog follows is untested.
+- With no anti-cheat installed, nothing in the game is placed to treat injected input differently.
+  Whether GRB acts on scan codes, or on virtual keys only, is the first live A/B test.
+- Every hem threshold is a first guess fitted on drawn frames, and so is the frame model.
+
+### Not yet run (they need a window or input)
+- The selftest's window round against the merged code.
+- The guard's re-hook timer, the XInput poll, the console handler and the hung-window check.
+- WGC.
+- All of GRB live: capture methods, scan code vs virtual key, the three draft menu paths, `quit`,
+  and the vanilla hem calibration.
+
+### A slip
+Between 12:00:31 and about 12:05:40, offline selftests popped their topmost test window and took
+focus about seven times, 2–5 s each. That fell during a GRB session the maintainer had started at
+12:00:25. Every key went to the tool's own window, each focus-checked, and nothing reached GRB.
+The hub was told at once. Since then:
+- the selftest skips its window while any GRB process exists;
+- `--selftest --no-window` runs the logic alone;
+- the tool never takes focus unless asked (`--take-focus`).
+
+### Files
+- `tools/grb_drive.py` (new) and `tools/grb_drive_wgc.py` (new, opt-in, never run).
+- `meta/notes-harness-input.md` (new): the method, results, verified vs inferred, the contract
+  commands.
+- This entry.
+- In the shared session notes, outside the repo: the WGC header checker and its table, the three
+  draft menu paths, the live checklist, the UI research, and the hem stress kit.
