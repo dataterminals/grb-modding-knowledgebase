@@ -21,6 +21,7 @@ and presses keys, nothing else.
     python tools/grb_drive.py hem --frames DIR --roi x,y,w,h --sample x,y,w,h [--bg x,y,w,h] \\
         --save-baseline base.json                    # calibrate on vanilla
     python tools/grb_drive.py hem --frames DIR --baseline base.json      # verdict for a run
+    python tools/grb_drive.py release               # let go of keys a killed run left held down
 
 The harness contract v1 (meta/test-harness.md section 10.1, branch test-harness): stdout carries
 ONE JSON object, printed last, with tool, cmd, contract, ok, error, pid, run_dir and granted;
@@ -35,14 +36,18 @@ human text goes to stderr. Exit codes:
     5 refused by a guard, nothing done: no --granted, or the game not in front at the start
 
 `abort_kind` in the JSON names the case: real_input, focus_lost, unknown_screen, did_not_arrive,
-not_in_front, no_granted, no_capture, still_running, quit_failed, indeterminate, guard_failed,
-no_window, usage.
+not_in_front, not_quiet, no_granted, no_capture, capture_failed, still_running, quit_failed,
+indeterminate, guard_failed, guard_lost, deadline, window_hung, unreleased, halted, no_window, usage.
 
 Shared flags, before or after the command: --pid P (only that process; GRB is never picked by
 name then), --run-dir D (every file goes under D), --granted "<who said yes, when>" (required to
 send input or to close the game), --exe NAME and --hwnd N (aim at another window), --mem-mb N
-(Job Object cap, default 1536). Every wait has a bound: --wait-focus (10 s), --wait-exit (90 s),
-and each path step's timeout_s.
+(Job Object cap, default 1536), --deadline-s N (input stops by itself after N s, default 100,
+0 = never: keep it under the caller's own bound, which kills without letting go of keys). Every
+wait has a bound: --wait-focus (10 s), --wait-exit (90 s), and each path step's timeout_s.
+
+`release --granted G` lets go of keys and mouse buttons a killed run left held down (each run keeps
+a held file in %TEMP% for this; every input command also does it first, by itself).
 
 Named scripts for `run`:
     kilt-motion  from "world loaded": stand 3 s, walk 2 s, stop 2 s, sprint 3 s, settle 3.5 s,
@@ -57,12 +62,18 @@ INPUT. Keys go out through SendInput as set-1 scan codes (KEYEVENTF_SCANCODE,
 plus EXTENDEDKEY for the E0 keys), the codes GRB's own DefaultBindings.map uses
 (W=17, Esc=1, Up=200 = 0x80|0x48, DirectInput's DIK numbering). Each event
 carries dwExtraInfo 0x47524244 ('GRBD'). Before every event the tool checks
-that the target window is the foreground window and stops if not (exit 1,
-focus_lost), so a key never lands in someone else's window. While input runs,
-low-level keyboard and mouse hooks watch for REAL input (events without the
-injected flag): any real key or mouse event stops the run (exit 1, real_input),
-and every key this tool holds is released on any exit. The maintainer takes control back by touching the
-keyboard or mouse. Sequence tokens:
+that the target window is the foreground window and responding, and stops
+(exit 1, focus_lost) if not; it checks again right after, and reports a window an event may
+have reached instead. It doesn't pull GRB to the front while the keyboard or
+mouse is in use: it waits for the maintainer's click instead. While input runs,
+low-level keyboard and mouse hooks watch for input that isn't ours: a real key,
+a mouse button or wheel, a hand on the mouse (a few moves in quick succession),
+keys or buttons injected by any other program, or a gamepad (polled through
+XInput) stops the run (exit 1, real_input). The hooks are re-installed every second, and the
+tool stops (exit 1, guard_lost) if its own events stop coming back through them. Every key
+and mouse button it holds is released on any exit it lives through; a held file
+in %TEMP% lets the next run, or `release`, let go after a kill. The maintainer
+takes control back by touching the keyboard, the mouse or a pad. Sequence tokens:
 
     W            tap (60 ms)            W:2000       hold 2 s
     LSHIFT+W:3000  chord, held 3 s      wait:500     pause
@@ -129,7 +140,13 @@ MARK = 0x47524244                    # 'GRBD': dwExtraInfo on every event this t
 EXIT_OK, EXIT_NEG, EXIT_USAGE, EXIT_NOGAME, EXIT_INTERNAL, EXIT_REFUSED = 0, 1, 2, 3, 4, 5
 
 TAP_MS = 60
+MAX_HOLD_MS = 60000                  # the longest hold a sequence token may ask for
 FRAME_BUDGET = 900 << 20             # bytes of frames held in memory before spilling to disk
+HEARTBEAT_S = 0.5                    # our own events must come back through the guard's hooks within this
+QUIET_S = 0.5                        # no real input for this long (and this long after focus) before the first event
+IDLE_BEFORE_TAKE_S = 2.0             # don't pull GRB to the front if the keyboard/mouse was used this recently
+DEADLINE_S = 100.0                   # input stops by itself before a caller's 120 s tool timeout can kill us
+HELD_DIR = os.environ.get("GRB_DRIVE_HELD_DIR") or tempfile.gettempdir()   # grb_drive_held_<pid>.json
 
 
 class Abort(Exception):
@@ -220,6 +237,18 @@ if IS_WIN:
         _fields_ = [("usFlags", wt.USHORT), ("ulButtons", wt.ULONG), ("ulRawButtons", wt.ULONG),
                     ("lLastX", wt.LONG), ("lLastY", wt.LONG), ("ulExtraInformation", wt.ULONG)]
 
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+
+    class XINPUT_GAMEPAD(ctypes.Structure):
+        _fields_ = [("wButtons", wt.WORD), ("bLeftTrigger", ctypes.c_ubyte), ("bRightTrigger", ctypes.c_ubyte),
+                    ("sThumbLX", wt.SHORT), ("sThumbLY", wt.SHORT), ("sThumbRX", wt.SHORT), ("sThumbRY", wt.SHORT)]
+
+    class XINPUT_STATE(ctypes.Structure):
+        _fields_ = [("dwPacketNumber", wt.DWORD), ("Gamepad", XINPUT_GAMEPAD)]
+
+    PHANDLER_ROUTINE = ctypes.WINFUNCTYPE(wt.BOOL, wt.DWORD)
+
     def _sig(dll, name, res, *args):
         f = getattr(dll, name)
         f.restype, f.argtypes = res, list(args)
@@ -270,6 +299,15 @@ if IS_WIN:
     _sig(user32, "FillRect", ctypes.c_int, wt.HDC, P(wt.RECT), wt.HBRUSH)
     _sig(user32, "InvalidateRect", wt.BOOL, wt.HWND, P(wt.RECT), wt.BOOL)
     _sig(user32, "UpdateWindow", wt.BOOL, wt.HWND)
+    _sig(user32, "IsHungAppWindow", wt.BOOL, wt.HWND)
+    _sig(user32, "GetLastInputInfo", wt.BOOL, P(LASTINPUTINFO))
+    _sig(user32, "SetTimer", ULONG_PTR, wt.HWND, ULONG_PTR, wt.UINT, ctypes.c_void_p)
+    _sig(user32, "KillTimer", wt.BOOL, wt.HWND, ULONG_PTR)
+    _sig(kernel32, "GetTickCount", wt.DWORD)
+    _sig(kernel32, "GetProcessTimes", wt.BOOL, wt.HANDLE, P(wt.FILETIME), P(wt.FILETIME), P(wt.FILETIME),
+         P(wt.FILETIME))
+    _sig(kernel32, "GetExitCodeProcess", wt.BOOL, wt.HANDLE, P(wt.DWORD))
+    _sig(kernel32, "SetConsoleCtrlHandler", wt.BOOL, PHANDLER_ROUTINE, wt.BOOL)
     _sig(kernel32, "GetCurrentThreadId", wt.DWORD)
     _sig(kernel32, "OpenProcess", wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
     _sig(kernel32, "QueryFullProcessImageNameW", wt.BOOL, wt.HANDLE, wt.DWORD, wt.LPWSTR, P(wt.DWORD))
@@ -401,6 +439,36 @@ def proc_elevated(pid=None):
             kernel32.CloseHandle(h)
 
 
+def _proc_created(pid):
+    """A process's creation time (FILETIME as an int), to tell it from a later process with its PID."""
+    h = kernel32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        c, e, k, u = wt.FILETIME(), wt.FILETIME(), wt.FILETIME(), wt.FILETIME()
+        if not kernel32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+            return None
+        return (c.dwHighDateTime << 32) | c.dwLowDateTime
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def _proc_alive(pid, created=None):
+    """Is this process (the same one, if its creation time is known) still running?"""
+    if not pid:
+        return False
+    h = kernel32.OpenProcess(0x1000, False, pid)
+    if not h:
+        return ctypes.get_last_error() == 5                    # access denied: it exists
+    try:
+        code = wt.DWORD()
+        if kernel32.GetExitCodeProcess(h, ctypes.byref(code)) and code.value != 259:     # STILL_ACTIVE
+            return False
+    finally:
+        kernel32.CloseHandle(h)
+    return created is None or _proc_created(pid) == created
+
+
 def client_rect_screen(hwnd):
     r = wt.RECT()
     user32.GetClientRect(hwnd, ctypes.byref(r))
@@ -510,6 +578,25 @@ def foreground():
     return int(user32.GetForegroundWindow() or 0)
 
 
+def idle_s():
+    """Seconds since the last keyboard or mouse input on this desktop (GetLastInputInfo)."""
+    li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(li)):
+        return 0.0
+    return ((kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
+
+
+def _brief(hwnd):
+    """Which window this is, in a few words, for an abort report."""
+    if not hwnd:
+        return None
+    pid = wt.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    cls = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(hwnd, cls, 128)
+    return {"hwnd": int(hwnd), "exe": os.path.basename(proc_image(pid.value) or ""), "class": cls.value}
+
+
 def take_focus(hwnd, timeout=1.5):
     """Bring hwnd to the front without injecting anything (AttachThreadInput route)."""
     if foreground() == hwnd:
@@ -605,27 +692,72 @@ def parse_seq(tokens):
             name = ALIASES.get(name.upper(), name.upper())
             if name not in SCANCODES:
                 raise ValueError(f"unknown key {name!r} in {tok!r}")
-            ops.append(("vkey", name, int(ms) if ms else TAP_MS))
+            ops.append(("vkey", name, _hold_ms(ms, tok)))
         else:
             keys, _, ms = tok.partition(":")
             names = [ALIASES.get(k, k) for k in keys.upper().split("+")]
             for n in names:
                 if n not in SCANCODES:
                     raise ValueError(f"unknown key {n!r} in {tok!r}")
-            ops.append(("keys", names, int(ms) if ms else TAP_MS))
+            ops.append(("keys", names, _hold_ms(ms, tok)))
     return ops
 
 
-class Guard:
-    """Low-level keyboard + mouse hooks that notice REAL input (no injected flag) while we drive."""
+def _hold_ms(ms, tok):
+    """A hold length; a typo like W:300000 would hold W for five minutes with only the guard to stop it."""
+    v = int(ms) if ms else TAP_MS
+    if not 0 <= v <= MAX_HOLD_MS:
+        raise ValueError(f"hold of {v} ms in {tok!r} is outside 0..{MAX_HOLD_MS} ms")
+    return v
 
-    def __init__(self, mouse=True):
-        self.mouse = mouse
+
+def _xinput():
+    """XInputGetState, or None when no XInput DLL loads."""
+    for name in ("xinput1_4", "xinput9_1_0"):
+        try:
+            f = ctypes.WinDLL(name).XInputGetState
+        except (OSError, AttributeError):
+            continue
+        f.restype, f.argtypes = wt.DWORD, [wt.DWORD, ctypes.POINTER(XINPUT_STATE)]
+        return f
+    return None
+
+
+class Guard:
+    """Low-level keyboard + mouse hooks that notice input that isn't ours while we drive.
+
+    Trips on: a real key-down; a real key-up of a key pressed since arming (the up of a key held
+    from before is not a takeover); a real mouse button or wheel; MOVE_TRIP real mouse moves within
+    MOVE_WINDOW_S (a hand on the mouse, not one sensor jitter: counted, not measured, because a game
+    that clips or recentres the cursor makes positions meaningless); keyboard events and mouse
+    buttons injected by anyone else (Steam Input, a KVM tool, another agent's typing all land in the
+    foreground window, which is GRB); and, through pad_moved(), a gamepad, which never passes
+    through these hooks.
+
+    Windows calls a low-level hook by sending its thread a message and waits LowLevelHooksTimeout
+    (300 ms when unset, 1000 ms at most); a callback that misses it is skipped for that event, and
+    after repeated misses the hook is removed without notice. Our callbacks are Python: they need
+    the GIL. So the hooks are re-installed every second (new before old, no gap), and Keys counts
+    its own events back through them (ours_kb / ours_ms) to notice a hook that has gone deaf.
+    """
+    MOVE_TRIP, MOVE_WINDOW_S = 3, 0.25
+    MAX_KEEP = 50
+
+    def __init__(self, mouse=True, foreign=True):
+        self.mouse, self.foreign = mouse, foreign
         self.real, self.ours, self.other = [], 0, 0
+        self.ours_kb = self.ours_ms = 0
+        self.seen_real = self.jitter = self.stale_ups = self.rehooks = 0
+        self.last_real = 0.0
         self.ok = False
         self._tid = None
         self._ready = threading.Event()
         self._t = None
+        self._downs = set()
+        self._moves = []
+        self._xi = None
+        self._pad_next = 0.0
+        self._pad_skip, self._pad_base = {}, {}
 
     def start(self):
         self._t = threading.Thread(target=self._run, daemon=True)
@@ -633,49 +765,144 @@ class Guard:
         self._ready.wait(2.0)
         return self.ok
 
-    def _run(self):
-        self._tid = kernel32.GetCurrentThreadId()
+    def _hook(self):
         hmod = kernel32.GetModuleHandleW(None)
-        self._kp, self._mp = HOOKPROC(self._kb), HOOKPROC(self._ms)
         hk = user32.SetWindowsHookExW(13, self._kp, hmod, 0)          # WH_KEYBOARD_LL
         hm = user32.SetWindowsHookExW(14, self._mp, hmod, 0) if self.mouse else None
+        return hk, hm
+
+    def _run(self):
+        self._tid = kernel32.GetCurrentThreadId()
+        self._kp, self._mp = HOOKPROC(self._kb), HOOKPROC(self._ms)
+        hk, hm = self._hook()
         self.ok = bool(hk) and (bool(hm) or not self.mouse)
+        timer = user32.SetTimer(None, 0, 1000, None) if self.ok else 0
         self._ready.set()
         msg = wt.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            pass
+            if msg.message == 0x0113 and not msg.hwnd and self.ok:   # WM_TIMER: re-arm
+                nk, nm = self._hook()
+                if nk:
+                    user32.UnhookWindowsHookEx(hk)
+                    hk = nk
+                if nm:
+                    user32.UnhookWindowsHookEx(hm)
+                    hm = nm
+                self.rehooks += 1
+        if timer:
+            user32.KillTimer(None, timer)
         if hk:
             user32.UnhookWindowsHookEx(hk)
         if hm:
             user32.UnhookWindowsHookEx(hm)
 
+    def _trip(self, ev):
+        self.seen_real += 1
+        if len(self.real) < self.MAX_KEEP:                            # a long run of mouse moves stays small
+            self.real.append(ev)
+
     def _kb(self, n, wp, lp):
         if n >= 0:
             k = ctypes.cast(lp, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+            up = wp in (0x0101, 0x0105)                               # WM_KEYUP, WM_SYSKEYUP
             if k.flags & 0x10:                                        # LLKHF_INJECTED
                 if k.dwExtraInfo == MARK:
                     self.ours += 1
+                    self.ours_kb += 1
                 else:
                     self.other += 1
+                    if self.foreign:
+                        self._trip({"kind": "key-injected", "vk": k.vkCode, "sc": k.scanCode, "msg": int(wp),
+                                    "extra": int(k.dwExtraInfo or 0)})
             else:
-                self.real.append({"kind": "key", "vk": k.vkCode, "sc": k.scanCode, "msg": int(wp)})
+                self.last_real = time.perf_counter()
+                if up and k.vkCode not in self._downs:
+                    self.stale_ups += 1
+                else:
+                    if not up:
+                        self._downs.add(k.vkCode)
+                    self._trip({"kind": "key", "vk": k.vkCode, "sc": k.scanCode, "msg": int(wp)})
         return user32.CallNextHookEx(None, n, wp, lp)
 
     def _ms(self, n, wp, lp):
         if n >= 0:
             m = ctypes.cast(lp, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+            move = wp == 0x0200                                       # WM_MOUSEMOVE
             if m.flags & 0x01:                                        # LLMHF_INJECTED
                 if m.dwExtraInfo == MARK:
                     self.ours += 1
+                    self.ours_ms += 1
                 else:
                     self.other += 1
+                    if self.foreign and not move:
+                        self._trip({"kind": "mouse-injected", "msg": int(wp), "extra": int(m.dwExtraInfo or 0)})
+            elif move:
+                now = self.last_real = time.perf_counter()
+                self._moves = [t for t in self._moves[-16:] if now - t < self.MOVE_WINDOW_S] + [now]
+                if len(self._moves) >= self.MOVE_TRIP:
+                    self._trip({"kind": "mouse", "msg": int(wp), "pt": [m.pt.x, m.pt.y]})
+                else:
+                    self.jitter += 1
             else:
-                self.real.append({"kind": "mouse", "msg": int(wp), "pt": [m.pt.x, m.pt.y]})
+                self.last_real = time.perf_counter()
+                self._trip({"kind": "mouse", "msg": int(wp), "pt": [m.pt.x, m.pt.y]})
         return user32.CallNextHookEx(None, n, wp, lp)
+
+    def pad_moved(self):
+        """A connected XInput pad changed from how it was at arming (a button, a trigger, a stick
+        beyond its dead zone). Polled at most every 0.1 s; an empty slot is skipped for 3 s."""
+        now = time.perf_counter()
+        if now < self._pad_next:
+            return False
+        self._pad_next = now + 0.1
+        if self._xi is None:
+            self._xi = _xinput() or False
+        if not self._xi:
+            return False
+        for i in range(4):
+            if self._pad_skip.get(i, 0.0) > now:
+                continue
+            st = XINPUT_STATE()
+            if self._xi(i, ctypes.byref(st)):                         # ERROR_DEVICE_NOT_CONNECTED
+                self._pad_skip[i] = now + 3.0
+                self._pad_base.pop(i, None)
+                continue
+            g = st.Gamepad
+            cur = (g.wButtons, g.bLeftTrigger, g.bRightTrigger, g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY)
+            base = self._pad_base.setdefault(i, cur)
+            if cur[0] != base[0] or max(abs(a - b) for a, b in zip(cur[1:3], base[1:3])) > 30 \
+                    or max(abs(a - b) for a, b in zip(cur[3:], base[3:])) > 8000:
+                self._trip({"kind": "gamepad", "pad": i, "buttons": g.wButtons})
+                return True
+        return False
+
+    def settle(self, quiet_s, timeout_s, since=0.0):
+        """Wait until there has been no real input for quiet_s (and quiet_s since `since`), then
+        forgive what came before: the click that gave GRB focus, a key let go. False if the
+        keyboard and mouse never went quiet within timeout_s."""
+        end = time.perf_counter() + timeout_s
+        while True:
+            now = time.perf_counter()
+            if now - max(self.last_real, since) >= quiet_s:
+                self.forgive()
+                return True
+            if now >= end:
+                return False
+            time.sleep(0.02)
+
+    def forgive(self):
+        self.real, self.seen_real = [], 0
+        self._downs.clear()
+        self._moves = []
+        self._pad_base = {}
 
     @property
     def tripped(self):
-        return bool(self.real)
+        return self.seen_real > 0
+
+    @property
+    def alive(self):
+        return self.ok and self._t is not None and self._t.is_alive()
 
     def stop(self):
         if self._tid:
@@ -685,36 +912,155 @@ class Guard:
 
 
 _ACTIVE_KEYS = []
+_PERSIST_LOCK = threading.Lock()
+_SELF_CREATED = []
+
+
+def _held_path(pid=None):
+    return os.path.join(HELD_DIR, f"grb_drive_held_{pid or os.getpid()}.json")
+
+
+def _persist_held():
+    """Keep grb_drive_held_<pid>.json in step with every key and button this process holds (or
+    failed to let go of). TerminateProcess runs no Python at all, atexit included: this file is
+    how the next run, or `grb_drive.py release`, finds what a killed run left held down."""
+    with _PERSIST_LOCK:
+        items = [list(h) for k in list(_ACTIVE_KEYS) if not k.dry for h in k.held + k.unreleased]
+        p = _held_path()
+        try:
+            if items:
+                if not _SELF_CREATED:
+                    _SELF_CREATED.append(_proc_created(os.getpid()))
+                tmp = p + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump({"pid": os.getpid(), "created": _SELF_CREATED[0], "held": items}, fh)
+                os.replace(tmp, p)
+            elif os.path.exists(p):
+                os.remove(p)
+        except OSError:
+            pass                                                      # best effort: never stop a release
+
+
+def release_stale(dry=False):
+    """Let go of what killed runs left held: every held file whose process is gone. A file whose
+    process still runs belongs to a live run and is never touched."""
+    out = []
+    try:
+        names = sorted(n for n in os.listdir(HELD_DIR) if n.startswith("grb_drive_held_") and n.endswith(".json"))
+    except OSError:
+        return out
+    for n in names:
+        p = os.path.join(HELD_DIR, n)
+        try:
+            with open(p, encoding="utf-8") as fh:
+                st = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        pid = st.get("pid")
+        if pid == os.getpid() or _proc_alive(pid, st.get("created")):
+            continue
+        k = Keys(None, None, dry=dry)
+        k.held = [(kind, name, bool(vk) if kind == "key" else None) for kind, name, vk in st.get("held", [])
+                  if (kind == "key" and name in SCANCODES) or (kind == "button" and name in Keys.BUTTONS)]
+        left = k.release_all(final=True)
+        if not dry:
+            try:
+                os.remove(p)                                          # what's left is now in our own file
+            except OSError:
+                pass
+        out.append({"pid": pid, "file": p, "held": st.get("held", []), "unreleased": [list(x) for x in left],
+                    "dry_run": dry})
+    return out
 
 
 def _release_everything():
+    """Halt every sequence and let go of everything held; returns what could not be let go of."""
+    left = []
     for k in list(_ACTIVE_KEYS):
-        k.release_all()
+        k.halt(EXIT_NEG, "input stopped: the process is exiting", "halted")
+        left += k.release_all(final=True)
+    return left
 
 
 atexit.register(_release_everything)
 
 
-class Keys:
-    """SendInput scan codes into one window, refusing to send when it isn't in front."""
+def _on_console_event(kind):
+    """Ctrl+C, Ctrl+Break, the console closed, logoff, shutdown. Python's atexit doesn't run for
+    Ctrl+Break or a closed console (the default handler ends the process), so let go here first,
+    then hand on to the default handling (KeyboardInterrupt for Ctrl+C)."""
+    try:
+        _release_everything()
+    except Exception:  # noqa: BLE001 - never raise into the console's handler thread
+        pass
+    return False
 
-    def __init__(self, hwnd=None, guard=None, dry=False):
+
+_CTRL_HANDLER = PHANDLER_ROUTINE(_on_console_event) if IS_WIN else None
+
+
+class Keys:
+    """SendInput scan codes into one window, refusing to send when it isn't in front.
+
+    Invariants: a key or mouse button is in `held` (and in the held file) BEFORE its down event
+    goes out, so no exit path can forget it; no down event is ever sent without check(); `lock`
+    serialises check + send + bookkeeping against release_all() from another thread (burst's
+    capture loop, atexit, the console handler); halt() stops a sequence from any thread at its
+    next check, and once halted no new down goes out.
+    """
+    BUTTONS = {"l": (0x0002, 0x0004), "r": (0x0008, 0x0010), "m": (0x0020, 0x0040)}
+
+    def __init__(self, hwnd=None, guard=None, dry=False, deadline_s=None):
         self.hwnd, self.guard, self.dry = hwnd, guard, dry
-        self.held = []
+        self.held, self.unreleased = [], []
         self.sent = 0
+        self._kb_times, self._ms_times = [], []                       # send times, for the guard heartbeat
         self.log = []
         self.t0 = time.perf_counter()
+        self.lock = threading.RLock()
+        self.stop = threading.Event()
+        self._halt = None
+        self.deadline = time.perf_counter() + deadline_s if deadline_s else None
+        if not dry:
+            sys.setswitchinterval(min(sys.getswitchinterval(), 0.001))   # shorter GIL waits: check -> send gap
         _ACTIVE_KEYS.append(self)
 
-    def check(self):
-        if self.guard is not None and self.guard.tripped:
-            raise Abort(EXIT_NEG, "real keyboard/mouse input seen: control handed back", kind="real_input",
-                        real=self.guard.real[:5])
-        if self.hwnd and not self.dry and foreground() != self.hwnd:
-            raise Abort(EXIT_NEG, "target window is no longer in front", kind="focus_lost",
-                        foreground=foreground())
+    def halt(self, code, reason, kind="halted"):
+        if self._halt is None:
+            self._halt = (code, reason, kind)
+        self.stop.set()
 
-    def _raw(self, inp):
+    def check(self):
+        if self._halt:
+            raise Abort(*self._halt)
+        g = self.guard
+        if g is not None:
+            if g.tripped or g.pad_moved():
+                raise Abort(EXIT_NEG, "input that isn't ours seen (keyboard, mouse, pad): control handed back",
+                            kind="real_input", real=g.real[:5])
+            if not g.alive:
+                raise Abort(EXIT_NEG, "the real-input guard's thread or hooks are gone", kind="guard_lost")
+            now = time.perf_counter()
+            lost = [dev for dev, times, seen, on in (("keyboard", self._kb_times, g.ours_kb, True),
+                                                     ("mouse", self._ms_times, g.ours_ms, g.mouse))
+                    if on and seen < len(times) and now - times[seen] > HEARTBEAT_S]
+            if lost:
+                raise Abort(EXIT_NEG, f"the guard's {'/'.join(lost)} hook stopped seeing our own events "
+                            "(Windows drops a hook that misses LowLevelHooksTimeout): real input would go unseen",
+                            kind="guard_lost", sent=[len(self._kb_times), len(self._ms_times)], seen=[g.ours_kb, g.ours_ms])
+        if self.deadline and time.perf_counter() > self.deadline:
+            raise Abort(EXIT_NEG, "input deadline reached (--deadline-s): stopped before an outside timeout "
+                        "could kill the process with keys held", kind="deadline")
+        if self.hwnd and not self.dry:
+            if user32.IsHungAppWindow(self.hwnd):
+                raise Abort(EXIT_NEG, "target window is not responding: events would queue and land late",
+                            kind="window_hung")
+            fg = foreground()                                         # last, right before the send
+            if fg != self.hwnd:
+                raise Abort(EXIT_NEG, "target window is no longer in front", kind="focus_lost",
+                            foreground=_brief(fg))
+
+    def _raw(self, inp, dev, post_check=True):
         if self.dry:
             return
         n = user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
@@ -722,29 +1068,63 @@ class Keys:
             raise Abort(EXIT_INTERNAL, f"SendInput refused the event (error {ctypes.get_last_error()})",
                         kind="sendinput_failed")
         self.sent += 1
+        (self._kb_times if dev == "kb" else self._ms_times).append(time.perf_counter())
+        if post_check and self.hwnd:
+            fg = foreground()
+            if fg != self.hwnd:                    # the check -> SendInput gap can't be closed; say what happened
+                raise Abort(EXIT_NEG, "focus moved while this event went out: it may have reached another window",
+                            kind="focus_lost", leaked_to=_brief(fg))
+
+    def _event(self, item, down):
+        kind, name, vk = item
+        if kind == "button":
+            d, u = self.BUTTONS[name]
+            inp = INPUT(type=0)
+            inp.u.mi = MOUSEINPUT(0, 0, 0, d if down else u, 0, MARK)
+            return inp, "ms"
+        sc, ext = SCANCODES[name]
+        flags = (0x0001 if ext else 0) | (0 if down else 0x0002)
+        inp = INPUT(type=1)
+        if vk:
+            inp.u.ki = KEYBDINPUT(vk_of(name), 0, flags, 0, MARK)
+        else:
+            inp.u.ki = KEYBDINPUT(0, sc, 0x0008 | flags, 0, MARK)
+        return inp, "kb"
+
+    def _press(self, item, down, check=True):
+        inp, dev = self._event(item, down)                            # built first: less time after the check
+        with self.lock:
+            if down:
+                self.held.append(item)                                # recorded (and on disk) before it goes
+                _persist_held()                                       # out, and before the check, not between
+            try:
+                if down or check:
+                    self.check()                                      # a down is never sent unchecked
+            except BaseException:
+                if down:
+                    self.held.remove(item)
+                    _persist_held()
+                raise
+            self._raw(inp, dev, post_check=down or check)
+            if not down and item in self.held:
+                self.held.remove(item)
+                _persist_held()
 
     def key(self, name, down, check=True, vk=False):
         """One key event: a scan code (KEYEVENTF_SCANCODE), or with vk=True a virtual key only."""
-        if check:
-            self.check()
-        sc, ext = SCANCODES[name]
-        up = 0 if down else 0x0002
-        inp = INPUT(type=1)
-        if vk:
-            inp.u.ki = KEYBDINPUT(vk_of(name), 0, (0x0001 if ext else 0) | up, 0, MARK)
-        else:
-            inp.u.ki = KEYBDINPUT(0, sc, 0x0008 | (0x0001 if ext else 0) | up, 0, MARK)
-        self._raw(inp)
-        if down:
-            self.held.append((name, vk))
-        elif (name, vk) in self.held:
-            self.held.remove((name, vk))
+        self._press(("key", name, bool(vk)), down, check)
+
+    def button(self, which, down, check=True):
+        """A mouse button ('l', 'r', 'm'), tracked like a key: a press is always let go of."""
+        self._press(("button", which, None), down, check)
 
     def mouse(self, dx=0, dy=0, flags=0x0001, data=0):
-        self.check()
+        """A relative move or a wheel turn (nothing that stays down: buttons go through button())."""
         inp = INPUT(type=0)
         inp.u.mi = MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, MARK)
-        self._raw(inp)
+        with self.lock:
+            self.check()
+            self._raw(inp, "ms")
 
     def sleep(self, ms):
         end = time.perf_counter() + ms / 1000.0
@@ -753,15 +1133,34 @@ class Keys:
             left = end - time.perf_counter()
             if left <= 0:
                 return
-            time.sleep(min(0.015, left))
+            self.stop.wait(min(0.015, left))
 
-    def release_all(self):
-        for name, vk in reversed(list(self.held)):
-            try:
-                self.key(name, False, check=False, vk=vk)
-            except Abort:
-                pass
-        self.held.clear()
+    def release_all(self, final=False):
+        """Let go of everything held, newest first. No focus check: key state is system-wide, so an
+        up that reaches another window still clears it, while a skipped up leaves the key down for
+        everyone. An up that SendInput refuses (UIPI: an elevated window in front; the secure
+        desktop) is retried, then kept in `unreleased` and in the held file, never just forgotten.
+        final=True also halts the sequence, so nothing new goes down afterwards."""
+        with self.lock:
+            if final:
+                self.halt(EXIT_NEG, "input stopped", "halted")
+            todo = list(reversed(self.held)) + [u for u in self.unreleased if u not in self.held]
+            failed = []
+            for attempt in range(3):
+                failed = []
+                for item in todo:
+                    inp, dev = self._event(item, False)
+                    try:
+                        self._raw(inp, dev, post_check=False)
+                    except Abort:
+                        failed.append(item)
+                if not failed:
+                    break
+                time.sleep(0.05)
+                todo = failed
+            self.held, self.unreleased = [], failed
+            _persist_held()
+            return list(failed)
 
     def note(self, what, **kw):
         self.log.append(dict(t_ms=round((time.perf_counter() - self.t0) * 1000, 1), what=what, **kw))
@@ -802,11 +1201,10 @@ class Keys:
                         ax, ay = nx, ny
                         time.sleep(0.01)
                 elif kind == "click":
-                    down, up = (0x0002, 0x0004) if op[1] == "l" else (0x0008, 0x0010)
                     self.note("click", button=op[1])
-                    self.mouse(0, 0, down)
+                    self.button(op[1], True)                  # held like a key: an abort can't strand it down
                     time.sleep(0.06)
-                    self.mouse(0, 0, up)
+                    self.button(op[1], False)
                 elif kind == "wheel":
                     self.note("wheel", clicks=op[1])
                     self.mouse(0, 0, 0x0800, 120 * op[1])
@@ -814,13 +1212,45 @@ class Keys:
             self.release_all()
 
 
+def acquire(target, wait_s=15.0, take=True, guard_mouse=True):
+    """Arm the guard FIRST, then get the game in front, and return the armed guard.
+
+    Focus is only pulled to GRB when nobody has used the keyboard or mouse for IDLE_BEFORE_TAKE_S:
+    taking it from someone mid-sentence sends their next keys into the game. Otherwise wait for the
+    maintainer's click. Then wait for QUIET_S of no real input (and QUIET_S after focus, for
+    DirectInput to re-acquire) before forgiving what came before; input that never stops is a
+    refusal, not something to drive through."""
+    hwnd = target["hwnd"]
+    guard = Guard(mouse=guard_mouse)
+    if not guard.start():
+        guard.stop()
+        raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
+    try:
+        got = foreground() == hwnd
+        if not got and take and idle_s() >= IDLE_BEFORE_TAKE_S:
+            got = take_focus(hwnd)
+        if not got and not wait_focus(hwnd, wait_s):
+            raise Abort(EXIT_REFUSED, "target window never came to the front (click GRB to start); nothing was "
+                        "sent", kind="not_in_front", foreground=_brief(foreground()), idle_s=round(idle_s(), 1))
+        if not guard.settle(QUIET_S, wait_s, since=time.perf_counter()):
+            raise Abort(EXIT_REFUSED, "keyboard/mouse never went quiet after the game came to the front; nothing "
+                        "was sent", kind="not_quiet")
+        if foreground() != hwnd:
+            raise Abort(EXIT_REFUSED, "target window lost the front while settling; nothing was sent",
+                        kind="not_in_front", foreground=_brief(foreground()))
+    except BaseException:
+        guard.stop()
+        raise
+    return guard
+
+
 # --------------------------------------------------------------------------- frames and PNG
 
 class Frame:
-    __slots__ = ("w", "h", "data", "t", "dup")
+    __slots__ = ("w", "h", "data", "t", "dup", "spill")
 
-    def __init__(self, w, h, data, t=0.0, dup=False):
-        self.w, self.h, self.data, self.t, self.dup = w, h, data, t, dup
+    def __init__(self, w, h, data, t=0.0, dup=False, spill=None):
+        self.w, self.h, self.data, self.t, self.dup, self.spill = w, h, data, t, dup, spill
 
     def rgb(self, x, y):
         k = (y * self.w + x) * 4
@@ -1286,6 +1716,7 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None):
     def look(targets, timeout):
         end = time.perf_counter() + timeout
         while True:
+            keys.check()                  # waits are long (loading screens): stop on a takeover now, not at the next key
             f = grab()
             c = classify(f, refs)
             if c["state"] in targets and not c["ambiguous"]:
@@ -1552,23 +1983,33 @@ def mask_png(path, f, roi, lut):
 
 # --------------------------------------------------------------------------- burst capture
 
-def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None, scale=1):
-    """Capture n frames on a fixed clock; optionally drive input on a side thread meanwhile."""
+def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None, scale=1, guard=None,
+          deadline_s=None):
+    """Capture n frames on a fixed clock; optionally drive input on a side thread meanwhile.
+
+    The input thread is the only one that presses, and it lets go itself before it ends. If the
+    capture loop fails (a grab error, MemoryError, Ctrl+C) the input is halted at once instead of
+    running on blind; the guard stays armed until the input thread is done; and a thread that
+    outlives the burst is halted, never raced."""
     frames, err = [], {}
-    keys = guard = None
+    keys = th = None
     if ops:
-        guard = None if dry else Guard()
-        if guard and not guard.start():
-            raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
-        keys = Keys(target["hwnd"], guard, dry)
+        if guard is None and not dry:
+            guard = Guard()
+            if not guard.start():
+                guard.stop()
+                raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
+        keys = Keys(target["hwnd"], guard, dry, deadline_s)
 
         def work():
             try:
                 keys.run(ops)
             except Abort as e:
                 err.update(code=e.code, reason=e.reason, kind=e.kind)
-            except Exception as e:  # noqa: BLE001 - reported in the JSON
+            except BaseException as e:  # noqa: BLE001 - reported in the JSON
                 err.update(code=EXIT_INTERNAL, reason=repr(e), kind="internal")
+            finally:
+                keys.release_all(final=True)
         th = threading.Thread(target=work, daemon=True)
     t0 = time.perf_counter()
     if keys:
@@ -1591,15 +2032,26 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
             f.dup = f.dup or (s == prev_sig)
             prev_sig = s
             if spill_dir and held + len(f.data) > FRAME_BUDGET:
-                png_write(os.path.join(spill_dir, f"{i:04d}.png"), f)
-                frames.append(Frame(f.w, f.h, b"", f.t, f.dup))
+                # raw bytes now, PNG after the burst: encoding holds the GIL, which the guard's hook
+                # callbacks and the input thread's check -> SendInput both wait on
+                p = os.path.join(spill_dir, f"{i:04d}.bgra.tmp")
+                with open(p, "wb") as fh:
+                    fh.write(f.data)
+                frames.append(Frame(f.w, f.h, b"", f.t, f.dup, spill=p))
             else:
                 held += len(f.data)
                 frames.append(f)
+    except BaseException as e:
+        if keys:
+            keys.halt(EXIT_NEG, f"capture stopped mid-burst: {e!r}", "capture_failed")
+        raise
     finally:
         if keys:
             th.join(30)
-            keys.release_all()
+            if th.is_alive():
+                keys.halt(EXIT_NEG, "the input sequence outlasted the burst by 30 s", "deadline")
+                th.join(5)
+            keys.release_all(final=True)          # under the lock; a no-op if the thread already let go
         if guard:
             guard.stop()
     return frames, (keys.log if keys else []), err, (guard.real[:5] if guard else [])
@@ -2110,20 +2562,18 @@ def _run_dir(a, required=True):
     return None
 
 
-def _front(t, a):
-    """The game must be in front at the start (the maintainer clicks it), or nothing is done."""
-    hwnd = t["hwnd"]
-    if foreground() != hwnd:
-        if a.take_focus:
-            log("bringing the game window to the front")
-            take_focus(hwnd)
-        if foreground() != hwnd:
-            log(f"waiting up to {a.wait_focus:g} s for the game window to be in front (click it)")
-            wait_focus(hwnd, a.wait_focus)
-    if foreground() != hwnd:
-        raise Abort(EXIT_REFUSED, "the game window is not in front; nothing was sent", kind="not_in_front",
-                    foreground=foreground())
-    time.sleep(0.5)                           # let the click that gave focus finish before arming
+def _arm(t, a):
+    """Right before input: let go of what killed runs left held, arm the real-input guard, and make
+    sure the game is in front (the maintainer clicks it; --take-focus pulls it forward, and only
+    when nobody has touched the keyboard or mouse for a moment). Returns the armed guard; the
+    caller stops it. Refuses (exit 5) with nothing sent if the game never comes to the front or
+    the keyboard and mouse never go quiet."""
+    stale = release_stale()
+    if stale:
+        log(json.dumps({"released_keys_left_by_killed_runs": stale}))
+    if foreground() != t["hwnd"]:
+        log(f"waiting up to {a.wait_focus:g} s for the game window to be in front (click it)")
+    return acquire(t, a.wait_focus, take=a.take_focus, guard_mouse=not getattr(a, "keys_only", False))
 
 
 def _save_frames(frames, d, log_ops=None):
@@ -2132,7 +2582,11 @@ def _save_frames(frames, d, log_ops=None):
     out = []
     for i, f in enumerate(frames):
         name = f"{i:04d}.png"
-        if f.data:
+        if f.spill:                                   # raw bytes written mid-burst (no PNG work under the hooks)
+            with open(f.spill, "rb") as fh:
+                png_write(os.path.join(d, name), Frame(f.w, f.h, fh.read()))
+            os.remove(f.spill)
+        elif f.data:
             png_write(os.path.join(d, name), f)
         out.append({"i": i, "file": name, "t_ms": round(f.t * 1000, 1), "dup": f.dup,
                     "phase": phase_of(f.t * 1000, log_ops) if log_ops else None})
@@ -2168,15 +2622,20 @@ def cmd_capture(a):
         _granted(a, "capture --during (it sends input)")   # refused before anything is written
     rd = _run_dir(a)
     t = _target(a)
-    if ops:
-        _front(t, a)
-        t = _target(a)
-    g, tried = open_grabber(a.method, t)
+    guard = _arm(t, a) if ops else None
     try:
-        log(f"capturing {a.burst} frame(s) every {a.interval_ms} ms with {g.name}")
-        frames, ilog, err, real = burst(g, a.burst, a.interval_ms, ops, t, False, rd, a.scale)
+        if guard:
+            t = _target(a)
+        g, tried = open_grabber(a.method, t)
+        try:
+            log(f"capturing {a.burst} frame(s) every {a.interval_ms} ms with {g.name}")
+            frames, ilog, err, real = burst(g, a.burst, a.interval_ms, ops, t, False, rd, a.scale, guard,
+                                            a.deadline_s or None)
+        finally:
+            g.close()
     finally:
-        g.close()
+        if guard:
+            guard.stop()                      # burst() stops it too; stopping twice is harmless
     recs = _save_frames(frames, rd, ilog)
     blanks = sum(1 for f in frames if f.data and f.blank())
     meta = {"tool": "grb_drive", "version": VERSION, "method": g.name, "fallbacks_tried": tried,
@@ -2203,22 +2662,24 @@ def cmd_send(a):
     _granted(a, "send")
     ops = seq(a.seq)                       # a bad token is a usage error before the window is even looked up
     t = _target(a)
-    _front(t, a)
-    guard = Guard(mouse=not a.keys_only)
-    if not guard.start():
-        raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
-    keys = Keys(t["hwnd"], guard)
+    guard = _arm(t, a)
+    keys = Keys(t["hwnd"], guard, False, a.deadline_s or None)
     aborted = None
     try:
         keys.run(ops)
     except Abort as e:
         aborted = e
     finally:
+        keys.release_all(final=True)
         guard.stop()
     res = {"sent_events": keys.sent, "log": keys.log, "own_events_seen_by_guard": guard.ours,
+           "unreleased": [list(x) for x in keys.unreleased],
            "aborted": aborted.reason if aborted else None, "abort_kind": aborted.kind if aborted else None}
     if aborted:
         return emit(dict(res, error=aborted.reason), aborted.code, "send")
+    if keys.unreleased:
+        return emit(dict(res, error="some keys or buttons could not be let go of (run `release`)",
+                         abort_kind="unreleased"), EXIT_NEG, "send")
     return emit(res, EXIT_OK, "send")
 
 
@@ -2286,9 +2747,10 @@ def _shot(rd, name, f):
 
 def script_kilt_motion(a, t, rd, steps):
     """From 'world loaded': stand, walk, stop, sprint, settle, swing the camera, settle; frames + metric."""
-    _front(t, a)
-    g, tried = open_grabber(a.method, t)
+    guard = _arm(t, a)
+    g = None
     try:
+        g, tried = open_grabber(a.method, t)
         f0 = g.grab()
         ok0 = not f0.blank()
         _step(steps, "precheck", ok0, _shot(rd, "precheck", f0.downscale(a.scale)), method=g.name,
@@ -2300,9 +2762,12 @@ def script_kilt_motion(a, t, rd, steps):
         mdir = os.path.join(rd, "motion")
         os.makedirs(mdir, exist_ok=True)
         log(f"kilt-motion: {n} frames every {a.interval_ms} ms while the sequence runs (~{ops_ms(ops) / 1000:.1f} s)")
-        frames, ilog, err, real = burst(g, n, a.interval_ms, ops, t, False, mdir, a.scale)
+        frames, ilog, err, real = burst(g, n, a.interval_ms, ops, t, False, mdir, a.scale, guard,
+                                        a.deadline_s or None)
     finally:
-        g.close()
+        if g:
+            g.close()
+        guard.stop()
     recs = _save_frames(frames, mdir, ilog)
     with open(os.path.join(mdir, "frames.json"), "w", encoding="utf-8") as fh:
         json.dump({"tool": "grb_drive", "version": VERSION, "method": g.name, "window": t, "scale": a.scale,
@@ -2362,11 +2827,18 @@ def script_quit(a, t, rd, steps):
                     and user32.IsWindow(t["hwnd"]) and foreground() == t["hwnd"]):
                 log(f"quit: still running, pressing {a.confirm_key} once (a confirmation dialog?)")
                 guard = Guard()
-                guard.start()
-                try:
-                    Keys(t["hwnd"], guard).run(seq([a.confirm_key]))
-                finally:
+                if guard.start():
+                    k = Keys(t["hwnd"], guard, False, a.deadline_s or None)
+                    try:
+                        k.run(seq([a.confirm_key]))
+                    except Abort as e:
+                        log(f"quit: the confirm key was not sent: {e.reason}")
+                    finally:
+                        k.release_all(final=True)
+                        guard.stop()
+                else:
                     guard.stop()
+                    log("quit: no guard hooks, so no confirm key")
                 confirmed = True
         shot = None
         if user32.IsWindow(t["hwnd"]):
@@ -2390,18 +2862,20 @@ def script_path(a, t, rd, steps):
         for s in st.get("expect", []) + st.get("until", []):
             if s not in refs["states"]:
                 raise Abort(EXIT_USAGE, f"step {st.get('id')}: state {s!r} has no reference", kind="usage")
-    _front(t, a)
-    g, _ = open_grabber(a.method, t)
-    guard = Guard()
-    if not guard.start():
-        raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
-    keys = Keys(t["hwnd"], guard)
+    guard = _arm(t, a)
+    try:
+        g, _ = open_grabber(a.method, t)
+    except BaseException:
+        guard.stop()
+        raise
+    keys = Keys(t["hwnd"], guard, False, a.deadline_s or None)
     plog = []
     try:
         run_path(path, refs, g.grab, keys, rd, log=plog)
     finally:
-        keys.release_all()
-        guard.stop()
+        keys.release_all(final=True)
+        if guard:
+            guard.stop()
         g.close()
         for s in plog:
             _step(steps, s["step"], s["result"] in ("ok", "already there"), s.get("frame"),
@@ -2497,6 +2971,19 @@ def cmd_hem(a):
                 EXIT_OK if repeat_ok else EXIT_NEG, "hem calibrate")
 
 
+def cmd_release(a):
+    """Key-ups for whatever killed runs left held (their held files outlived them). Ups only, to
+    whichever window is in front: key state is system-wide, and an up for a key that is already
+    up does nothing."""
+    if not a.dry_run:
+        _granted(a, "release (it sends key-ups)")
+    runs = release_stale(dry=a.dry_run)
+    left = [r for r in runs if r["unreleased"]]
+    return emit({"held_dir": HELD_DIR, "runs": runs, "dry_run": a.dry_run,
+                 "error": "some keys could not be let go of" if left else None,
+                 "abort_kind": "unreleased" if left else None}, EXIT_NEG if left else EXIT_OK, "release")
+
+
 def cmd_selftest(a):
     checks = selftest(a.no_input, a.keep, a.force_window, a.no_window)
     failed = [c["name"] for c in checks if c["ok"] is False]
@@ -2522,6 +3009,9 @@ def build_parser():
     shared.add_argument("--exe", action="append", help="process image to target (default GRB.exe, GRB_vulkan.exe)")
     shared.add_argument("--hwnd", type=lambda s: int(s, 0), help="target this window handle instead")
     shared.add_argument("--mem-mb", type=int, default=1536, help="Job Object memory cap (default 1536)")
+    shared.add_argument("--deadline-s", type=float, default=DEADLINE_S,
+                        help=f"input stops by itself after this many seconds (default {DEADLINE_S:g}, 0 = never); "
+                             "keep it under the caller's own bound, which kills without letting go of keys")
 
     ap = _Parser(prog="grb_drive.py", description=__doc__.split("\n\n")[0], parents=[shared],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -2590,6 +3080,9 @@ def build_parser():
     p.add_argument("--static", help="phases to use for position stats (default: all but walk/sprint/turn)")
     p.add_argument("--mask", help="write a debug PNG of the kilt mask on the middle frame")
     p.add_argument("--per-frame", action="store_true")
+    p = sub.add_parser("release", parents=[shared],
+                       help="let go of keys a killed run left held down (needs --granted, unless --dry-run)")
+    p.add_argument("--dry-run", action="store_true", help="list them, send nothing")
     return ap
 
 
@@ -2613,6 +3106,7 @@ def main(argv=None):
         a.scale = 2 if a.cmd == "run" and getattr(a, "script", None) == "kilt-motion" else 1
     capped = memory_cap(a.mem_mb)
     set_dpi_aware()
+    kernel32.SetConsoleCtrlHandler(_CTRL_HANDLER, True)   # Ctrl+Break / a closed console: let go of keys first
     try:
         if a.selftest_child:
             return selftest_child(a.selftest_child)
@@ -2624,7 +3118,7 @@ def main(argv=None):
         if a.cmd == "ref" and a.action in ("add", "drop") and not a.name:
             raise Abort(EXIT_USAGE, "ref add/drop needs a state name", kind="usage")
         return {"find": cmd_find, "capture": cmd_capture, "send": cmd_send, "ref": cmd_ref, "where": cmd_where,
-                "run": cmd_run, "hem": cmd_hem}[a.cmd](a)
+                "run": cmd_run, "hem": cmd_hem, "release": cmd_release}[a.cmd](a)
     except Abort as e:
         return emit(dict(error=e.reason, abort_kind=e.kind, **e.extra), e.code, a.cmd)
     except MemoryError:
@@ -2634,7 +3128,10 @@ def main(argv=None):
         traceback.print_exc(file=sys.stderr)
         return emit({"error": repr(e)}, EXIT_INTERNAL, a.cmd)
     finally:
-        _release_everything()
+        left = _release_everything()
+        if left:
+            log(json.dumps({"unreleased": [list(x) for x in left], "held_dir": HELD_DIR,
+                            "hint": "press and let go of these keys, or run `release --granted G`"}))
 
 
 if __name__ == "__main__":
