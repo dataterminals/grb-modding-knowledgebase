@@ -21,7 +21,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | DXGI duplication, BitBlt and PrintWindow all read a test window exactly, 15–20 ms a frame. On GRB: *pending* | offline verified, GRB pending | selftest |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
-| Does the hem metric separate "hangs" from "rides up"? | On synthetic frames, yes. On GRB: *pending calibration* | **inferred** for GRB | selftest and three synthetic bursts |
+| Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration* | **inferred** for GRB | §4.2 |
 
 ## How the harness calls it (contract v1)
 
@@ -272,67 +272,107 @@ guessed wrong are left as `TODO`, so those paths refuse to run: the Gear sub-tab
 
 *Pending:* the states and regions picked from GRB's real screens, and how far `run` gets.
 
-## 4. The hem metric
+## 4. The hem metric (v2)
+
+The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
+verdict. This metric is the cross-check, read from frames. A disagreement between the two is
+reported, not resolved. Its one unforgivable failure is a confident `hangs` on a hem that rose,
+because that would "confirm" a wrong "no change".
 
 ### 4.1 Method
 
-1. **Calibrate once on vanilla**, with the kilt on and the operator seen from behind in third person:
-   `capture --burst 160 --interval-ms 50 --during "#stand wait:2000 #sprint LSHIFT+W:3000 #settle wait:3000"`.
-   Then `hem --frames <dir> --roi x,y,w,h --sample x,y,w,h [--bg x,y,w,h] --save-baseline base.json`.
-   - The **ROI** covers the character from the chest to below the knees.
-   - The **sample** box sits on the kilt.
-   - The **bg** box is on things that are not kilt: legs, boots, ground. It defaults to the bottom
-     15 % of the ROI.
-2. **Colour model.** An 8×8×8 RGB histogram of the sample box against the bg box, blurred by one bin.
-   A bin counts as kilt when ≥ 0.2 % of the sample falls in it and kilt is ≥ 60 % likely there. The
-   model is saved in the baseline, so a later run is judged with **vanilla's** model. A hem that rode
-   up out of the sample box is still found.
-3. **Per frame,** inside the ROI (every 2nd pixel):
-   - the kilt coverage of each row;
-   - the main run of kilt rows: its top and its bottom, the hem;
-   - the kilt area and its centroid;
-   - the frame-difference energy in the hem band and in the top fifth of the ROI, which is the
-     camera reference.
-4. **Static frames** are the `stand` and `settle` phases (everything but `sprint`/`move`). They give
-   the position statistics. The band from 30 % of the kilt's length above vanilla's median hem down to
-   the hem is the **hem band**, and its kilt coverage is stored.
-5. **Verdict.**
-   - `rides_up`: the run's median hem is higher than vanilla's by more than
-     max(0.04, 2.5 × vanilla's half-sway) of the ROI height, or less than half of vanilla's hem band
-     is still covered.
-   - `hangs`: within that, and ≥ 70 % covered.
-   - `unclear`: in between.
-   - `indeterminate`: the kilt was found in fewer than half the static frames, its area fell
-     under a quarter of vanilla's, or the character moved sideways by more than 15 % of the ROI
-     width.
-6. **Repeatability.** Calibration also judges the burst's two halves against the whole; both should
-   read `hangs`.
-7. **Exit codes.** `hem` exits 0 on `hangs` or `rides_up` (a clear answer either way) and 1 on
-   `unclear` or `indeterminate`. In `run --script kilt-motion` the verdict travels in `metric.verdict`
-   and does not set the exit code.
+1. **Calibrate once on vanilla**, from frames of the same size the runs will have. The simplest way
+   is `run --script kilt-motion` without `--baseline`, then
+   `hem --frames <run>/motion --roi x,y,w,h --sample x,y,w,h [--bg x,y,w,h] --save-baseline base.json`.
+   - The **ROI** covers the character from the shoulders to the feet.
+   - The **sample** box sits in the middle of the kilt.
+   - The **bg** box defaults to the bottom 15 % of the ROI.
+2. **Colour model.** A 16×16×16 RGB table, built first from the sample box against the bg box. It
+   is then rebuilt on the kilt that first model finds, against everything else in a search window
+   (the ROI widened by half its width each side). That second pass drops the trouser- and
+   torso-coloured bins, which is what fooled v1.
+3. **Finding the kilt.** The kilt is the most rectangle-like stack of wide rows near where vanilla's
+   was. Legs, grass blades, HUD slivers and a same-coloured background blob are cut away by width
+   and by robust edges. It is re-centred on every frame.
+4. **Per frame:**
+   - the top and hem rows, and the waist width;
+   - **drop** = (hem − top) / width, which holds still when the camera moves sideways or changes
+     distance;
+   - the registered band coverage, the colours just under the hem, and the flare (a skirt is widest
+     at its free edge);
+   - the frame-difference energy around the hem.
+5. **Settled frames only.** Position statistics come from the static phases (everything but walk,
+   sprint, move, run and the camera `turn`). Within those, only frames whose hem energy is near the
+   burst's calmest quarter count, so a sway still dying down doesn't widen the threshold.
+6. **Lighting.** A run's change in brightness and colour temperature is undone by a per-run channel
+   gain, found by search and checked against the kilt's shape.
+7. **Verdict.**
+   - `rides_up`: the drop is shorter than vanilla's by more than max(5 %, 2.5 × vanilla's sway); or
+     the hem sits higher in the ROI by more than max(0.04, 2.5 × sway) plus the scale change; or
+     under half of vanilla's hem band is still covered.
+   - `hangs`: none of that.
+   - `unclear`: for example, the whole kilt moved up with its length and shape intact, which is a
+     camera pitch or a full float that no flare cue tells apart.
+   - `indeterminate`: one of these:
+     - the kilt wasn't found;
+     - it is cut by the frame edge;
+     - the hem sits on the ROI's bottom edge;
+     - the camera distance is off by more than 30 %;
+     - the hem is raised over something that isn't what vanilla had under it (grass, a prop).
+8. **Exit codes.** `hem` exits 0 on `hangs` or `rides_up` and 1 otherwise. In
+   `run --script kilt-motion` the verdict sits in `metric.verdict` and does not set the exit code. A
+   v1 baseline is refused (exit 2): recalibrate.
 
-### 4.2 What it has been checked on
+### 4.2 What it has been checked on (synthetic only)
 
-> **Verified (synthetic):** on drawn frames (a red/green checked "kilt" over legs and a torso),
-> vanilla vs vanilla 12 % darker reads `hangs`, a ridden-up hem reads `rides_up` (rise 0.34 of the ROI),
-> and a frame with no kilt reads `indeterminate`. That proves the arithmetic, nothing about GRB.
+> **Verified (synthetic):** a subagent drew 53 stress cases across nine groups: shift and scale,
+> lighting, kilt colour, occluders, ride and float, sway, edges, camera pitch, a tall ROI. A second
+> seed gives the same totals.
+>
+> | | v1 | v2 |
+> | --- | ---: | ---: |
+> | right verdict | 33 | 50 |
+> | no verdict (`unclear` / `indeterminate`) | 10 | 3 |
+> | **confident wrong verdict** | **10** | **0** |
+>
+> v1's wrong verdicts included a `hangs` on a 15 % ride when the kilt's colour was close to the
+> trousers', or black. A drab kilt over drab trousers is the most likely real look. They also
+> included a `rides_up` from a ±25 % lighting change, and a `rides_up` from a camera pitched 12 px
+> higher.
 
-*Pending:* the vanilla calibration on GRB, and its two-halves self-check.
+> **Verified (synthetic), the boxes:** v1 calibrated with ROI and sample boxes that missed the drawn
+> kilt passed its own two-halves check, then read a ridden-up burst as `hangs`. v2 on the same wrong
+> boxes still passes the self-check. It then answers `indeterminate` for a vanilla burst and
+> `unclear` for the ridden-up one, both exit 1. Wrong boxes now give "can't tell", not a wrong
+> answer. Check `hem_mask.png` after calibrating all the same.
 
-### 4.3 How robust it is (inferred until a real S1 run)
+Still missed by v2:
+- Cool, dim light plus a float gives no verdict, because most of the flipped cloth sits above the
+  ROI.
+- A camera pitched 12 px higher reads `unclear`, and from frames alone it can't be told apart from
+  a full float. This is why the camera pitch must be pinned.
 
-| Factor | Expected effect | Mitigation |
-| --- | --- | --- |
-| Camera | The ROI is fixed in screen space. It holds while the camera sits behind a standing operator, and stops holding when the camera is moved | Never send mouse input during a hem burst. Judge static phases only. `cx_shift` > 0.15 → `indeterminate` |
-| Lighting / time of day | The colour model is tied to vanilla's light; bins are 32 levels wide and blurred | Calibrate and run at a similar time of day; a 12 % darker synthetic run still passed |
-| Kilt colour vs legs | A kilt the colour of the trousers can't be separated | Wear a kilt variant that contrasts with the trousers for the test |
-| Pose | Idle animations shift the hem by a few pixels | The threshold scales with vanilla's own sway |
-| Occlusion (grass, HUD) | Coverage drops | Stand on open ground. `indeterminate` when the kilt is missing in most frames |
-| A hem that floats *up* past the waist | Kilt pixels appear above the waist, and the hem row moves up | Covered by the hem-band coverage, which empties |
-| A mis-set ROI or sample box | **Seen on synthetic frames:** boxes typed by hand that missed the drawn kilt gave a calibration that passed its own two-halves check, and then a confident `hangs` on the ridden-up burst | Check `hem_mask.png` after calibrating: the white must be the kilt. A guard for this is pending |
+Speed: about 19 ms a frame at step 2 on a 300×500 ROI, so about 3 s for a 160-frame burst.
 
-The memory probe (layer 3) measures the hem directly. This metric is its cross-check, not a
-substitute.
+### 4.3 How robust it is (inferred until real vanilla bursts)
+
+Every threshold is a first guess fitted on drawn frames. So is the frame model: flat shading, no
+motion blur or TAA, and lighting as a simple gain. The first live vanilla bursts should give:
+
+1. **A fixed protocol:**
+   - the HUD off;
+   - the camera pitch pinned before `#stand` by a saturating mouse move
+     (`mouse:0,3000 wait:300 mouse:0,-600`);
+   - one time of day;
+   - one flat spot with a contrasting background.
+2. **Three vanilla bursts back to back, and one from another session.** Their spread of `drop`,
+   `hem_rel`, `band_cov` and `below_sim` is the real noise floor to set the thresholds from.
+3. **`hem_mask.png` at stand, mid-sprint and late settle**, to see that the mask is the kilt alone.
+   Add `--per-frame`, to see what the real kilt's flare looks like. Near 0 means the
+   float-vs-pitch rule can't help.
+4. **One burst with a deliberate camera change and one at another time of day**, to test the scale
+   and lighting corrections on real frames.
+5. **Layer 3's hem height for the same frames**, so an on-screen drop maps to a real rise.
 
 ## 5. Live window log
 

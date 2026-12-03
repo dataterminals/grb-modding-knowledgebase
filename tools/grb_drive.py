@@ -113,17 +113,26 @@ row before a target counts). Pseudo-states: "unknown" (nothing passes) and
 "gone" (the game window no longer exists: the end of a quit path, after which
 the run waits --wait-exit for the process).
 
-HEM METRIC. A colour model of the kilt (a back-projected 8x8x8 RGB histogram:
-kilt sample box vs. a not-kilt box, blurred one bin) marks kilt pixels inside a
-fixed ROI around the character's lower body. Per frame: kilt rows (coverage per
-row), the hem row (bottom of the main kilt run), the top row, the area, and
-frame-difference energy in the hem band and in a reference band. `--save-baseline`
-stores the colour model and the vanilla statistics; a later run is judged with
-that same model, so a hem that rode up out of the sample box is still found.
-Verdict: `rides_up` (the hem's median is higher than vanilla's by more than
-max(0.04, 2.5 x vanilla sway) of the ROI height, or less than half of vanilla's
-hem band is still covered), `hangs` (within that and >= 70 % covered), else
-`unclear`. Calibrated thresholds are a first guess: see meta/notes-harness-input.md.
+HEM METRIC (v2). A colour model of the kilt (a 16x16x16 RGB LUT: first the
+sample box vs. a not-kilt box, then refined on the kilt that finds against
+everything else in the search window, so trouser- and torso-coloured bins drop
+out) marks kilt pixels in a window = the ROI widened by half its width each
+side. The kilt is the most rectangle-like stack of runs near where vanilla's was
+(legs, grass blades, HUD slivers and a same-coloured background blob are cut
+away by width and robust edges); it is re-centred per frame. Per frame: top and
+hem rows, waist width, drop = (hem - top) / width (free of shift and camera
+distance), registered band coverage, the colours under the hem, flare, and
+hem-region frame-difference energy. Position stats use settled frames only
+(stand, and settle once the sway has died down). A run's lighting change
+(brightness x colour temperature) is undone by a per-run channel gain, checked
+against the kilt's shape. Verdict: `rides_up` (drop shorter than vanilla's by
+more than max(5 %, 2.5 x vanilla sway), or the hem higher in the ROI by more
+than max(0.04, 2.5 x sway) + the scale change, or under half of vanilla's band
+still covered), `hangs`, `unclear` (e.g. the whole kilt moved with its shape:
+camera pitch?), `indeterminate` (kilt not found, cut by the frame edge, hem at
+the ROI bottom, camera distance off by > 30 %, or a raised hem over something
+that is not what vanilla had under it: grass, a prop). Thresholds are
+synthetic-calibrated first guesses: see meta/notes-harness-input.md.
 
 READ-ONLY with respect to the game install. Written 2026-12-03 for the lane 2A
 harness; what was verified live and what is inferred is in
@@ -133,7 +142,9 @@ import argparse
 import atexit
 import ctypes
 import json
+import operator
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -1923,13 +1934,45 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
 
 
 # --------------------------------------------------------------------------- hem metric
+#
+# Metric v2 (2026-12-03), hardened on synthetic stress bursts (stand/sprint/settle; shift, scale, light,
+# colour temperature, kilt colours close to the trousers, grass, HUD, sway, partial ride-up, float).
+#   colour    16 levels per channel (a 4096-bin LUT). The box model (sample vs bg box) only finds the kilt
+#             once; the LUT is then rebuilt from the kilt it found against EVERYTHING else in the search
+#             window (legs, torso, ground), so trouser-coloured bins stop counting as kilt.
+#   light     a run is first located with a light-tolerant LUT (the same histograms re-binned under 15
+#             channel gains), then a grid search picks the channel gain (brightness x colour temperature)
+#             under which the strict LUT finds the most kilt inside that box and the least outside it.
+#   mask      bytes.translate planes, no per-pixel Python; a 3x3 close then open on big-int byte planes.
+#   kilt      the largest 8-connected stack of runs; a row is a kilt row when its widest run, clipped to
+#             the kilt's columns, is at least half the waist width: legs, blades and HUD slivers are not.
+#   register  per frame, the column centre and waist width come from the top quarter of the kilt rows.
+#             The search window is the ROI widened by half its width each side, so a sideways shift is
+#             re-centred instead of rejected.
+#   measures  drop = (hem - top) / waist width: free of shift and camera distance. hem/top in ROI units,
+#             with the tolerance widened by the measured scale change (assumes stable vertical framing, as
+#             v1 did). Band coverage is registered on the kilt's top, in waist widths.
+#   frames    position stats use settled frames: static phases whose hem-region frame-difference energy is
+#             near the burst's calmest quarter (a sway that is still decaying does not widen the threshold).
+#   occlusion what lies just under the hem is compared with what vanilla had there (legs). A raised hem
+#             over something else is "indeterminate" (grass, a prop), never "rides_up".
+# Thresholds are synthetic-calibrated first guesses: see meta/notes-harness-input.md.
+
+HEM_METRIC = 2
+HEM_BITS = 4
+MOVING = ("sprint", "move", "walk", "run", "turn")      # kilt-motion's camera swing moves everything on screen
+_RUN = re.compile(rb"\x01+(?:\x00{1,3}\x01+)*")         # kilt runs in a mask row, bridging gaps of <= 3 samples
+_GAINS = [(g * t, g, g / t) for g in (0.70, 0.76, 0.83, 0.91, 1.0, 1.1, 1.2, 1.31, 1.43) for t in (1.0, 1.15, 0.87)]
+_AUG = [(g * t, g, g / t) for g in (0.72, 0.85, 1.0, 1.18, 1.38) for t in (1.0, 1.15, 0.87)]
+
 
 def _bin(r, g, b):
     return ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)
 
 
-def hist_boxes(frames, boxes, step=2):
-    h = [0.0] * 512
+def hist_boxes(frames, boxes, step=2, bits=3):
+    sh, n = 8 - bits, 1 << bits
+    h = [0.0] * (n ** 3)
     for f in frames:
         d, W = f.data, f.w
         for (x, y, w, hh) in boxes:
@@ -1937,82 +1980,44 @@ def hist_boxes(frames, boxes, step=2):
                 base = yy * W
                 for xx in range(x, x + w, step):
                     k = (base + xx) * 4
-                    h[((d[k + 2] >> 5) << 6) | ((d[k + 1] >> 5) << 3) | (d[k] >> 5)] += 1
+                    h[((d[k + 2] >> sh) * n + (d[k + 1] >> sh)) * n + (d[k] >> sh)] += 1
     return h
 
 
-def _blur(h):
+def _blur(h, bits=3):
+    n = 1 << bits
     out = [v * 0.5 for v in h]
     for i, v in enumerate(h):
         if not v:
             continue
-        r, g, b = i >> 6, (i >> 3) & 7, i & 7
-        nb = [((r + dr) << 6) | ((g + dg) << 3) | (b + db)
+        r, g, b = i // (n * n), (i // n) % n, i % n
+        nb = [((r + dr) * n + g + dg) * n + b + db
               for dr, dg, db in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
-              if 0 <= r + dr < 8 and 0 <= g + dg < 8 and 0 <= b + db < 8]
+              if 0 <= r + dr < n and 0 <= g + dg < n and 0 <= b + db < n]
         for j in nb:
             out[j] += v * 0.5 / len(nb)
     return out
 
 
-def color_model(frames, sample_boxes, bg_boxes):
-    hk, hb = _blur(hist_boxes(frames, sample_boxes)), _blur(hist_boxes(frames, bg_boxes))
+def _model(hk, hb, bits):
+    """LUT string: a bin is kilt when the kilt histogram has real mass there and dominates the other."""
+    hk, hb = _blur(hk, bits), _blur(hb, bits)
     sk, sb = sum(hk) or 1.0, sum(hb) or 1.0
-    lut = []
-    for i in range(512):
+    floor = 1.0 / len(hk)
+    out = []
+    for i in range(len(hk)):
         pk, pb = hk[i] / sk, hb[i] / sb
-        lut.append(1 if pk > 0.002 and pk / (pk + pb + 1e-12) > 0.6 else 0)
-    return "".join(map(str, lut))
+        out.append("1" if pk > floor and pk / (pk + pb + 1e-12) > 0.6 else "0")
+    return "".join(out)
+
+
+def color_model(frames, sample_boxes, bg_boxes, bits=3):
+    return _model(hist_boxes(frames, sample_boxes, bits=bits), hist_boxes(frames, bg_boxes, bits=bits), bits)
 
 
 def _lut(lut):
-    """The kilt LUT as 512 ints, from the baseline's '0'/'1' string or a list."""
+    """The kilt LUT as ints, from the baseline's '0'/'1' string or a list."""
     return [int(c) for c in lut] if isinstance(lut, str) else lut
-
-
-def analyse(f, roi, lut, step=2):
-    x, y, w, h = roi
-    d, W = f.data, f.w
-    cols = range(x, x + w, step)
-    nc = len(cols)
-    rows, tot, sy, sx = [], 0, 0, 0
-    for yy in range(y, y + h, step):
-        base, c, s = yy * W, 0, 0
-        for xx in cols:
-            k = (base + xx) * 4
-            if lut[((d[k + 2] >> 5) << 6) | ((d[k + 1] >> 5) << 3) | (d[k] >> 5)]:
-                c += 1
-                s += xx
-        rows.append(c / nc)
-        tot += c
-        sy += c * yy
-        sx += s
-    res = {"area": tot / (len(rows) * nc), "rows": rows}
-    if not tot:
-        return res
-    thr = max(0.12, 0.35 * max(rows))
-    runs, cur = [], None
-    for i, v in enumerate(rows):                 # kilt-row runs, bridging gaps of <= 2 sampled rows
-        if v >= thr:
-            if cur and i - cur[1] <= 3:
-                cur[1] = i
-            else:
-                cur = [i, i]
-                runs.append(cur)
-    if not runs:
-        return res
-    i0, i1 = max(runs, key=lambda r: sum(rows[r[0]:r[1] + 1]))
-    res.update(top_rel=(i0 * step) / h, hem_rel=(i1 * step + step - 1) / h,
-               cy_rel=(sy / tot - y) / h, cx_rel=(sx / tot - x) / w)
-    return res
-
-
-def gray_grid(f, roi, step=4):
-    x, y, w, h = roi
-    d, W = f.data, f.w
-    return [[(d[k + 2] * 2 + d[k + 1] * 5 + d[k]) >> 3
-             for k in [((yy * W) + xx) * 4 for xx in range(x, x + w, step)]]
-            for yy in range(y, y + h, step)]
 
 
 def _q(vals, p):
@@ -2032,83 +2037,555 @@ def _stats(vals):
             "p90": round(_q(vals, 0.9), 4), "n": len(vals)}
 
 
-def hem_stats(frames, roi, lut, phases=None, static=None, band=None, step=2):
-    """Per-frame analysis plus summaries. `static` = phases used for the position stats."""
-    lut = _lut(lut)
-    per, grids = [], []
-    for i, f in enumerate(frames):
-        a = analyse(f, roi, lut, step)
-        ph = phases[i] if phases else None
-        a["phase"] = ph
-        if band and "hem_rel" in a:
-            n = len(a["rows"])
-            lo, hi = int(band[0] * n), max(int(band[0] * n) + 1, int(band[1] * n))
-            a["band_cov"] = sum(a["rows"][lo:hi]) / max(1, hi - lo)
-        elif band:
-            a["band_cov"] = 0.0
-        per.append(a)
-        grids.append(gray_grid(f, roi))
-    # frame-difference energy: hem band vs top band (camera / whole-body motion reference)
-    nrow = len(grids[0]) if grids else 0
-    hb = band or (0.55, 0.85)
-    b0, b1 = int(hb[0] * nrow), max(int(hb[0] * nrow) + 1, int(hb[1] * nrow))
-    t0, t1 = 0, max(1, nrow // 5)
-    for i in range(1, len(grids)):
-        g0, g1 = grids[i - 1], grids[i]
+def _augment(h, bits, gains=_AUG):
+    """A histogram as it would look under other light: every bin re-binned under each channel gain."""
+    n = 1 << bits
+    out = [0.0] * len(h)
+    for i, v in enumerate(h):
+        if v:
+            r, g, b = i // (n * n) + 0.5, (i // n) % n + 0.5, i % n + 0.5
+            for gr, gg, gb in gains:
+                out[(min(n - 1, int(r * gr)) * n + min(n - 1, int(g * gg))) * n + min(n - 1, int(b * gb))] += v
+    return out
 
-        def e(r0, r1):
-            s = n = 0
-            for r in range(r0, min(r1, nrow)):
-                s += sum(abs(p - q) for p, q in zip(g0[r], g1[r]))
-                n += len(g0[r])
-            return s / max(1, n)
-        per[i]["e_hem"], per[i]["e_top"] = round(e(b0, b1), 2), round(e(t0, t1), 2)
-    use = [a for a in per if (static is None or a["phase"] in static)]
-    found = [a for a in use if "hem_rel" in a]
-    summ = {
-        "frames": len(per), "static_frames": len(use), "kilt_found": len(found),
-        "hem_rel": _stats([a["hem_rel"] for a in found]),
-        "top_rel": _stats([a["top_rel"] for a in found]),
-        "length_rel": _stats([a["hem_rel"] - a["top_rel"] for a in found]),
-        "area": _stats([a["area"] for a in use]),
-        "cx_rel": _stats([a["cx_rel"] for a in found]),
-        "band_cov": _stats([a.get("band_cov") for a in use]) if band else None,
-    }
+
+def _tables(bits, gain=(1.0, 1.0, 1.0)):
+    """bytes.translate tables (r, g, b): channel value -> its bin after a gain."""
+    sh = 8 - bits
+    return tuple(bytes(min(255, int(v * k + 0.5)) >> sh for v in range(256)) for k in gain)
+
+
+_PLANES = {}
+
+
+def _planes(lut):
+    """A LUT compiled for bytes.translate: for each red bin in use, a 256-entry table over the (g, b) byte."""
+    key = lut if isinstance(lut, str) else "".join(map(str, lut))
+    if key not in _PLANES:
+        bits = {512: 3, 4096: 4}[len(key)]
+        n = 1 << bits
+        rs = []
+        for r in range(n):
+            t = bytes(1 if key[r * n * n + gb] == "1" else 0 for gb in range(n * n)) + bytes(256 - n * n)
+            if 1 in t:
+                eq = bytearray(256)
+                eq[r] = 1
+                rs.append((bytes(eq), t))
+        _PLANES[key] = {"bits": bits, "rs": rs}
+    return _PLANES[key]
+
+
+def _window(roi, fw, fh, step, widen=0.5):
+    """The search window: the ROI widened by `widen` x its width each side, clipped to the frame."""
+    x, y, w, h = roi
+    x0, x1 = max(0, x - int(w * widen)), min(fw, x + w + int(w * widen))
+    return (x0, y, ((x1 - x0) // step) * step, min(h, fh - y))
+
+
+def _sample(f, win, step):
+    """The window's pixels every `step`: (B, G, R) byte strings, row-major."""
+    x, y, w, h = win
+    d, W = f.data, f.w
+    buf = b"".join(d[(yy * W + x) * 4:(yy * W + x + w) * 4] for yy in range(y, y + h, step))
+    s = 4 * step
+    return buf[0::s], buf[1::s], buf[2::s]
+
+
+def _mask(B, G, R, planes, tabs):
+    """Kilt mask as an int holding one byte (0/1) per sample, big-endian row-major; plus the bins."""
+    n, bits = len(R), planes["bits"]
+    Rb, Gb, Bb = R.translate(tabs[0]), G.translate(tabs[1]), B.translate(tabs[2])
+    gb = ((int.from_bytes(Gb, "big") << bits) | int.from_bytes(Bb, "big")).to_bytes(n, "big")
+    m = 0
+    for eq, t in planes["rs"]:
+        m |= int.from_bytes(Rb.translate(eq), "big") & int.from_bytes(gb.translate(t), "big")
+    return m, Rb, gb
+
+
+class _Grid:
+    """3x3 (cross) morphology on a mask int with one byte per sample, by whole-plane shifts."""
+
+    def __init__(self, nr, nc):
+        self.nr, self.nc, self.n = nr, nc, nr * nc
+        self.ones = int.from_bytes(b"\x01" * self.n, "big")
+        self.nf = self.ones & ~int.from_bytes((b"\x01" + bytes(nc - 1)) * nr, "big")      # not first column
+        self.nl = self.ones & ~int.from_bytes((bytes(nc - 1) + b"\x01") * nr, "big")      # not last column
+        self.v = 8 * nc
+
+    def _nb(self, m):
+        return (m << 8) & self.nl, (m >> 8) & self.nf, (m << self.v) & self.ones, m >> self.v
+
+    def erode(self, m):
+        a, b, c, d = self._nb(m)
+        return m & a & b & c & d
+
+    def dilate(self, m):
+        a, b, c, d = self._nb(m)
+        return m | a | b | c | d
+
+    def clean(self, m):
+        """Close (fill check-pattern pin-holes), then open (drop speckle and one-sample lines)."""
+        return self.dilate(self.erode(self.erode(self.dilate(m))))
+
+
+def _main_run(ok, lens):
+    """The vertical run of kilt rows (bridging gaps of <= 2 rows) with the largest summed width."""
+    runs, cur = [], None
+    for i, v in enumerate(ok):
+        if v:
+            if cur and i - cur[1] <= 3:
+                cur[1] = i
+            else:
+                cur = [i, i]
+                runs.append(cur)
+    return max(runs, key=lambda r: sum(lens[r[0]:r[1] + 1])) if runs else None
+
+
+def _measure(mb, nr, nc, prior=None):
+    """The kilt in a cleaned mask: (r0, r1, cx, ww, spans, cut) in samples, or None.
+    spans[r] = the row's widest kilt run clipped to the kilt's columns, kept only on kilt rows.
+    The three largest connected stacks of runs are each fitted at three width thresholds; the most
+    rectangle-like fit wins, weighted by `prior` = (cx, ww or None): where vanilla's kilt was."""
+    rows = []
+    for r in range(nr):
+        seg = mb[r * nc:(r + 1) * nc]
+        rows.append([(mo.start(), mo.end()) for mo in _RUN.finditer(seg) if mo.end() - mo.start() >= 2]
+                    if 1 in seg else [])
+    parent = {}
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for r in range(nr):                       # 8-connected runs; a row gap of one is bridged
+        for i, (s, e) in enumerate(rows[r]):
+            parent[(r, i)] = (r, i)
+            for rr in (r - 1, r - 2):
+                if rr >= 0:
+                    for j, (s2, e2) in enumerate(rows[rr]):
+                        if s2 <= e and s <= e2:
+                            a, b = find((r, i)), find((rr, j))
+                            if a != b:
+                                parent[a] = b
+    if not parent:
+        return None
+    members = {}
+    for (r, i) in parent:
+        members.setdefault(find((r, i)), []).append((r, i))
+    size = {k: sum(rows[r][i][1] - rows[r][i][0] for r, i in v) for k, v in members.items()}
+    best, best_s = None, 0.0
+    for root in sorted(size, key=size.get, reverse=True)[:3]:
+        comp = [[] for _ in range(nr)]
+        for (r, i) in members[root]:
+            comp[r].append(rows[r][i])
+        ws = [max(e - s for s, e in c) for c in comp if c]
+        for t in sorted({_q(ws, 0.5), _q(ws, 0.75), _q(ws, 0.9)}):
+            res = _fit(comp, nc, t)
+            if not res:
+                continue
+            sc = res[6]
+            if prior:                                # near where vanilla's kilt was, about as wide
+                pcx, pww = prior
+                sc /= 1 + (abs(res[2] - pcx) / (1.5 * (pww or res[3]))) ** 2
+                if pww and not 0.6 <= res[3] / pww <= 1.6:
+                    sc *= 0.25
+            if sc > best_s:
+                best, best_s = res, sc
+    return best[:6] + (best_s,) if best else None
+
+
+def _fit(comp, nc, t):
+    """The kilt in one component for one width threshold: (r0, r1, cx, ww, spans, cut, score) or None.
+    Legs (narrow rows) and a same-coloured background blob merged into some rows (wide rows) are cut
+    away by robust edges; the score is the area of rows whose width is consistent with the kilt's."""
+    widest = [max(c, key=lambda s: s[1] - s[0]) if c else None for c in comp]
+    lens = [(w[1] - w[0]) if w else 0 for w in widest]
+    rr = _main_run([v >= 0.5 * t for v in lens], lens)
+    if rr is None:
+        return None
+    for _ in range(2):                        # register on robust edges, clip to the kilt's columns, again
+        r0, r1 = rr
+        sp = [widest[r] for r in range(r0, r1 + 1) if widest[r]]
+        if not sp:
+            return None
+        left, right = _q([s for s, _e in sp], 0.75), _q([e for _s, e in sp], 0.25)
+        if right - left < 2:
+            return None
+        cx, ww = (left + right) / 2, right - left
+        lo, hi = int(left - 0.3 * ww), int(right + 0.3 * ww) + 1
+        spans = []
+        for c in comp:
+            b = None
+            for s, e in c:
+                s2, e2 = max(s, lo), min(e, hi)
+                if e2 > s2 and (b is None or e2 - s2 > b[1] - b[0]):
+                    b = (s2, e2)
+            spans.append(b)
+        lens = [(b[1] - b[0]) if b else 0 for b in spans]
+        rr = _main_run([v >= 0.5 * ww for v in lens], lens)
+        if rr is None:
+            return None
+        widest = spans
+    r0, r1 = rr
+    spans = [b if (b and r0 <= r <= r1 and b[1] - b[0] >= 0.5 * ww) else None for r, b in enumerate(spans)]
+    top = sorted(b[1] - b[0] for b in spans[r0:r0 + max(2, (r1 - r0 + 1) // 2)] if b)
+    if top:                                   # width: trimmed mean over the upper half (sub-sample precise)
+        k0 = int(len(top) * 0.1)
+        k1 = max(k0 + 1, int(round(len(top) * 0.75)))
+        ww = sum(top[k0:k1]) / (k1 - k0)
+    good = sum(1 for b in spans if b and 0.6 * ww <= b[1] - b[0] <= 1.5 * ww)
+    edge = sum(1 for b in spans if b and (b[0] == 0 or b[1] >= nc)) / (r1 - r0 + 1)
+    return r0, r1, cx, ww, spans, edge, good * ww
+
+
+def _below(Rb, gb, nc, nr, r1, cx, ww, bits):
+    """3-bit colour histogram of the strip just under the hem, over the kilt's middle columns."""
+    r_lo, r_hi = r1 + 1, min(nr, r1 + 1 + max(2, int(0.3 * ww)))
+    c_lo, c_hi = max(0, int(cx - 0.5 * ww)), min(nc, int(cx + 0.5 * ww) + 1)
+    if r_lo >= r_hi or c_lo >= c_hi:
+        return None
+    sh, m = bits - 3, (1 << bits) - 1
+    h = {}
+    for r in range(r_lo, r_hi):
+        o = r * nc
+        for rv, v in zip(Rb[o + c_lo:o + c_hi], gb[o + c_lo:o + c_hi]):
+            k = ((rv >> sh) << 6) | (((v >> bits) >> sh) << 3) | ((v & m) >> sh)
+            h[k] = h.get(k, 0) + 1
+    return h
+
+
+def _hsim(h, p):
+    """Histogram intersection of a count dict with a normalised 512-list."""
+    n = sum(h.values())
+    return sum(min(c / n, p[k]) for k, c in h.items()) if n else None
+
+
+def _energy(Ga, Gb, nc, r_lo, r_hi, c_lo, c_hi):
+    """Mean absolute green difference between two frames' samples over a block."""
+    s = n = 0
+    for r in range(max(0, r_lo), r_hi):
+        o = r * nc
+        a, b = Ga[o + c_lo:o + c_hi], Gb[o + c_lo:o + c_hi]
+        s += sum(map(abs, map(operator.sub, a, b)))
+        n += len(a)
+    return s / n if n else None
+
+
+def _geometry(base, f, step=None):
+    step = step or base["model"]["step"]
+    win = _window(tuple(base["roi"]), f.w, f.h, step)
+    return step, win, _Grid(len(range(win[1], win[1] + win[3], step)), win[2] // step)
+
+
+def _prior(base, win, step):
+    """Vanilla's kilt centre and width in this window's samples (None before calibration has them)."""
+    p = base.get("prior")
+    if not p:
+        return None
+    x, _y, w, _h = base["roi"]
+    return (x + p["cx_rel"] * w - win[0]) / step - 0.5, p["w_rel"] * w / step
+
+
+def _per_frame(frames, base, phases=None, gain=(1.0, 1.0, 1.0)):
+    """Every frame: the kilt's measures, the strip under the hem, and the hem-region energy."""
+    model, roi = base["model"], tuple(base["roi"])
+    step, win, grid = _geometry(base, frames[0])
+    nr, nc = grid.nr, grid.nc
+    planes, tabs = _planes(model["lut"]), _tables(model["bits"], gain)
+    prior = _prior(base, win, step)
+    per, prev_g, reg = [], None, None
+    for i, f in enumerate(frames):
+        B, G, R = _sample(f, win, step)
+        m, Rb, gb = _mask(B, G, R, planes, tabs)
+        mb = grid.clean(m).to_bytes(grid.n, "big")
+        a = {"phase": phases[i] if phases else None, "area": round(mb.count(1) / grid.n, 4)}
+        k = _measure(mb, nr, nc, prior)
+        if k:
+            r0, r1, cx, ww, spans, edge = k[:6]
+            wl = [sp[1] - sp[0] for sp in spans[r0:r1 + 1] if sp]
+            q4 = max(1, len(wl) // 4)                # flare: a skirt is widest at its free edge
+            a["flare"] = round((sum(wl[-q4:]) - sum(wl[:q4])) / q4 / ww, 4) if wl else None
+            a.update(found=True, r0=r0, r1=r1, ww=ww, cut=round(edge, 3), lens=[(s[1] - s[0]) if s else 0 for s in spans],
+                     top_rel=r0 * step / roi[3], hem_rel=(r1 * step + step - 1) / roi[3],
+                     cx_rel=(win[0] + (cx + 0.5) * step - roi[0]) / roi[2], w_rel=ww * step / roi[2],
+                     drop=(r1 - r0 + 1) / ww, hem_clip=r1 >= nr - 1, top_clip=r0 == 0,
+                     below=_below(Rb, gb, nc, nr, r1, cx, ww, model["bits"]))
+            reg = (r1 - int(0.3 * ww), min(nr, r1 + int(0.15 * ww) + 1),
+                   max(0, int(cx - 0.9 * ww)), min(nc, int(cx + 0.9 * ww) + 1))
+        if prev_g is not None and reg:
+            e = _energy(prev_g, G, nc, *reg)
+            if e is not None:
+                a["e"] = round(e, 2)
+        prev_g = G
+        per.append(a)
+    return per
+
+
+def _summarise(per, base, gain=(1.0, 1.0, 1.0)):
+    static = set(base["static_phases"]) if base.get("static_phases") else None
+    st = [a for a in per if static is None or a["phase"] in static]
+    es = [a["e"] for a in st if a.get("e") is not None]
+    settled, unsettled = st, False
+    if es:
+        lim = 2 * _q(es, 0.25) + 1.5                 # near the calmest quarter of the static frames
+        calm = [a for a in st if a.get("e") is None or a["e"] <= lim]
+        if len(calm) >= max(3, 0.25 * len(st)):
+            settled = calm
+        else:
+            unsettled = True
+    found = [a for a in settled if a.get("found")]
+    summ = {"frames": len(per), "static_frames": len(st), "settled_frames": len(settled), "unsettled": unsettled,
+            "kilt_found": len(found), "gain": [round(g, 3) for g in gain]}
+    for k in ("drop", "hem_rel", "top_rel", "cx_rel", "w_rel", "cut", "flare"):
+        summ[k] = _stats([a[k] for a in found])
+    summ["area"] = _stats([a["area"] for a in settled])
+    summ["hem_clip"] = round(sum(1 for a in found if a["hem_clip"]) / len(found), 3) if found else None
+    summ["top_clip"] = round(sum(1 for a in found if a["top_clip"]) / len(found), 3) if found else None
+    bd = base.get("band_d")
+    if bd:
+        cov = []
+        for a in found:
+            lo = a["r0"] + int(bd[0] * a["ww"])
+            hi = max(lo + 1, a["r0"] + int(bd[1] * a["ww"]))
+            rows = [min(1.0, a["lens"][r] / a["ww"]) if r < len(a["lens"]) else 0.0 for r in range(lo, hi)]
+            cov.append(sum(rows) / len(rows))
+        summ["band_cov"] = _stats(cov)
+    if base.get("below"):
+        summ["below_sim"] = _stats([_hsim(a["below"], base["below"]) for a in found if a.get("below")])
     by_phase = {}
     for a in per:
-        if a.get("e_hem") is not None:
-            by_phase.setdefault(a["phase"] or "all", {"e_hem": [], "e_top": []})
-            by_phase[a["phase"] or "all"]["e_hem"].append(a["e_hem"])
-            by_phase[a["phase"] or "all"]["e_top"].append(a["e_top"])
-    summ["energy"] = {k: {"e_hem": _stats(v["e_hem"]), "e_top": _stats(v["e_top"])} for k, v in by_phase.items()}
-    return per, summ
+        if a.get("e") is not None:
+            by_phase.setdefault(a["phase"] or "all", []).append(a["e"])
+    summ["energy"] = {k: _stats(v) for k, v in by_phase.items()}
+    se = by_phase.get("settle") or []
+    if len(se) >= 6:                                # vanilla: well under 1 (the sway dies out)
+        t = len(se) // 3
+        first = sum(se[:t]) / t
+        summ["settle_decay"] = round(sum(se[-t:]) / t / first, 3) if first else None
+    return summ
+
+
+def hem_stats(frames, base, phases=None, gain=(1.0, 1.0, 1.0)):
+    """Per-frame analysis plus the summary the verdict reads. `base` carries the model and the ROI."""
+    per = _per_frame(frames, base, phases, gain)
+    return per, _summarise(per, base, gain)
+
+
+def hem_calibrate(frames, phases=None, roi=None, sample=None, bg=None, static=None, step=2, bits=HEM_BITS):
+    """A vanilla burst -> the baseline: the refined colour model, the band, what lies under the hem, stats."""
+    if static is None and phases and any(phases):
+        static = {p for p in phases if p and p not in MOVING}
+    x, y, w, h = roi
+    bg = bg or [(x, y + int(0.85 * h), w, h - int(0.85 * h))]
+    ph = phases or [None] * len(frames)
+    cal = [f for f, p in zip(frames, ph) if not static or p in static][:8] or frames[:8]
+    base = {"metric": HEM_METRIC, "roi": list(roi), "static_phases": sorted(static) if static else None,
+            "model": {"bits": bits, "step": step, "lut": color_model(cal, sample, bg, bits)}}
+    step_, win, grid = _geometry(base, frames[0])
+    planes, one = _planes(base["model"]["lut"]), _tables(bits)
+    hk, hb, got = [0.0] * (1 << 3 * bits), [0.0] * (1 << 3 * bits), 0
+    sx, _sy, sw, _sh = sample[0]                     # the sample box sits on the kilt: its centre is the prior
+    prior, pos = ((sx + sw / 2 - win[0]) / step - 0.5, None), []
+    for f in cal:                                    # refine: the kilt it found vs everything else in the window
+        B, G, R = _sample(f, win, step)
+        m, Rb, gb = _mask(B, G, R, planes, one)
+        m = grid.clean(m)
+        k = _measure(m.to_bytes(grid.n, "big"), grid.nr, grid.nc, prior)
+        if not k:
+            continue
+        got += 1
+        pos.append(((win[0] + (k[2] + 0.5) * step - x) / w, k[3] * step / w))
+        region = bytearray(grid.n)
+        for r, sp in enumerate(k[4]):
+            if sp:
+                region[r * grid.nc + sp[0]:r * grid.nc + sp[1]] = b"\x01" * (sp[1] - sp[0])
+        reg = int.from_bytes(region, "big")
+        inner = (grid.erode(reg) & m).to_bytes(grid.n, "big")
+        outer = grid.dilate(grid.dilate(reg)).to_bytes(grid.n, "big")
+        for rv, v, i_, o_ in zip(Rb, gb, inner, outer):
+            if i_:
+                hk[(rv << 2 * bits) | v] += 1
+            elif not o_:
+                hb[(rv << 2 * bits) | v] += 1
+    if not got:
+        raise Abort(EXIT_NEG, "no kilt found with this sample box / ROI", kind="indeterminate")
+    base["model"]["lut"] = _model(hk, hb, bits)
+    base["model"]["tol"] = _model(_augment(hk, bits), _augment(hb, bits), bits)
+    base["prior"] = {"cx_rel": round(_q([p[0] for p in pos], 0.5), 4), "w_rel": round(_q([p[1] for p in pos], 0.5), 4)}
+    per = _per_frame(frames, base, phases)
+    s0 = _summarise(per, base)
+    if not s0["drop"]:
+        raise Abort(EXIT_NEG, "the refined colour model lost the kilt", kind="indeterminate", stats=s0)
+    base["prior"] = {"cx_rel": s0["cx_rel"]["median"], "w_rel": s0["w_rel"]["median"]}
+    kb, kg, kr = _kilt_pixels(base, frames, phases)
+    base["model"]["kilt_ref"] = {str(k): round(v, 5) for k, v in _kilt_hist(kb, kg, kr, bits, (1.0, 1.0, 1.0)).items()}
+    D = s0["drop"]["median"]
+    base["band_d"] = [round(0.7 * D, 4), round(0.97 * D, 4)]
+    acc = [0.0] * 512
+    for a in per:
+        if a.get("found") and a.get("below") and (not static or a["phase"] in static):
+            n = sum(a["below"].values())
+            for kk, c in a["below"].items():
+                acc[kk] += c / n
+    s = sum(acc)
+    base["below"] = [round(v / s, 5) for v in acc] if s else None
+    base["stats"] = _summarise(per, base)
+    return base
+
+
+def _kilt_pixels(base, frames, phases=None, n=6):
+    """Raw (B, G, R) samples of the kilt as the light-tolerant LUT finds it, over a few static frames.
+    Calibration and judge collect them the same way, so their colour histograms compare like with like."""
+    from itertools import compress
+    model, roi = base["model"], tuple(base["roi"])
+    static = set(base["static_phases"]) if base.get("static_phases") else None
+    pick = [f for f, p in zip(frames, phases or [None] * len(frames)) if static is None or p in static] or frames
+    pick = pick[::max(1, len(pick) // n)][:n]
+    step = model["step"] * 2
+    win = _window(roi, frames[0].w, frames[0].h, step)
+    grid = _Grid(len(range(win[1], win[1] + win[3], step)), win[2] // step)
+    tol, one = _planes(model["tol"]), _tables(model["bits"])
+    prior = _prior(base, win, step)
+    out = [bytearray(), bytearray(), bytearray()]
+    for f in pick:
+        B, G, R = _sample(f, win, step)
+        m = grid.clean(_mask(B, G, R, tol, one)[0])
+        k = _measure(m.to_bytes(grid.n, "big"), grid.nr, grid.nc, prior)
+        if not k:
+            continue
+        region = bytearray(grid.n)
+        for r, sp in enumerate(k[4]):
+            if sp:
+                region[r * grid.nc + sp[0]:r * grid.nc + sp[1]] = b"\x01" * (sp[1] - sp[0])
+        sel = (int.from_bytes(region, "big") & m).to_bytes(grid.n, "big")
+        for o, ch in zip(out, (B, G, R)):
+            o += bytes(compress(ch, sel))
+    return bytes(out[0]), bytes(out[1]), bytes(out[2])
+
+
+def _kilt_hist(B, G, R, bits, gain):
+    from collections import Counter
+    tr, tg, tb = _tables(bits, gain)
+    n = len(R)
+    return {(r << 2 * bits) | (g << bits) | b: c / n
+            for (r, g, b), c in Counter(zip(R.translate(tr), G.translate(tg), B.translate(tb))).items()}
+
+
+def _find_gain(base, frames, phases=None):
+    """The channel gain (brightness x colour temperature) that undoes a lighting change. Hypotheses: the five
+    gains under which this run's kilt pixels (as the light-tolerant LUT finds them) best match vanilla's kilt
+    colours. Verdict: how kilt-like (rectangular, where vanilla's was, about as wide) the strict LUT's kilt is
+    under each, on three static frames at half resolution. Gain 1 unless another is clearly better."""
+    model, one = base["model"], (1.0, 1.0, 1.0)
+    if not model.get("kilt_ref"):
+        return one, None
+    B, G, R = _kilt_pixels(base, frames, phases)
+    cands, sims = [one], {}
+    if len(R) >= 30:
+        ref = {int(k): v for k, v in model["kilt_ref"].items()}
+        for gain in _GAINS:
+            sims[gain] = round(sum(min(p, ref.get(k, 0.0))
+                                   for k, p in _kilt_hist(B, G, R, model["bits"], gain).items()), 3)
+        # only gains the kilt's own colours argue for: searching every gain lets a recoloured background
+        # pass for a kilt when the kilt is gone (no kilt, cut by the frame edge)
+        cands += [g for g in sorted(sims, key=sims.get, reverse=True)[:5] if g != one and sims[g] > sims[one] + 0.03]
+    static = set(base["static_phases"]) if base.get("static_phases") else None
+    pick = [f for f, p in zip(frames, phases or [None] * len(frames)) if static is None or p in static] or frames
+    pick = pick[::max(1, len(pick) // 3)][:3]
+    step, win, grid = _geometry(base, frames[0], model["step"] * 2)
+    prior, planes = _prior(base, win, step), _planes(model["lut"])
+    samples = [_sample(f, win, step) for f in pick]
+    fit = {}
+    for gain in cands:
+        tabs, s = _tables(model["bits"], gain), 0.0
+        for Bs, Gs, Rs in samples:
+            k = _measure(grid.clean(_mask(Bs, Gs, Rs, planes, tabs)[0]).to_bytes(grid.n, "big"),
+                         grid.nr, grid.nc, prior)
+            if k and (not prior or abs(k[2] - prior[0]) <= prior[1]):     # a kilt where vanilla's was
+                s += k[6]
+        fit[gain] = s
+    best = max(cands, key=lambda g: (fit[g], sims.get(g, 0.0)))
+    if fit[best] <= 1.05 * fit[one]:                 # no clear gain: keep the light as is
+        best = one
+    return best, {"fit": round(fit[best], 1), "fit_at_1": round(fit[one], 1), "sim": sims.get(best),
+                  "pixels": len(R)}
+
+
+def hem_judge(base, frames, phases=None):
+    """A run against the baseline: (verdict, detail, summary, per-frame)."""
+    if base.get("metric") != HEM_METRIC:
+        raise Abort(EXIT_USAGE, "baseline from an older hem metric: recalibrate on the vanilla burst", kind="usage")
+    gain, info = _find_gain(base, frames, phases)
+    per, summ = hem_stats(frames, base, phases, gain)
+    verdict, detail = hem_verdict(summ, base)
+    if info:
+        detail["gain_search"] = info
+    return verdict, detail, summ, per
 
 
 def hem_verdict(run, base):
     """Compare a run's summary with the vanilla baseline's. Thresholds: first guesses, see the notes."""
     bs = base["stats"]
-    if not run["hem_rel"] or run["kilt_found"] < max(3, 0.5 * run["static_frames"]):
-        return "indeterminate", {"why": "kilt not found in most frames (ROI, occlusion, colour model?)"}
-    if run["area"]["median"] < 0.25 * bs["area"]["median"]:
-        return "indeterminate", {"why": "kilt area under a quarter of vanilla's"}
-    sway = max(0.005, (bs["hem_rel"]["p90"] - bs["hem_rel"]["p10"]) / 2)
-    thr = max(0.04, 2.5 * sway)
+    d = {"gain": run.get("gain"), "settled_frames": run["settled_frames"], "unsettled": run["unsettled"],
+         "settle_decay": run.get("settle_decay"), "vanilla_settle_decay": bs.get("settle_decay")}
+    if not run["drop"] or run["kilt_found"] < max(3, 0.5 * run["settled_frames"]):
+        return "indeterminate", dict(d, why="kilt not found in most settled frames (ROI, occlusion, colour model?)")
+    if run["cut"]["median"] > 0.2:
+        return "indeterminate", dict(d, why="kilt cut by the frame or search-window edge (character off-centre)")
+    if run["hem_clip"] > 0.5:
+        return "indeterminate", dict(d, why="hem at the ROI's bottom edge: extend the ROI downwards")
+    s = run["w_rel"]["median"] / bs["w_rel"]["median"]
+    d["scale"] = round(s, 3)
+    if not 0.7 <= s <= 1.45:
+        return "indeterminate", dict(d, why=f"kilt {s:.2f}x vanilla's width: camera distance differs too much")
+    D0 = bs["drop"]["median"]
+    t_drop = max(0.05, 2.5 * max(0.005, (bs["drop"]["p90"] - bs["drop"]["p10"]) / 2 / D0))
+    dchg = run["drop"]["median"] / D0 - 1
+    t_abs = max(0.04, 2.5 * max(0.005, (bs["hem_rel"]["p90"] - bs["hem_rel"]["p10"]) / 2)) \
+        + abs(s - 1) * bs["hem_rel"]["median"]
     rise = bs["hem_rel"]["median"] - run["hem_rel"]["median"]
-    reg = abs(run["cx_rel"]["median"] - bs["cx_rel"]["median"])
-    band_ratio = None
+    band = None
     if run.get("band_cov") and bs.get("band_cov") and bs["band_cov"]["median"] > 0:
-        band_ratio = run["band_cov"]["median"] / bs["band_cov"]["median"]
-    detail = {"rise": round(rise, 4), "threshold": round(thr, 4), "vanilla_sway": round(sway, 4),
-              "band_ratio": None if band_ratio is None else round(band_ratio, 3),
-              "cx_shift": round(reg, 4)}
-    if reg > 0.15:
-        detail["why"] = "character not where it was in the baseline (camera/pose): position stats unreliable"
-        return "indeterminate", detail
-    if rise > thr or (band_ratio is not None and band_ratio < 0.5):
-        return "rides_up", detail
-    if abs(rise) <= thr and (band_ratio is None or band_ratio >= 0.7):
-        return "hangs", detail
-    return "unclear", detail
+        band = run["band_cov"]["median"] / bs["band_cov"]["median"]
+    m = {"drop": (-dchg - t_drop) / t_drop, "abs": (rise - t_abs) / t_abs}
+    if band is not None:
+        m["band"] = (0.5 - band) / 0.5
+    below = run.get("below_sim", {}) and run["below_sim"]["median"]
+    below0 = bs.get("below_sim", {}) and bs["below_sim"]["median"]
+    top_rise = bs["top_rel"]["median"] - run["top_rel"]["median"]
+    f0 = bs["flare"]["median"] if bs.get("flare") else None
+    f1 = run["flare"]["median"] if run.get("flare") else None
+    d.update(drop_change=round(dchg, 4), drop_threshold=round(t_drop, 4), rise=round(rise, 4),
+             top_rise=round(top_rise, 4), threshold=round(t_abs, 4),
+             band_ratio=None if band is None else round(band, 3), cx_shift=round(run["cx_rel"]["median"]
+                                                                              - bs["cx_rel"]["median"], 4),
+             below_sim=below, vanilla_below_sim=below0, flare=f1, vanilla_flare=f0,
+             margins={k: round(v, 3) for k, v in m.items()})
+    # the whole kilt moved, length and top together: a camera pitch/height change, or a full float (same length,
+    # flipped). Only the shape tells them apart: a skirt is widest at its free edge, so a flip moves the widest
+    # part to the top. Without that cue the frames cannot decide.
+    moved = (m["drop"] <= 0 and (band is None or band >= 0.7) and run["top_clip"] <= 0.5
+             and abs(top_rise - rise) <= max(0.25 * abs(rise), 0.5 * t_abs))
+    flipped = f0 is not None and f1 is not None and f0 > 0.05 and f1 < f0 - 0.1
+    if any(v > 0 for v in m.values()):
+        if below is not None and below0 and below < 0.6 * below0:
+            return "indeterminate", dict(d, why="the hem looks raised, but what is under it is not what vanilla "
+                                                "had there (legs): an occluder (grass, a prop)?")
+        if moved and not flipped:
+            return "unclear", dict(d, why="the whole kilt sits higher with vanilla's length and shape: camera "
+                                          "pitch/height? (a full float without a flare cue looks the same)")
+        return "rides_up", d
+    if dchg > t_drop:
+        return "unclear", dict(d, why="kilt longer than vanilla's (legs or ground in the mask?)")
+    if rise < -t_abs:
+        if moved and not flipped:
+            return "hangs", dict(d, why="the whole kilt sits lower with vanilla's length and shape: camera "
+                                        "pitch/height (gravity can't make it hang lower)")
+        return "unclear", dict(d, why="hem lower than vanilla's")
+    if band is None or band >= 0.7:
+        return "hangs", d
+    return "unclear", d
 
 
 def load_burst(d):
@@ -2123,18 +2600,26 @@ def load_burst(d):
     return files, phases, meta
 
 
-def mask_png(path, f, roi, lut):
-    """A debug picture: the frame with kilt pixels in magenta and the ROI framed in yellow."""
+def mask_png(path, f, base, gain=(1.0, 1.0, 1.0)):
+    """A debug picture: cleaned kilt-mask samples in magenta, the ROI in yellow, the search window in cyan."""
+    step, win, grid = _geometry(base, f)
+    B, G, R = _sample(f, win, step)
+    mb = grid.clean(_mask(B, G, R, _planes(base["model"]["lut"]), _tables(base["model"]["bits"], gain))[0]) \
+        .to_bytes(grid.n, "big")
     d = bytearray(f.data)
-    x, y, w, h = roi
-    lut = _lut(lut)
-    for yy in range(y, y + h):
+    for r in range(grid.nr):
+        for c in range(grid.nc):
+            if mb[r * grid.nc + c]:
+                for yy in range(win[1] + r * step, min(f.h, win[1] + (r + 1) * step)):
+                    k = (yy * f.w + win[0] + c * step) * 4
+                    d[k:k + 4 * step] = b"\xff\x00\xff\xff" * step
+    for (x, y, w, h), col in ((tuple(base["roi"]), b"\x00\xff\xff"), (win, b"\xff\xff\x00")):
+        for yy in range(y, min(f.h, y + h)):
+            for xx in (x, x + w - 1):
+                d[(yy * f.w + xx) * 4:(yy * f.w + xx) * 4 + 3] = col
         for xx in range(x, x + w):
-            k = (yy * f.w + xx) * 4
-            if lut[_bin(d[k + 2], d[k + 1], d[k])]:
-                d[k:k + 3] = b"\xff\x00\xff"
-            elif xx in (x, x + w - 1) or yy in (y, y + h - 1):
-                d[k:k + 3] = b"\x00\xff\xff"
+            for yy in (y, min(f.h, y + h) - 1):
+                d[(yy * f.w + xx) * 4:(yy * f.w + xx) * 4 + 3] = col
     png_write(path, Frame(f.w, f.h, bytes(d)))
 
 
@@ -2461,18 +2946,10 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     # hem metric on synthetic bursts
     roi, sample, bg = (100, 70, 120, 170), (140, 110, 40, 40), (100, 205, 120, 30)
     van = [_synth(hem=0.70, sway=0.015 * ((-1) ** i) * (i % 3) / 2, seed=10 + i) for i in range(8)]
-    lut = color_model(van[:4], [sample], [bg])
-    _per, base = hem_stats(van, roi, lut)
-    lo = base["hem_rel"]["median"] - 0.3 * base["length_rel"]["median"]
-    band = (round(lo, 4), round(base["hem_rel"]["median"] - 0.02, 4))
-    _per, base = hem_stats(van, roi, lut, band=band)
-    baseline = {"stats": base, "band": band}
-    _per, again = hem_stats([_synth(hem=0.70, sway=0.01, light=0.88, seed=50 + i) for i in range(6)], roi, lut, band=band)
-    v1, _ = hem_verdict(again, baseline)
-    _per, up = hem_stats([_synth(ride=True, seed=60 + i) for i in range(6)], roi, lut, band=band)
-    v2, d2 = hem_verdict(up, baseline)
-    _per, none = hem_stats([_synth(kilt=False, seed=70 + i) for i in range(6)], roi, lut, band=band)
-    v3, _ = hem_verdict(none, baseline)
+    baseline = hem_calibrate(van, None, roi, [sample], [bg])
+    v1 = hem_judge(baseline, [_synth(hem=0.70, sway=0.01, light=0.88, seed=50 + i) for i in range(6)])[0]
+    v2, d2 = hem_judge(baseline, [_synth(ride=True, seed=60 + i) for i in range(6)])[:2]
+    v3 = hem_judge(baseline, [_synth(kilt=False, seed=70 + i) for i in range(6)])[0]
     ok("hem metric: vanilla vs vanilla (12% darker) -> hangs", v1 == "hangs", verdict=v1)
     ok("hem metric: ridden-up hem -> rides_up", v2 == "rides_up", verdict=v2, rise=d2.get("rise"))
     ok("hem metric: no kilt -> indeterminate", v3 == "indeterminate", verdict=v3)
@@ -2660,7 +3137,7 @@ def selftest_child(mode):
 # the hem metric's position statistics use the still ones (stand, stop, settle, settle2) only.
 KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3000 #settle wait:3500 "
                "#turn mouse:500,0 wait:1200 mouse:-500,0 #settle2 wait:2000")
-MOVING_PHASES = ("walk", "sprint", "move", "run", "turn")
+MOVING_PHASES = MOVING
 
 CTX = {"pid": None, "run_dir": None, "granted": None}
 
@@ -2953,11 +3430,11 @@ def script_kilt_motion(a, t, rd, steps):
             metric = {"verdict": "indeterminate", "why": f"frame size {full[0].w}x{full[0].h} is not the "
                       f"baseline's {base['frame_size']} (window size or --scale differ)"}
         else:
-            phases = [r["phase"] for r in recs]
-            static = {p for p in phases if p and p not in MOVING_PHASES}
-            _per, summ = hem_stats(full, tuple(base["roi"]), base["lut"], phases, static, tuple(base["band"]))
-            verdict, detail = hem_verdict(summ, base)
-            metric = {"verdict": verdict, "detail": detail, "run": summ, "baseline": a.baseline}
+            try:
+                verdict, detail, summ, _per = hem_judge(base, full, [r["phase"] for r in recs])
+                metric = {"verdict": verdict, "detail": detail, "run": summ, "baseline": a.baseline}
+            except Abort as e:                       # an old baseline, or the model lost the kilt
+                metric = {"verdict": "indeterminate", "why": e.reason, "baseline": a.baseline}
         _step(steps, "metric", metric["verdict"] in ("hangs", "rides_up"), None, verdict=metric["verdict"])
     else:
         metric = {"verdict": None, "why": "no --baseline given: frames saved; run `hem` on them after calibration"}
@@ -3099,59 +3576,53 @@ def cmd_hem(a):
         raise Abort(EXIT_USAGE, f"no frames in {a.frames}", kind="usage")
     rd = _run_dir(a, required=False)
     static = set(a.static.split(",")) if a.static else None
-    if static is None and phases and any(phases):
-        static = {p for p in phases if p and p not in MOVING_PHASES}
     frames = [png_read(p) for p in files]
     mask = a.mask or (os.path.join(rd, "hem_mask.png") if rd else None)
     if a.baseline:
         with open(a.baseline, encoding="utf-8") as fh:
             base = json.load(fh)
-        roi, lut = tuple(a.roi or base["roi"]), _lut(base["lut"])
         if [frames[0].w, frames[0].h] != base["frame_size"]:
             raise Abort(EXIT_NEG, f"frame size {frames[0].w}x{frames[0].h} differs from the baseline's "
                         f"{base['frame_size']}: same window size and --scale, please", kind="indeterminate")
-        per, summ = hem_stats(frames, roi, lut, phases, static, tuple(base["band"]))
-        verdict, detail = hem_verdict(summ, base)
+        if a.roi:
+            base["roi"] = list(a.roi)
+        if static:
+            base["static_phases"] = sorted(static)
+        verdict, detail, summ, per = hem_judge(base, frames, phases)
         if mask:
-            mask_png(mask, frames[len(frames) // 2], roi, lut)
-        code = EXIT_OK if verdict in ("hangs", "rides_up") else EXIT_NEG
+            mask_png(mask, frames[len(frames) // 2], base, summ["gain"])
+        ok = verdict in ("hangs", "rides_up")
         return emit({"verdict": verdict, "detail": detail, "run": summ, "mask": mask,
-                     "error": None if code == EXIT_OK else f"verdict {verdict}",
-                     "baseline": {k: base["stats"][k] for k in ("hem_rel", "length_rel", "area", "band_cov")},
-                     "per_frame": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in p.items() if k != "rows"}
-                                   for p in per] if a.per_frame else None}, code, "hem")
+                     "error": None if ok else f"verdict {verdict}: {detail.get('why', 'no clear answer')}",
+                     "abort_kind": None if ok else verdict,
+                     "baseline": {k: base["stats"].get(k) for k in ("drop", "hem_rel", "w_rel", "band_cov", "below_sim")},
+                     "per_frame": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in p.items()
+                                    if k not in ("lens", "below")} for p in per] if a.per_frame else None},
+                    EXIT_OK if ok else EXIT_NEG, "hem")
     if not (a.roi and a.sample):
         raise Abort(EXIT_USAGE, "calibration needs --roi and --sample (and ideally --bg)", kind="usage")
     x, y, w, h = a.roi
     bg = a.bg or [(x, y + int(0.85 * h), w, h - int(0.85 * h))]
-    cal = [f for f, p in zip(frames, phases or [None] * len(frames)) if static is None or p in static][:8] or frames[:8]
-    lut_s = color_model(cal, a.sample, bg)
-    lut = _lut(lut_s)
-    _per, s0 = hem_stats(frames, a.roi, lut, phases, static)
-    if not s0["hem_rel"]:
-        raise Abort(EXIT_NEG, "no kilt found with this sample box / ROI", kind="indeterminate", stats=s0)
-    band = (round(s0["hem_rel"]["median"] - 0.3 * s0["length_rel"]["median"], 4),
-            round(s0["hem_rel"]["median"] - 0.02, 4))
-    _per, summ = hem_stats(frames, a.roi, lut, phases, static, band)
-    base = {"tool": "grb_drive", "version": VERSION, "kind": "hem-baseline", "source": os.path.abspath(a.frames),
-            "frame_size": [frames[0].w, frames[0].h], "roi": list(a.roi), "sample": [list(b) for b in a.sample],
-            "bg": [list(b) for b in bg], "static_phases": sorted(static) if static else None,
-            "band": list(band), "lut": lut_s, "stats": summ}
+    base = hem_calibrate(frames, phases, tuple(a.roi), a.sample, bg, static)
+    base.update({"tool": "grb_drive", "version": VERSION, "kind": "hem-baseline", "source": os.path.abspath(a.frames),
+                 "frame_size": [frames[0].w, frames[0].h], "sample": [list(b) for b in a.sample],
+                 "bg": [list(b) for b in bg]})
+    summ = base["stats"]
+    # repeatability: the burst's two halves judged against the whole
     half = len(frames) // 2
     checks = {}
     for name, part in (("first_half", frames[:half]), ("second_half", frames[half:])):
         ph = (phases[:half] if name == "first_half" else phases[half:]) if phases else None
-        _p, s = hem_stats(part, a.roi, lut, ph, static, band)
-        checks[name] = hem_verdict(s, base)
+        checks[name] = hem_judge(base, part, ph)[:2]
     if a.save_baseline:
         with open(a.save_baseline, "w", encoding="utf-8") as fh:
             json.dump(base, fh, indent=1)
     if mask:
-        mask_png(mask, frames[len(frames) // 2], a.roi, lut)
+        mask_png(mask, frames[len(frames) // 2], base)
     repeat_ok = all(v[0] == "hangs" for v in checks.values())
-    return emit({"baseline": a.save_baseline, "stats": summ, "band": band, "mask": mask,
+    return emit({"baseline": a.save_baseline, "stats": summ, "band_d": base["band_d"], "mask": mask,
                  "self_check": {k: {"verdict": v[0], **v[1]} for k, v in checks.items()},
-                 "kilt_bins": lut_s.count("1"),
+                 "kilt_bins": base["model"]["lut"].count("1"),
                  "error": None if repeat_ok else "the burst's halves don't both read 'hangs'"},
                 EXIT_OK if repeat_ok else EXIT_NEG, "hem calibrate")
 
