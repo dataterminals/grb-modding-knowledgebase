@@ -15,6 +15,7 @@ and presses keys, nothing else.
     python tools/grb_drive.py send --granted G ESC wait:800 "W:1500"        # GRB must be in front
     python tools/grb_drive.py run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]
     python tools/grb_drive.py run --script kilt-motion --input pad --pid P --run-dir D --granted G
+    python tools/grb_drive.py run --script prepare --input pad --pid P --run-dir D --granted G [--need-day]
     python tools/grb_drive.py run --script quit --pid P --run-dir D --granted G [--wait-exit 90]
     python tools/grb_drive.py run --script path.json --refs refs.json --pid P --run-dir D --granted G
     python tools/grb_drive.py run --script tools/paths/title-to-world-pad.json --input pad --pid P \\
@@ -79,6 +80,21 @@ Named scripts for `run`:
                  dusk and a lightning flash on under half the moving frames don't fool it; frames too
                  flat to read (black, a fade) fail closed. The `moved` step's by_phase gives each
                  moving phase alone (a 2 s walk at night ramps up: A1 read walk 1.17, sprint 5.77).
+    prepare      (--input pad only) a known start before driving, each item reported as observed, set
+                 or flagged in the JSON's "prepare", or the run stops (exit 1) with the reason, the pad
+                 neutral and unplugged. In order: in the world (the HUD minimap, checked again before
+                 every press: B on a menu goes back, on the connecting dialog it cancels; else
+                 not_in_world); the HUD (kept on: the world check needs it); the light (day, dusk or
+                 night from the picture's bright tail; night is flagged, --need-day stops on it,
+                 not_day); a 0.9 s walk forward that must move the picture (GRB acts on the pad, else
+                 did_not_arrive) and leaves the camera behind the operator; then the stance, by
+                 toggle and watch: press B (crouch), measure how far the operator moved against the
+                 scene, repeat; a press that lowered them followed by one that raised them proves they
+                 now stand (2 presses from standing, 3 from a crouch, 4 from prone; else
+                 stance_unclear). Third person is what makes that work, so it is observed with it.
+                 Frames of every move under D/prepare. ~14 s from standing, ~25 s from prone (plus
+                 the 10 s focus wait at worst). Untested live: the operator's spot
+                 (STANCE_OP) and the shift threshold need one live calibration (notes §1.14).
     quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
                  the process to exit. No focus or keys needed (--confirm-key adds one press).
 
@@ -1942,6 +1958,103 @@ def minimap(f, geo=MINIMAP, ring_min=MINIMAP_RING, arrow_min=MINIMAP_ARROW):
     return {"ring": round(ring_s, 3), "arrow": round(arrow_s, 3), "seen": ring_s >= ring_min and arrow_s >= arrow_min}
 
 
+LIGHT_DAY, LIGHT_NIGHT = 80, 30   # the picture's 90th-percentile luma: daylight runs read >= 97, night <= 17
+
+
+def light_level(f):
+    """How bright the scene is: luma on a 40x24 grid over the top 4/5 (the HUD minimap's corner left
+    out). The bright tail (90th percentile: sky, lit ground) tells day from night; the median doesn't,
+    since jungle shade is dark at noon. Recorded runs: day 97-195, night 1-17 (notes §1.14)."""
+    vals = []
+    for j in range(24):
+        y = int((j + 0.5) * f.h * 0.8 / 24)
+        for i in range(40):
+            x = int((i + 0.5) * f.w / 40)
+            if not (x > 0.74 * f.w and y > 0.6 * f.h):
+                vals.append(_luma(f.data, (y * f.w + x) * 4))
+    vals.sort()
+    p90 = vals[int(len(vals) * 0.9)]
+    return {"light": "day" if p90 >= LIGHT_DAY else "night" if p90 < LIGHT_NIGHT else "dusk",
+            "p90": round(p90, 1), "median": round(vals[len(vals) // 2], 1)}
+
+
+# The operator's spot in third person, behind and left of centre (head to knees, standing or crouched),
+# and a patch of scene beside it, as fractions of the client area (recorded runs, notes §1.14).
+STANCE_OP, STANCE_BG = (0.31, 0.28, 0.10, 0.44), (0.52, 0.08, 0.22, 0.42)
+STANCE_SHIFT = 0.03               # |shift| under this (of the height): the press didn't move the operator
+STANCE_SHARP = 1.3                # a fit flatter than this can't say where a patch went (S1a stills: 1.5-1.9)
+STANCE_PRESSES = 4
+
+
+def _vshift(a, b, box, maxs=0.14, cap=30):
+    """Where box's content of frame a went in frame b: (dy, dx) in pixels (+dy = down), and how sharp the
+    fit is (the median cost over the search / the best cost; ~1 = a flat patch that can't say).
+    The cost is the mean green difference capped at `cap`, so where things mismatch counts more than how
+    bright they are: the operator, filling most of the box, outweighs a high-contrast scene behind them.
+    A coarse search on a grid through 0, then a fine one; a tie goes to the smaller shift."""
+    fx, fy, fw, fh = box
+    x0, y0, x1, y1 = int(fx * a.w), int(fy * a.h), int((fx + fw) * a.w), int((fy + fh) * a.h)
+    ms, mx = max(3, int(maxs * a.h)), max(2, int(0.015 * a.w))
+    da, db, w = a.data, b.data, a.w
+    pts = [(x, y, da[(y * w + x) * 4 + 1]) for y in range(y0, y1, 3) for x in range(x0, x1, 3)]
+
+    def cost(dx, dy):
+        tot = n = 0
+        for x, y, va in pts:
+            xx, yy = x + dx, y + dy
+            if 0 <= xx < b.w and 0 <= yy < b.h:
+                tot += min(cap, abs(va - db[(yy * w + xx) * 4 + 1]))
+                n += 1
+        return (tot / n if n else 1e9), abs(dx) + abs(dy)
+
+    def grid(m, s):
+        return sorted(set(range(0, m + 1, s)) | set(range(0, -m - 1, -s)))
+    coarse = [(cost(dx, dy), dx, dy) for dy in grid(ms, 3) for dx in grid(mx, 3)]
+    _, bx, by = min(coarse)
+    fine = [(cost(dx, dy), dx, dy) for dy in range(by - 2, by + 3) for dx in range(bx - 2, bx + 3)]
+    (c0, _), bx, by = min(fine)
+    sharp = statistics.median(c[0][0] for c in coarse) / max(c0, 0.5)
+    return by, bx, round(sharp, 2)
+
+
+def stance_shift(before, after, op=STANCE_OP, bg=STANCE_BG):
+    """How far the operator moved against the scene across a stance press: frames before it and after it
+    (still), paired from the end. rel = (operator's shift - scene's shift) / height, + = down: a crouch
+    lowers the head more than the camera, and the camera's own drop moves the scene the other way, so
+    both add. A camera pitch moves both alike and cancels. A scene patch too flat to match counts 0; an
+    operator patch too flat to match makes the pair read 0 (S1a's first world frame, still brightening,
+    read +0.144 at sharpness 1.19 with nobody moving)."""
+    rows = []
+    for fa, fb in list(zip(before[::-1], after[::-1]))[:3]:
+        o = _vshift(fa, fb, op)
+        s = _vshift(fa, fb, bg)
+        sdy = s[0] if s[2] >= STANCE_SHARP else 0
+        rel = (o[0] - sdy) / fa.h if o[2] >= STANCE_SHARP else 0.0
+        rows.append((rel, o[0] / fa.h, sdy / fa.h, o[2], s[2]))
+    if not rows:
+        return None
+    pick = sorted(rows)[len(rows) // 2]
+    return {"rel": round(pick[0], 3), "op": round(pick[1], 3), "bg": round(pick[2], 3), "op_sharp": pick[3],
+            "bg_sharp": pick[4], "pairs": len(rows)}
+
+
+def stance_verdict(shifts, t=STANCE_SHIFT, most=STANCE_PRESSES):
+    """After each crouch press (B toggles crouch and stand; from prone it crouches), what next? shifts:
+    each press's rel so far. A press that lowered the operator, then one that raised them, proves they
+    now stand: the higher of the two states B toggles between. From standing that takes 2 presses, from
+    a crouch 3, from prone 4. -> ("press", None) | ("standing", how) | ("unclear", why)."""
+    if shifts and abs(shifts[-1]) < t:
+        return "unclear", (f"press {len(shifts)} moved the operator {shifts[-1]:+.3f} of the picture's height "
+                           f"against the scene, under {t}: B didn't change the stance (a vehicle, water, a menu?), "
+                           f"or the picture was too soft to match (op_sharp under {STANCE_SHARP})")
+    if len(shifts) >= 2 and shifts[-2] >= t and shifts[-1] <= -t:
+        start = {2: "standing", 3: "crouched", 4: "prone"}.get(len(shifts), "?")
+        return "standing", f"{start} at the start; {len(shifts)} presses, the last two lowered then raised them"
+    if len(shifts) >= most:
+        return "unclear", f"no press lowered then raised the operator in {most} presses ({shifts})"
+    return "press", None
+
+
 def classify(f, refs, refines=None):
     """Best-matching state that passes its thresholds, or 'unknown'; every state's score beside it.
     `refines` {child: parent}: when a child passes, its parents (which then pass too) step aside.
@@ -2847,7 +2960,7 @@ def mask_png(path, f, base, gain=(1.0, 1.0, 1.0)):
 # --------------------------------------------------------------------------- burst capture
 
 def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None, scale=1, guard=None,
-          deadline_s=None, input_log=None, pad=None):
+          deadline_s=None, input_log=None, pad=None, keep_guard=False):
     """Capture n frames on a fixed clock; optionally drive input on a side thread meanwhile.
 
     The input thread is the only one that presses, and it lets go itself before it ends. If the
@@ -2859,7 +2972,8 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
     wall-clock epoch seconds) and closes with an `end` mark when the sequence finishes or aborts;
     phase_spans() turns it into wall-clock phases. Pass a list as `input_log` to keep the log even
     when the capture loop raises. `pad`: a plugged grb_drive_pad.Pad for the sequence's pad: tokens
-    (the caller plugs it, puts its slot in guard.own_pads, and closes it)."""
+    (the caller plugs it, puts its slot in guard.own_pads, and closes it). keep_guard: leave the guard
+    armed afterwards, for a caller that runs several bursts under one guard (and stops it itself)."""
     frames, err = [], {}
     keys = th = None
     if ops:
@@ -2927,7 +3041,7 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
                 keys.halt(EXIT_NEG, "the input sequence outlasted the burst by 30 s", "deadline")
                 th.join(5)
             keys.release_all(final=True)          # under the lock; a no-op if the thread already let go
-        if guard:
+        if guard and not keep_guard:
             guard.stop()
     return frames, (keys.log if keys else []), err, (guard.real[:5] if guard else [])
 
@@ -3547,6 +3661,136 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        and seen_files[2] == ["seen_00_title.png", "seen_01_unknown.png"],
        runs=[(k, len(s), o) for k, s, o in runs], refused=refused, seen=seen_files)
 
+    # prepare: light, the stance rule, and the whole script against a fake GRB (no window, guard or bus)
+    lights = [light_level(Frame(64, 40, bytes((v, v, v, 255)) * (64 * 40)))["light"] for v in (200, 50, 8)]
+    D, U = 0.1, -0.1
+    rules = [stance_verdict(s)[0] for s in ([], [D], [D, U], [U, D, U], [U, U, D, U], [0.01], [U, D, D, D])]
+    ok("prepare: light day/dusk/night by the bright tail; the stance rule (down then up = standing, from "
+       "standing, crouched or prone; a press that moves nothing, or no pattern in 4 presses, stops)",
+       lights == ["day", "dusk", "night"]
+       and rules == ["press", "press", "standing", "standing", "standing", "unclear", "unclear"],
+       lights=lights, rules=rules)
+
+    gw, gh = 264, 144
+    tex = [bytes(v for x in range(gw * 3) for v in (lambda c: (c // 2, c, c // 2, 255))(
+        40 + (((x // 6) * 73 + (y // 6) * 151) * 2654435761 >> 9) % 160)) for y in range(gh * 2)]
+    hud_px = []
+    mcx, mcy, mr = MINIMAP[0] * gw, MINIMAP[1] * gh, MINIMAP[2] * gh
+    for y in range(gh):
+        for x in range(gw):
+            dist = ((x - mcx) ** 2 + (y - mcy) ** 2) ** 0.5
+            if abs(dist - mr) < 0.8:
+                hud_px.append(((y * gw + x) * 4, b"\xe6\xe6\xe6\xff"))
+            elif abs(x - mcx) < mr * 0.06 + 0.6 and abs(y - mcy) < mr * 0.08 + 0.6:
+                hud_px.append(((y * gw + x) * 4, b"\xeb\xaa\x28\xff"))
+
+    class _FakeGRB:
+        TOP = {"stand": 0.33, "crouch": 0.42, "prone": 0.55}          # the operator's head, of the height
+        CAM = {"stand": 0, "crouch": 3, "prone": 6}                     # px the scene moves up as the camera drops
+
+        def __init__(self, stance="stand", inert=False, hud=True, walks=True):
+            self.stance, self.inert, self.hud, self.walks = stance, inert, hud, walks
+            self.cam_x, self.walking, self.prev_b, self.t = 0.0, False, False, time.perf_counter()
+
+        def _tick(self):
+            now = time.perf_counter()
+            if self.walking:
+                self.cam_x += 80 * (now - self.t)
+            self.t = now
+
+        def pad(self, **kw):
+            self._tick()
+            self.walking = self.walks and kw.get("ly", 0) > 10000
+            b = "B" in kw.get("buttons", [])
+            if b and not self.prev_b and not self.inert:
+                self.stance = {"stand": "crouch", "crouch": "stand", "prone": "crouch"}[self.stance]
+            self.prev_b = b
+
+        def grab(self):
+            self._tick()
+            ox, oy, top = int(self.cam_x) % (gw * 2), gh // 2 + self.CAM[self.stance], int(self.TOP[self.stance] * gh)
+            x0, x1 = int(0.30 * gw), int(0.42 * gw)
+            px = bytearray()
+            for y in range(gh):
+                row = bytearray(tex[oy + y][ox * 4:(ox + gw) * 4])
+                if top <= y < top + int(0.35 * gh):           # a body: dark, patchy, not periodic
+                    row[x0 * 4:x1 * 4] = b"".join(bytes((v, v + 10, v, 255)) for v in (
+                        10 + ((((y - top) // 4) * 97 + (x // 5) * 53) * 2654435761 >> 9) % 80 for x in range(x0, x1)))
+                px += row
+            if self.hud:
+                for k, c in hud_px:
+                    px[k:k + 4] = c
+            return Frame(gw, gh, bytes(px), time.perf_counter())
+
+    class _GuardStub:
+        tripped, alive, ours_kb, ours_ms, mouse = False, True, 0, 0, False
+
+        def __init__(self):
+            self.real, self.own_pads, self.stopped = [], set(), False
+
+        def pad_moved(self):
+            return False
+
+        def stop(self):
+            self.stopped = True
+
+    class _PadStub:
+        def __init__(self, game):
+            self.game, self.sent, self.serial = game, [], 1
+
+        def send(self, **kw):
+            self.sent.append(kw)
+            self.game.pad(**kw)
+
+        def close(self):
+            self.send()
+            self.serial = None
+
+    class _PrepGrab:
+        name = "fake"
+
+        def __init__(self, game):
+            self.grab, self.close = game.grab, (lambda: None)
+    saved = {k: globals()[k] for k in ("PREPARE_NUDGE", "PREPARE_PRESS", "PREPARE_SETTLE_MS", "PREPARE_ONSET_MS",
+                                       "_arm", "_plug_pad", "open_grabber")}
+    prep = []
+    try:
+        globals().update(PREPARE_NUDGE="#stand wait:300 #walk pad:ls=0,32767:400 #stop wait:300",
+                         PREPARE_PRESS="#before wait:250 #press pad:B:50 #after wait:450",
+                         PREPARE_SETTLE_MS=200, PREPARE_ONSET_MS=100)
+        for kw in ({}, {"stance": "crouch"}, {"inert": True}, {"hud": False}, {"walks": False}):
+            game = _FakeGRB(**kw)
+            box = {}
+            globals().update(_arm=lambda t, a: box.setdefault("guard", _GuardStub()),
+                             _plug_pad=lambda guard, steps, out: box.setdefault("pad", _PadStub(game)),
+                             open_grabber=lambda method, t: (_PrepGrab(game), []))
+            sa = argparse.Namespace(input="pad", interval_ms=50, scale=1, method="fake", need_day=False,
+                                    deadline_s=None)
+            with tempfile.TemporaryDirectory() as td:
+                pout, psteps = {}, []
+                try:
+                    script_prepare(sa, {"hwnd": None, "pid": 0}, td, psteps, pout)
+                    kind = None
+                except Abort as e:
+                    kind = e.kind
+            pad_sent = box["pad"].sent if "pad" in box else []
+            prep.append({"abort": kind, "stance": pout.get("prepare", {}).get("stance", {}).get("status"),
+                         "presses": [round(s["rel"], 3) for s in pout.get("stance_presses", [])],
+                         "b": sum(1 for s in pad_sent if "B" in s.get("buttons", [])), "end": game.stance,
+                         "neutral": not pad_sent or pad_sent[-1] == {}, "unplugged": pout.get("pad_unplugged"),
+                         "guard_stopped": box["guard"].stopped,
+                         "nudge": next(({k: v for k, v in st.items() if k in ("ok", "ratio", "why")} for st in psteps
+                                        if st.get("name") == "nudge"), None)})
+    finally:
+        globals().update(saved)
+    ok("prepare on a fake GRB: from standing 2 crouch presses (observed), from a crouch 3 (set), both end "
+       "standing; B that does nothing, no HUD, or a pad GRB ignores each stop the run, neutral and unplugged",
+       [p["abort"] for p in prep] == [None, None, "stance_unclear", "not_in_world", "did_not_arrive"]
+       and [p["stance"] for p in prep[:2]] == ["observed", "set"] and [p["b"] for p in prep] == [2, 3, 1, 0, 0]
+       and [p["end"] for p in prep[:2]] == ["stand", "stand"] and all(p["neutral"] for p in prep)
+       and all(p["unplugged"] for p in prep)
+       and all(p["guard_stopped"] for p in prep), runs=prep)
+
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
             self.i, self.fail_at = 0, fail_at
@@ -4116,6 +4360,9 @@ def script_kilt_motion(a, t, rd, steps, out):
             out["pad_unplugged"] = pad.serial is None
         out["phases"] = phase_spans(ilog)          # also when burst raised: the log list is ours
     recs = _save_frames(frames, mdir, ilog)
+    if recs:                                   # night is flagged, not refused: the motion check ignores brightness
+        i0 = next((i for i, r in enumerate(recs) if r["phase"] == "stand"), 0)
+        out["light"] = light_level(frames[i0] if frames[i0].data else png_read(os.path.join(mdir, recs[i0]["file"])))
     with open(os.path.join(mdir, "frames.json"), "w", encoding="utf-8") as fh:
         json.dump({"tool": "grb_drive", "version": VERSION, "method": g.name, "window": t, "scale": a.scale,
                    "interval_ms": a.interval_ms, "anchor_epoch": log_anchor(ilog), "phases": out["phases"],
@@ -4161,6 +4408,124 @@ def script_kilt_motion(a, t, rd, steps, out):
     else:
         metric = {"verdict": None, "why": "no --baseline given: frames saved; run `hem` on them after calibration"}
     return metric
+
+
+# prepare's moves on the pad. The nudge walks forward 0.9 s: GRB turns the operator to face where the camera
+# looks, so afterwards the camera is behind them, and the frames show whether GRB acts on the pad at all.
+# A crouch press is B (launch-era lists: "Press: Crouch; Hold: Prone"; 150 ms stays a press).
+PREPARE_NUDGE = "#stand wait:600 #walk pad:ls=0,32767:900 #stop wait:1000"
+PREPARE_PRESS = "#before wait:500 #press pad:B:150 #after wait:1600"
+PREPARE_SETTLE_MS = 1000          # after-press frames count from this long after the press
+PREPARE_ONSET_MS = 500            # nudge frames count as moved from this long after the stick goes forward
+
+
+def _prepare_burst(name, ops, g, a, t, guard, pad, pdir, steps):
+    """One prepare move with frames around it: saved under pdir/name, phases labelled. Aborts on an input
+    error (a takeover, the deadline, focus) after the frames are saved."""
+    n = max(4, (ops_ms(ops) + 400) // a.interval_ms)
+    ilog = []
+    frames, ilog, err, _real = burst(g, n, a.interval_ms, ops, t, False, None, a.scale, guard, _deadline(a),
+                                     input_log=ilog, pad=pad, keep_guard=True)
+    recs = _save_frames(frames, os.path.join(pdir, name), ilog)
+    if err:
+        _step(steps, name, False, None, aborted=err.get("reason"))
+        raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
+    return frames, recs, ilog
+
+
+def _in_world(g, a, what):
+    """A fresh frame, and a stop before anything is pressed unless it shows GRB's in-world HUD: B on a
+    menu goes back, and on the connecting dialog it cancels."""
+    f = g.grab()
+    f = f.downscale(a.scale) if a.scale > 1 else f
+    m = minimap(f)
+    if not m["seen"]:
+        raise Abort(EXIT_NEG, f"not in the world before {what}: no HUD minimap (ring {m['ring']}, arrow "
+                    f"{m['arrow']}): a menu, a loading screen, the map, or the HUD off; nothing pressed",
+                    kind="not_in_world", minimap=m)
+    return f, m
+
+
+def script_prepare(a, t, rd, steps, out):
+    """Before driving, establish a known start, on the pad. out["prepare"] has one entry per item, each
+    {"status": observed | set | flagged, "value", "how"}: world, hud, light, input, camera_behind,
+    third_person, stance. An item that can't be established stops the run (exit 1) with its reason, and
+    the pad goes neutral and unplugs. Frames of every move are kept under D/prepare."""
+    if a.input != "pad":
+        raise Abort(EXIT_USAGE, "prepare drives the virtual pad: add --input pad", kind="usage")
+    nudge, press = seq([PREPARE_NUDGE], "pad"), seq([PREPARE_PRESS], "pad")
+    items = out["prepare"] = {}
+    pdir = os.path.join(rd, "prepare")
+    os.makedirs(pdir, exist_ok=True)
+    guard = _arm(t, a)
+    g = pad = None
+    try:
+        pad = _plug_pad(guard, steps, out)
+        g, tried = open_grabber(a.method, t)
+        f0, m0 = _in_world(g, a, "the first move")
+        _step(steps, "precheck", True, _shot(rd, "prepare-start", f0), method=g.name, fallbacks_tried=tried)
+        items["world"] = {"status": "observed", "value": True, "how": f"the HUD minimap (ring {m0['ring']}, "
+                          f"arrow {m0['arrow']})"}
+        items["hud"] = {"status": "observed", "value": "on", "how": "the minimap is drawn; kept on: the world "
+                        "check and the minimap's ground-speed gauge need it, and the motion check skips the HUD"}
+        lt = light_level(f0)
+        items["light"] = {"status": "observed" if lt["light"] == "day" else "flagged", "value": lt["light"],
+                          "how": f"the picture's bright tail (90th percentile) {lt['p90']}: day >= {LIGHT_DAY}, "
+                                 f"night < {LIGHT_NIGHT}"}
+        if a.need_day and lt["light"] != "day":
+            raise Abort(EXIT_NEG, f"it is {lt['light']} in GRB (bright tail {lt['p90']}), and --need-day asks "
+                        "for daylight", kind="not_day")
+
+        frames, recs, ilog = _prepare_burst("nudge", nudge, g, a, t, guard, pad, pdir, steps)
+        walk = next(e["t_ms"] for e in ilog if e.get("phase") == "walk")
+        # walk frames from 0.5 s in (GRB takes ~0.45 s to start, notes §1.12) to the end: once moved, the
+        # picture stays different from the stand frames
+        labels = ["stand" if r["phase"] == "stand" else "walk" if r["t_ms"] >= walk + PREPARE_ONSET_MS else "ramp"
+                  for r in recs]
+        mc = motion_check([_motion_sample_pad(f) for f in frames], labels)
+        moved = bool(mc and mc["moved"])
+        _step(steps, "nudge", moved, os.path.join(pdir, "nudge", recs[-1]["file"]),
+              **({k: mc[k] for k in ("ratio", "why")} if mc else {}))
+        if not moved:
+            raise Abort(EXIT_NEG, f"GRB did not act on the pad: a 0.9 s walk didn't move the picture "
+                        f"({mc['why'] if mc else 'too few frames'})", kind="did_not_arrive")
+        items["input"] = {"status": "observed", "value": True, "how": f"a 0.9 s walk moved the picture "
+                          f"({mc['why']})"}
+        items["camera_behind"] = {"status": "set", "value": True, "how": "the 0.9 s walk forward turned the "
+                                  "operator to face where the camera looks"}
+
+        shifts, detail = [], []
+        while True:
+            verdict, why = stance_verdict(shifts)
+            if verdict != "press":
+                break
+            _in_world(g, a, f"crouch press {len(shifts) + 1}")
+            frames, recs, ilog = _prepare_burst(f"stance{len(shifts) + 1}", press, g, a, t, guard, pad, pdir, steps)
+            pressed = next(e["t_ms"] for e in ilog if e.get("phase") == "press")
+            before = [f for f, r in zip(frames, recs) if r["phase"] == "before"]
+            still = pressed + PREPARE_SETTLE_MS
+            after = [f for f, r in zip(frames, recs) if r["phase"] == "after" and r["t_ms"] >= still]
+            sh = stance_shift(before, after)
+            if sh is None:
+                raise Abort(EXIT_NEG, "no still frames around a crouch press", kind="stance_unclear")
+            shifts.append(sh["rel"])
+            detail.append(sh)
+            _step(steps, f"stance{len(shifts)}", True, None, **sh)
+        out["stance_presses"] = detail
+        if verdict != "standing":
+            items["stance"] = {"status": "failed", "value": None, "how": why}
+            raise Abort(EXIT_NEG, f"stance: {why}", kind="stance_unclear")
+        items["stance"] = {"status": "observed" if len(shifts) == 2 else "set", "value": "standing", "how": why}
+        items["third_person"] = {"status": "observed", "value": True, "how": "the operator's body moved with each "
+                                 "crouch press in the third-person spot, behind and left of centre"}
+        return None
+    finally:
+        if g:
+            g.close()
+        guard.stop()
+        if pad:
+            pad.close()                            # neutral, then unplug (the driver unplugs on a kill too)
+            out["pad_unplugged"] = pad.serial is None
 
 
 def script_quit(a, t, rd, steps, out):
@@ -4292,8 +4657,8 @@ def script_path(a, t, rd, steps, out):
     return None
 
 
-SCRIPTS = {"kilt-motion": script_kilt_motion, "quit": script_quit}
-PAD_SCRIPTS = ("kilt-motion",)                  # named scripts that take --input pad (a path JSON always can)
+SCRIPTS = {"kilt-motion": script_kilt_motion, "prepare": script_prepare, "quit": script_quit}
+PAD_SCRIPTS = ("kilt-motion", "prepare")        # named scripts that take --input pad (a path JSON always can)
 
 
 def cmd_run(a):
@@ -4304,6 +4669,8 @@ def cmd_run(a):
     if a.input != "keys" and a.script in SCRIPTS and a.script not in PAD_SCRIPTS:
         raise Abort(EXIT_USAGE, f"--input {a.input} is for {', '.join(PAD_SCRIPTS)} or a path JSON file, "
                     f"not --script {a.script}", kind="usage")
+    if a.script == "prepare" and a.input != "pad":
+        raise Abort(EXIT_USAGE, "prepare drives the virtual pad: add --input pad", kind="usage")
     t = _target(a)
     rd = _run_dir(a)
     steps, aborted, metric, code = [], None, None, EXIT_OK
@@ -4475,12 +4842,14 @@ def build_parser():
     p.add_argument("--refs", required=True)
     p.add_argument("--frame", help="classify this PNG instead of the screen")
     p.add_argument("--save", help="also save the frame here")
-    p = sub.add_parser("run", parents=[shared], help="run a named script (kilt-motion, quit) or a path JSON")
+    p = sub.add_parser("run", parents=[shared], help="run a named script (kilt-motion, prepare, quit) or a path JSON")
     common(p, True)
-    p.add_argument("--script", required=True, help="kilt-motion | quit | path.json")
+    p.add_argument("--script", required=True, help="kilt-motion | prepare | quit | path.json")
     p.add_argument("--refs", help="reference screens for a path JSON")
     p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
-    p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion: frame interval (default 100)")
+    p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion, prepare: frame interval (default 100)")
+    p.add_argument("--need-day", action="store_true",
+                   help="prepare: stop (exit 1, not_day) unless GRB shows daylight; without it, night is only flagged")
     p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
     p.add_argument("--input", default="keys", choices=INPUTS,
                    help="kilt-motion or a path JSON: keys (SendInput, the default) or pad (a virtual Xbox 360 "
@@ -4525,7 +4894,7 @@ def main(argv=None):
     if hasattr(a, "scale") and a.scale is None:
         # kilt-motion at full size holds ~950 MB of frames and spends ~26 s writing PNGs (151 ms a frame at
         # 1584x861 on SylDesk); at 2 it is ~240 MB and ~4 s, well inside the orchestrator's 60 s bound.
-        a.scale = 2 if a.cmd == "run" and getattr(a, "script", None) == "kilt-motion" else 1
+        a.scale = 2 if a.cmd == "run" and getattr(a, "script", None) in ("kilt-motion", "prepare") else 1
     global FRAME_BUDGET
     FRAME_BUDGET = max(0, a.frame_budget_mb) << 20
     capped = memory_cap(a.mem_mb)

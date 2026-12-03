@@ -9844,6 +9844,35 @@ in [`notes-harness-input.md`](notes-harness-input.md) §3.1.
   needs input. One live run of the path from a fresh launch would show both, and save the missing
   frames.
 
+**Then (offline): a known start before driving, `run --script prepare --input pad`.** Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.14. An unattended run, and what to leave
+alone, is in §7.
+- **Why:** §1.12's runs began crouched unnoticed, and the hem calibration needs a standing operator.
+- **Built:**
+  - `prepare` reports, as observed, set or flagged:
+    - the world (the minimap, checked again before every press);
+    - the HUD (kept on);
+    - the light (night flagged; `--need-day` stops on it);
+    - GRB acting on the pad (a 0.9 s walk must move the picture);
+    - the camera behind (that walk);
+    - standing and third person.
+  - Anything it can't establish stops the run, neutral and unplugged.
+  - **The stance** isn't read from a single frame, which is shaky. `prepare` presses crouch (B) and
+    measures how far the operator's patch moves against a patch of scene. A press that lowered them,
+    then one that raised them, proves they stand. That takes 2 presses from standing, 3 from a
+    crouch and 4 from prone.
+- **VERIFIED (offline):**
+  - A fake GRB runs the whole script: from standing (+0.111, −0.097, observed) and from a crouch
+    (set); a dead B, no HUD and an ignored pad each stop it.
+  - Still frames from S1a and D1–D3 read 0 in every pair once fits flatter than 1.3 are discarded.
+    S1a's first world frame, still brightening, had read +0.144 before that gate.
+  - Selftest: 27 passed and 1 skipped.
+- **INFERRED, needs ~1 min of a live window:** that the operator's patch (`STANCE_OP`) holds the
+  operator in GRB's third-person camera, that a real crouch moves them past 0.03 of the height, and
+  that a 150 ms B is a crouch, not prone.
+- **Disagreement noted:** the roadmap asked for the HUD off. It stays on. The minimap is our only
+  in-world check before a B press (B is "back" on menus), and it is the §1.12 speed gauge.
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.
