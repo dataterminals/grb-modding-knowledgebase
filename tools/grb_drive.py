@@ -66,8 +66,9 @@ Named scripts for `run`:
                  2026-12-03), so the focus checks stay. The guard leaves our own pad's XInput slot alone
                  and still trips on the keyboard, the mouse and any other pad. The motion check skips
                  the bottom fifth of the picture, where the pad's connect toasts appear. Its sprint is
-                 a chain: the stick forward, LS clicked 0.6 s into the move, the stick kept forward
-                 (LS held from a standstill didn't sprint, live 2026-12-03; the click is untested).
+                 a chain: the stick forward, then LS down 0.6 s into the move and held with the stick
+                 to 3 s (LS with the stick from a standstill didn't sprint, live 2026-12-03; this is
+                 untested). The click reading, for --sequence: SPRINT_CLICK in the source.
                  Before a run is trusted, its frames must show motion, or it exits 1 did_not_arrive:
                  the median walk/sprint/turn frame must differ from the stand phase --min-motion (2)
                  times more than the median stand frame does, on a coarse brightness-free fingerprint
@@ -106,7 +107,7 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
                  buttons A B X Y LB RB LS RS START BACK UP DOWN LEFT RIGHT (never GUIDE).
     pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250   a chain: segments joined by /, with no
                  neutral report between them (the stick never lets go), neutral only at its end;
-                 here: move, click LS while moving, keep moving.
+                 here: move, click LS while moving, keep moving (the click reading of sprint).
                  A sequence is either keys and mouse or pad, never both (exit 2).
 
 Home, PrintScreen and the Windows keys are not in the table: Home toggles ReShade's
@@ -3360,14 +3361,17 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
             pass
     kops = parse_seq([KILT_MOTION_PAD])
     sprint = next(o for o, prev in zip(kops[1:], kops) if prev == ("phase", "sprint"))
-    ok("pad chains: no neutral between segments, neutral at the end and on an abort; the sprint clicks LS "
-       "while already moving",
-       parse_seq([chain_tok]) == [("pad", [(fwd, 20), (dict(fwd, buttons=["LS"]), 10), (fwd, 10)], 40)]
-       and kc.pad.sent == [fwd, dict(fwd, buttons=["LS"]), fwd, {}] and not kc.pad_out
+    click = parse_seq([SPRINT_CLICK])[0]
+    fls = dict(fwd, buttons=["LS"])
+    ok("pad chains: no neutral between segments, neutral at the end and on an abort; the sprint presses LS "
+       "only once already moving (held by default, or a click)",
+       parse_seq([chain_tok]) == [("pad", [(fwd, 20), (fls, 10), (fwd, 10)], 40)]
+       and kc.pad.sent == [fwd, fls, fwd, {}] and not kc.pad_out
        and cdl == "deadline" and kcd.pad.sent[-1] == {} and {} not in kcd.pad.sent[:-1] and not kcd.pad_out
        and not bad_chains
-       and isinstance(sprint[1], list) and sprint[2] == 3000 and sprint[1][0] == (fwd, 600)
-       and sprint[1][1][0] == dict(fwd, buttons=["LS"]) and sprint[1][1][1] <= 300 and sprint[1][2][0] == fwd,
+       and sprint == ("pad", [(fwd, 600), (fls, 2400)], 3000)
+       and click[2] == 3000 and click[1][0] == (fwd, 600) and click[1][1][0] == fls and click[1][1][1] <= 300
+       and click[1][2][0] == fwd,
        sent=kc.pad.sent, abort=cdl, abort_sent=kcd.pad.sent, accepted=bad_chains, sprint=str(sprint))
 
     class _Grab:                                   # dry burst: no window, no input, no capture
@@ -3591,11 +3595,15 @@ KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3
 # The same motion and phase names from the virtual pad (--input pad). Live 2026-12-03 (notes §1.8): the
 # left stick full forward walked, the right stick at 20000 for 0.8 s each way turned and came back.
 # Sprint: LS held with the stick from a standstill did NOT sprint, live 2026-12-03 (notes §1.12: the
-# minimap scrolled at the walk's pace; the operator was crouched). Now the stick goes forward first, LS is
-# clicked (150 ms) 0.6 s into the move with the stick held (a chain: no neutral between), and the stick
-# stays forward to 3 s. That GRB sprints on this click: inferred, not yet seen live.
+# minimap scrolled at the walk's pace; the operator was crouched). Now the stick goes forward first, and
+# 0.6 s into the move LS goes down and stays down with the stick to 3 s (a chain: no neutral between).
+# Launch-era lists disagree on L3: "Press: Sprint" (Shacknews) or "(hold) Sprint" (Gamepressure); a hold
+# begins with the press, so it covers both. SPRINT_CLICK is the other reading, for --sequence. That GRB
+# sprints on either: inferred, not yet seen live (notes §1.13).
+SPRINT_HOLD = "pad:ls=0,32767:600/ls=0,32767+LS:2400"
+SPRINT_CLICK = "pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250"
 KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 "
-                   "#sprint pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250 "
+                   f"#sprint {SPRINT_HOLD} "
                    "#settle wait:3500 #turn pad:rs=20000,0:800 pad:rs=-20000,0:800 #settle2 wait:2000")
 INPUTS = ("keys", "pad")
 

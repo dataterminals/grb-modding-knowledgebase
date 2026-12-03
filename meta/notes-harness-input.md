@@ -340,8 +340,8 @@ option, not the default, and its drive step is this command.
     as the keyboard version. Layer 1 judges the still phases among them.
   - `walk` holds the left stick full forward for 2 s.
   - `sprint` was, until §1.13, the stick forward with `LS` (the stick click) held, both from a
-    standstill. That didn't sprint (§1.12). Since §1.13 it is a chain: the stick forward, `LS`
-    clicked 0.6 s into the move, the stick kept forward to 3 s.
+    standstill. That didn't sprint (§1.12). Since §1.13 it is a chain: the stick forward, then `LS`
+    pressed 0.6 s into the move and held with the stick to 3 s.
   - `turn` holds the right stick at 20000, 0.8 s each way.
 - **New `pad:` tokens.** `pad:ls=0,32767:2000` holds the left stick forward for 2 s, then sends
   neutral. Since §1.13, segments joined by `/` form a chain with no neutral between them.
@@ -686,23 +686,30 @@ the operator is already moving, the tool needed a way to hold the stick across s
   - The input log has one `pad` line per segment, marked `seg: "2/3"`.
   - **Refused (exit 2):** an empty segment (`pad:A:10/`, `pad:/A`, `pad:A//B`), `GUIDE` in any
     segment, and a chain longer than 60 s in all.
-- **The new sprint** in `KILT_MOTION_PAD` is the chain above: the stick forward for 0.6 s, then `LS`
-  pressed for 150 ms with the stick still forward, then the stick alone to 3 s. The click falls after
-  the 0.41–0.48 s it took the operator to start moving in §1.12. The sprint phase still lasts 3 s,
-  and the whole sequence is still 17.3 s of frames.
-- **A fallback** if the click doesn't sprint, for a live window through `--sequence`: hold `LS`
-  after moving, `pad:ls=0,32767:600/ls=0,32767+LS:2400`.
+- **Which reading of L3.** Launch-era control lists disagree. Shacknews gives the Xbox left stick
+  "Press: Sprint". Gamepressure's Xbox page captions a control "(press 2x) Automatic movement / (hold)
+  Sprint", without naming the button in its text. Neither says whether the stick must already be
+  moving. Both are from 2019 and **reported**, not checked against today's PC build.
+- **The new sprint** in `KILT_MOTION_PAD` (`SPRINT_HOLD`): the stick forward for 0.6 s, then `LS`
+  pressed and **held** with the stick to 3 s:
+  ```
+  pad:ls=0,32767:600/ls=0,32767+LS:2400
+  ```
+  A hold begins with the press, so it covers both readings. The press falls after the 0.41–0.48 s it
+  took the operator to start moving in §1.12. The sprint phase still lasts 3 s, and the whole sequence
+  is still 17.3 s of frames.
+- **The click reading** (`SPRINT_CLICK`), for a live window through `--sequence`: `LS` pressed for
+  150 ms while moving, then the stick alone, `pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250`.
 
 > **Verified (selftest, offline):** a chain sends exactly stick, stick + `LS`, stick, neutral. A
 > deadline abort mid-chain ends at neutral, with no neutral before it. All five bad chains above are
-> refused. The sprint's shape is checked: a chain, 600 ms of stick first, a click of at most 300 ms,
-> 3000 ms in all. Single `pad:` tokens parse and send as before. 23 checks passed and 1 skipped,
-> six runs in a row.
+> refused. The sprint's shape is checked: 600 ms of stick, then stick + `LS` for 2400 ms; the click
+> variant's too. Single `pad:` tokens parse and send as before. 23 checks passed and 1 skipped.
 
-> **Inferred, not verified:** that GRB sprints on this click. It needs a live window: daylight, open
+> **Inferred, not verified:** that GRB sprints on either. It needs a live window: daylight, open
 > ground, the operator **standing** before "ready" (a crouch may block the sprint, §1.12). The
-> minimap speed method of §1.12 then tells a sprint from a walk. If neither the click nor the hold
-> sprints standing up, GRB may use a different control on this pad layout.
+> minimap speed method of §1.12 then tells a sprint from a walk. If
+> neither the hold nor the click sprints standing up, GRB may use a different control on this pad.
 
 ## 2. Capture
 
