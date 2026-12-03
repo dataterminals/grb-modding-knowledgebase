@@ -8461,5 +8461,134 @@ mode, and ATK running.
 
 ### Files
 `meta/test-harness.md`, `tools/grb_launch_watch.py`, `tools/harness/lane2a.hooks.json`,
-`tools/harness/lane4.hooks.json`, `tools/README.md` (a table row, the install-write note, a section),
-and this entry.
+`tools/harness/lane4.hooks.json`, and this entry. A `tools/README.md` row and section were written,
+then withdrawn later the same day: the hub adds README rows at merge (next entry).
+
+## Entry — 2026-12-03 — The harness splits into four layers: the interface contract, S1's put-in as a hook, and an orchestrator
+
+**Trigger:** two hub messages after the entry above.
+1. The first test the harness exists for is **lane 2A S1a**. The maintainer wants the harness finished
+   before it runs. S1 had been put in, repacked in ATK, verified, and taken out again **before any
+   launch**. The exact ATK-repacked forges were saved to `S1_repacked\`, with a put-in block that is
+   file copies only.
+2. **The maintainer put more sessions on the harness.** Layers 2 (input), 3 (memory probe) and 4
+   (headless repack on copies) each have a session, a tool and a notes page. This branch keeps
+   layer 1, the orchestrator and the design page. The maintainer also asked for each layer to fan out
+   its own subagents. Here, one wrote layer 1's contract conformance and one wrote the orchestrator.
+
+A live window for layer 3 was open during this work, with the maintainer playing GRB. So nothing here
+attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftest that opens windows.
+
+### VERIFIED — files read on SylDesk (no install reads)
+- **`S1_repacked\README.md`** (the hub's, 2026-12-03):
+  - the S1 forges are `69B41D46…5BA5` (831,913,984 B) and `EBAFF45E…7AB4` (44,105,728 B);
+  - they were IN SYNC at 2,411 and 117 entries when saved;
+  - **S1 has never been launched**;
+  - the put-in block copies both forges, the S1 `.data` and the edited 145 tables into the install and
+    its unpack folders, under the lane README's variables.
+- **Pins,** computed with the watcher's own extraction code:
+
+  | Hook | Pin | Note |
+  | --- | --- | --- |
+  | S1's put-in, with the lane README's `Variables` assignments as its prelude | `40072D61…F47C` | the extracted script was read line by line against both READMEs |
+  | lane 2A's take-out | `940B654B…5522` | unchanged since it was pinned |
+  | lane 4's take-out, against main's `next-session.md` at `6cd01a8` | `4985E209…8C7F` | the same as this branch's copy, so merging doesn't disturb it |
+
+### Decided (by the hub, for the maintainer)
+- **Layer 4 is a headless ATK repack on copies,** checked against `S1_repacked\`: option (a) of
+  `test-harness.md` §6, kept off the live forge.
+- **`tools/README.md` rows are added by the hub at merge.** This branch's README edits were withdrawn.
+
+### Built
+- **The interface contract v1** (`test-harness.md` §10). Every tool:
+  - prints one JSON object on stdout and logs to stderr;
+  - carries the keys `tool`, `cmd`, `contract`, `ok`, `error`, `pid`, `run_dir` and `granted`;
+  - shares `--pid`, `--run-dir`, `--granted` and `--selftest`;
+  - uses exit codes 0 ok, 1 negative, 2 usage, 3 no GRB, 4 internal, 5 refused by a guard. Codes 0–4
+    are layer 3's proposal; 5 was added so a refusal is never mistaken for a failed test.
+
+  It went to the three layer sessions directly. A copy for reading before merge is in the hub's notes
+  folder.
+- **Hooks schema 2:**
+  - `hooks.putin` alongside `takeout`;
+  - `prelude.runbook`, so S1's put-in block can take its variables from the lane README one folder up;
+  - `checks.start`, the state a put-in expects.
+
+  `tools/harness/lane2a-s1.hooks.json` is the first file on it: start = vanilla, launch = S1's hashes
+  and IN SYNC, end = vanilla.
+- **The orchestrator's sequence** (`test-harness.md` §11), in which every path after a put-in ends in
+  the take-out:
+  1. pre-flight;
+  2. put-in, then the launch checks;
+  3. launch and watch until the world;
+  4. layers 2 and 3 side by side;
+  5. quit, and watch until exit;
+  6. take-out, then the end checks;
+  7. the verdict.
+
+  The one exception: a game still alive at the end stops the run as `test-still-in`, with no take-out.
+
+- **Layer 1 on the contract** (a subagent's work, reviewed here):
+  - every command emits JSON with exit codes;
+  - `hook run` for `putin` and `takeout`;
+  - `watch --pid` with `--until exit`;
+  - `--run-dir`;
+  - a window-free selftest.
+
+  Read here: the kill paths (the game by image name only without `--pid`, everything else by PID),
+  the guards, and the stand-in windows.
+- **Two bugs found while building the orchestrator, both fixed:**
+  - A late attach was timed from the game's start. Attaching to a game already in the world would
+    have fired `boot-timeout` on the first sample, and with kill-on-hang on it would have killed a
+    healthy game at the end of every run. It is now timed from the attach, and starts at `world?`
+    when the engine window exists and reads are past the world threshold.
+  - `report.json` was scrubbed **after** `json.dumps`. JSON doubles each backslash, so the profile
+    path slipped through (checked here with a direct test: the old code leaks it, the new doesn't).
+    It now scrubs every string before dumping.
+- **The stand-in windows of the first selftest were the maintainer's "colour blocks".** They showed
+  over ATK earlier the same day. Each was a 160×90 topmost popup on the top edge, half white or dark
+  grey and half a cycling colour. They now sit past the right edge of the virtual desktop, not
+  topmost, captured with `PrintWindow` only.
+- **The orchestrator,** `tools/grb_harness.py` (a subagent's work, reviewed here):
+  - `plan` and `run`;
+  - the take-out gate (the last watch's `alive` is not true and `probe` lists no GRB);
+  - a ready-file handshake, so layer 2's walk starts only once layer 3 samples, since finding the
+    buffer takes 12–22 s;
+  - a primary verdict from layer 3, with layer 2's camera metric as a reported cross-check;
+  - S1a's spec, `tools/harness/s1a.run.json`.
+
+### VERIFIED — by selftest on SylDesk (no game, no windows)
+- `grb_launch_watch.py --selftest --no-windows`: **60/60**.
+- `grb_harness.py --selftest`: **240/240** on fake tools, about 29 s. That includes every §11 path,
+  the bound overrun, both ready-file cases and the repack failure.
+- `grb_harness.py plan tools/harness/s1a.run.json` (read-only `hook show` only): both pins **MATCH**
+  against the real runbooks, no problems. Layers 2 and 3 are noted as skipped until their branches
+  merge.
+
+### REPORTED BY THE LAYER SESSIONS (pinned into §10.2, not re-checked here)
+- **Layer 2:** `grb_drive.py run --script kilt-motion` (about 17 s of motion, half-size frames by
+  default) and `run --script quit`. The quit posts `WM_CLOSE`, and is untested on GRB. Until it is,
+  the spec keeps the maintainer as the fallback.
+- **Layer 3, live on vanilla:**
+  - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
+  - the buffer is character-local, with Z up;
+  - `ratio_to_rest` read 0.76 and 0.95 idle, 0.59–0.92 walking, about 0.2 crouching;
+  - `--ready-file` is agreed.
+
+  So the verdict thresholds (rides-up ≤ 0.3, hangs-normally ≥ 0.6) are placeholders.
+- **Layer 4:** `atk_repack.py repack` and `compare` on copies. S1's two forges came out equivalent to
+  `S1_repacked\`, except for the tie order of three entries. The expected forge must itself be an
+  ATK repack.
+
+### Not done / open
+- **Still never run against GRB.** The full layer-1 selftest (stand-in windows, capture) waits for a
+  moment with no live window on the desktop.
+- **The verdict's thresholds are placeholders** until a vanilla calibration run gives layer 3's
+  number for a normally hanging kilt.
+- Layer 2 and 4's exact commands are theirs to pin; §10.2 lists what the orchestrator needs from them.
+- The notes pages of layers 2–4 are named in code, not linked, until their branches merge.
+
+### Files
+`meta/test-harness.md` (status, the layer table, §3.5, §3.7, §6, §7, §8, §9, and the new §10–§11),
+`tools/grb_launch_watch.py`, `tools/grb_harness.py`, `tools/harness/lane2a-s1.hooks.json`,
+`tools/harness/s1a.run.json`, and this entry. `tools/README.md` is back to its state at `6ab413b`.

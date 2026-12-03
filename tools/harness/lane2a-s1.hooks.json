@@ -1,0 +1,76 @@
+{
+ "name": "lane2a-s1",
+ "about": "Lane 2A STEP 1 (S1a, S1b) on SylDesk, without ATK. The put-in is the block in S1_repacked\\README.md: it copies the two forges exactly as the maintainer's ATK repack wrote them (saved 2026-12-03), and keeps both unpack folders in step. Its variables are the lane README's 'Variables' block, one folder up. The take-out is the lane README's 'Take a test out' block. Both are extracted at run time and pinned by SHA-256 (schema 2: prelude.runbook). start = the vanilla state a put-in expects; launch = S1 in; end = vanilla again. Paths are SylDesk's.",
+ "machine": "SylDesk",
+ "schema": 2,
+ "hooks": {
+  "putin": {
+   "runbook": "D:\\GRB_Backups\\2026-11-30_lane2a\\S1_repacked\\README.md",
+   "heading": "S1, already repacked by ATK",
+   "block": 0,
+   "prelude": {"runbook": "D:\\GRB_Backups\\2026-11-30_lane2a\\README.md", "heading": "Variables", "block": 0, "assignments_only": true},
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "40072D618033DEDA475BFD615D8E2BF5B4DF81821C7F69BFD24DA231F143F47C"
+  },
+  "takeout": {
+   "runbook": "D:\\GRB_Backups\\2026-11-30_lane2a\\README.md",
+   "heading": "Take a test out",
+   "block": 0,
+   "prelude": {"heading": "Variables", "block": 0, "assignments_only": true},
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "940B654B1ACC05DC41E75E57743B2195CEAB76B624B29C93A01B2EAEB93A5522"
+  }
+ },
+ "checks": {
+  "start": [
+   {"kind": "sha256", "about": "vanilla DataPC_patch_01 (lane README, Variables table)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"},
+   {"kind": "sha256", "about": "vanilla Bootstrap_Split patch",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "expect": "FDC8EF0177AD7AFA678E27C355848AD5D9ED7F45BD7324039BCE016CB6FB84CC"},
+   {"kind": "sync", "about": "IN SYNC, 2,409 entries",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"},
+   {"kind": "sync", "about": "IN SYNC, 115 entries",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge"}
+  ],
+  "launch": [
+   {"kind": "sha256", "about": "S1's DataPC_patch_01, as ATK repacked it (S1_repacked README)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "expect": "69B41D460EA3F79F0957BD3C74F4B7ACA2FC74AEAE4FFA580D51737765565BA5"},
+   {"kind": "sha256", "about": "S1's Bootstrap_Split patch, as ATK repacked it",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "expect": "EBAFF45EA4337259089FD14AD0D5B59BE8B3546C6982851281C2082AB2F47AB4"},
+   {"kind": "sync", "about": "IN SYNC, 2,411 entries",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"},
+   {"kind": "sync", "about": "IN SYNC, 117 entries",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge"}
+  ],
+  "end": [
+   {"kind": "sha256", "about": "vanilla DataPC_patch_01",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"},
+   {"kind": "sha256", "about": "vanilla Bootstrap_Split patch",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "expect": "FDC8EF0177AD7AFA678E27C355848AD5D9ED7F45BD7324039BCE016CB6FB84CC"},
+   {"kind": "sha256", "about": "the vanilla 145 table back in the DataPC_patch_01 unpack folder",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge\\2408_-_PrefetchingFileInfos.PrefetchInfo",
+    "expect": "A3CCBF46F7670B830B8AA2852B8267DA6EC8685348916832562E1728ACD520B3"},
+   {"kind": "sha256", "about": "the vanilla 145 table back in the Bootstrap_Split unpack folder",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\\114_-_PrefetchingFileInfos.PrefetchInfo",
+    "expect": "EC888557DD19CFD0032E2F14FA4C6CB0A22E9F370265419F7E5F376AAF061A14"},
+   {"kind": "sync", "about": "IN SYNC, 2,409 entries: the end state, and lane 4's start state",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"},
+   {"kind": "sync", "about": "IN SYNC, 115 entries",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge"}
+  ]
+ }
+}

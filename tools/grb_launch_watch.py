@@ -34,23 +34,42 @@ HANG RULES (each one is a reason in the report; only --kill-on-hang acts on them
   load-timeout     reads resumed after the menu (a save load) and never settled within N s
 
 USAGE
-  python grb_launch_watch.py --selftest
+  python grb_launch_watch.py --selftest [--no-windows]
   python grb_launch_watch.py probe [--install DIR]
-  python grb_launch_watch.py watch --label S1a [--launch none|steam|exe] [--granted TEXT]
+  python grb_launch_watch.py watch [--label S1a] [--launch none|steam|exe] [--pid P] [--granted TEXT]
         [--kill-on-hang] [--hooks tools/harness/lane2a.hooks.json] [--takeout-after hang|exit|never]
-        [--until menu|world|exit] [--refs refs.json] [--run-root DIR] [--install DIR]
+        [--until menu|world|exit] [--refs refs.json] [--run-root DIR | --run-dir DIR] [--install DIR]
         [--splash-timeout 90] [--boot-timeout 300] [--load-timeout 300] [--hung 60] [--stall 120]
         [--interval 2] [--shot-every 10] [--max-minutes 30]
-  python grb_launch_watch.py hook show HOOKS.json [NAME]   # extract, check the pin, print; runs nothing
-  python grb_launch_watch.py hook pin  HOOKS.json [NAME]   # print the hash to pin after reviewing
-  python grb_launch_watch.py check HOOKS.json PHASE        # run one set of checks (read-only)
+  python grb_launch_watch.py hook show HOOKS.json putin|takeout   # extract, check the pin; runs nothing
+  python grb_launch_watch.py hook pin  HOOKS.json putin|takeout   # the hash to pin after reviewing
+  python grb_launch_watch.py hook run  HOOKS.json putin|takeout --granted TEXT [--run-dir DIR]
+  python grb_launch_watch.py check HOOKS.json start|launch|end [--run-dir DIR]   # read-only
   python grb_launch_watch.py ref add REFS.json LABEL RUN_DIR SHOT_NAME
 
   --launch none (the default) attaches: the maintainer clicks Play, the watcher picks GRB up.
   --launch steam opens steam://rungameid/2231380 (Steam may show its DX11/Vulkan picker first).
   --launch exe starts GRB.exe directly (what it does then is inferred: see meta/test-harness.md).
+  --pid P watches exactly that process: no search by name, no hand-off. With --until exit it
+  watches, hang rules on, until the process exits; --max-minutes ends it as `timeout`, game alive.
   A watch that launches, kills or runs a hook refuses without --granted "<who said yes, when>".
   A long watch outlives a 10-minute tool call: run it in the background and read report.md.
+
+JSON AND EXIT CODES (the contract in meta/test-harness.md section 10)
+  stdout carries exactly one JSON object, printed last (ASCII-escaped, so valid UTF-8); every
+  human line goes to stderr. Common keys: tool, cmd, contract (1), ok, error, pid, run_dir,
+  granted. Paths in the JSON are real and absolute; the report files keep C:\\Users\\<user>.
+  Exit 0 ok / positive; 1 ran, negative (a check failed, hang, crash, exit, timeout); 2 usage
+  error; 3 no such process or access denied; 4 internal error (traceback on stderr); 5 refused by
+  a guard, nothing done (no --granted, a pin mismatch, GRB or ATK running, a run folder inside
+  the install or the repo).
+
+HOOKS FILE (schema 2)
+  {"hooks": {"putin": {...}, "takeout": {"runbook", "heading", "block", "prelude": {"runbook"
+  (optional, defaults to the hook's own), "heading", "block", "assignments_only"}, "cwd",
+  "timeout", "sha256"}}, "checks": {"start": [], "launch": [], "end": []}}. `<repo>` in a runbook
+  path stands for this repo's root. A watch verifies the pin of every hook present before it
+  launches.
 
 SAFETY
   - Run folders go to %LOCALAPPDATA%\\grb_harness\\runs\\ by default and are refused inside the
@@ -71,8 +90,10 @@ screenshot key is PrintScreen and it saves into the install folder, so this tool
 """
 
 import argparse
+import contextlib
 import ctypes
 import hashlib
+import io
 import json
 import os
 import re
@@ -83,6 +104,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zlib
 from collections import deque
 
@@ -104,6 +126,60 @@ BUILD_PREFIX = b"ChangeList:7793716"
 PHASE_RANK = {"waiting": 0, "starting": 1, "splash": 2, "boot": 3, "menu?": 4, "menu": 4,
               "loading": 5, "loading-settled?": 5, "world?": 6, "world": 6}
 
+TOOL = "grb_launch_watch"
+CONTRACT = 1
+EXIT_OK, EXIT_NEGATIVE, EXIT_USAGE, EXIT_NOPROC, EXIT_INTERNAL, EXIT_REFUSED = 0, 1, 2, 3, 4, 5
+COMMON_KEYS = ("tool", "cmd", "contract", "ok", "error", "pid", "run_dir", "granted")
+HOOK_NAMES = ("putin", "takeout")
+CHECK_STAGES = ("start", "launch", "end")
+# Image names the guards refuse on. A dict so the selftest can point them at harmless names.
+GUARD_NAMES = {"grb": list(GAME_NAMES), "atk": ["AnvilToolkit.exe"]}
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0      # CREATE_NO_WINDOW: a console child never shows one
+
+
+# =========================================================================== exits and output
+
+class ToolExit(Exception):
+    """Ends a command with an exit code and a one-line error. The JSON is still printed;
+    `fields` are merged into it."""
+    code = EXIT_INTERNAL
+
+    def __init__(self, msg, **fields):
+        super().__init__(msg)
+        self.fields = fields
+
+
+class Negative(ToolExit):
+    code = EXIT_NEGATIVE
+
+
+class Usage(ToolExit):
+    code = EXIT_USAGE
+
+
+class NoProcess(ToolExit):
+    code = EXIT_NOPROC
+
+
+class Refused(ToolExit):
+    code = EXIT_REFUSED
+
+
+def say(*args, **kw):
+    """Every human line goes to stderr: stdout carries only the JSON object."""
+    kw.setdefault("file", sys.stderr)
+    print(*args, **kw)
+
+
+def one_line(text):
+    return re.sub(r"\s*\n\s*", " | ", str(text).strip()) or None
+
+
+def guard_running(kind):
+    """[pid] of live processes the guard `kind` ('grb' or 'atk') refuses on."""
+    names = {n.lower() for n in GUARD_NAMES[kind]}
+    return [pid for pid, _, e in list_processes() if e.lower() in names]
+
 
 # =========================================================================== small helpers
 
@@ -123,6 +199,18 @@ def scrub(text):
     if user and len(user) >= 3:
         text = re.sub(r"(?i)(\\Users\\|/Users/|/c/Users/)" + re.escape(user) + r"\b", r"\1<user>", text)
     return text
+
+
+def scrub_obj(o):
+    """scrub() every string in a JSON-able structure. Scrub before json.dumps, never after: JSON doubles
+    each backslash, so the profile path no longer matches in the encoded text."""
+    if isinstance(o, str):
+        return scrub(o)
+    if isinstance(o, dict):
+        return {k: scrub_obj(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [scrub_obj(v) for v in o]
+    return o
 
 
 def mb(n):
@@ -743,25 +831,53 @@ def extract_blocks(md_text, heading_sub):
 ASSIGN_RE = re.compile(r"^\s*\$\w+\s*=")
 
 
+def resolve_path(p):
+    """A path from a hooks file; `<repo>` stands for this repo's root (for runbooks kept in meta/)."""
+    return os.path.normpath(p.replace("<repo>", REPO))
+
+
 def runbook_path(spec):
-    """A runbook path; `<repo>` stands for this repo's root (for runbooks kept in meta/)."""
-    return os.path.normpath(spec["runbook"].replace("<repo>", REPO))
+    """The hook's runbook path, `<repo>` resolved."""
+    return resolve_path(spec["runbook"])
+
+
+def prelude_path(spec):
+    """The prelude's runbook (schema 2's `prelude.runbook`), defaulting to the hook's own."""
+    pre = spec.get("prelude") or {}
+    return resolve_path(pre["runbook"]) if pre.get("runbook") else runbook_path(spec)
+
+
+def _block(text, heading, idx, path):
+    blocks = extract_blocks(text, heading)
+    if not 0 <= idx < len(blocks):
+        raise ValueError(f"{path}: the heading containing {heading!r} has {len(blocks)} fenced block(s); "
+                         f"block {idx} not found")
+    return blocks[idx]
+
+
+def _read_runbook(path):
+    return open(path, encoding="utf-8-sig", errors="strict").read()
 
 
 def build_hook_script(spec):
     """The script a hook runs: the prelude (variables) + the runbook block, both extracted from
-    the runbook at run time. Returns (script_text, source_note)."""
-    text = open(runbook_path(spec), encoding="utf-8-sig", errors="strict").read()
+    their runbooks at run time. The prelude reads `prelude.runbook` if given, else the hook's own
+    runbook. Returns (script_text, source_note)."""
+    path = runbook_path(spec)
+    text = _read_runbook(path)
     parts, notes = [], []
     pre = spec.get("prelude")
     if pre:
-        blk = extract_blocks(text, pre["heading"])[pre.get("block", 0)]
+        ppath = prelude_path(spec)
+        ptext = text if os.path.normcase(ppath) == os.path.normcase(path) else _read_runbook(ppath)
+        blk = _block(ptext, pre["heading"], pre.get("block", 0), ppath)
         if pre.get("assignments_only"):
             blk = "\n".join(l for l in blk.split("\n") if ASSIGN_RE.match(l))
         parts.append(blk)
         notes.append(f"prelude: {pre['heading']!r} block {pre.get('block', 0)}"
-                     + (" (assignments only)" if pre.get("assignments_only") else ""))
-    blk = extract_blocks(text, spec["heading"])[spec.get("block", 0)]
+                     + (" (assignments only)" if pre.get("assignments_only") else "")
+                     + (f" of {os.path.basename(ppath)}" if ptext is not text else ""))
+    blk = _block(text, spec["heading"], spec.get("block", 0), path)
     parts.append(blk)
     notes.append(f"body: {spec['heading']!r} block {spec.get('block', 0)}")
     script = "\n".join(p.strip("\n") for p in parts) + "\n"
@@ -773,7 +889,14 @@ def hook_sha(script):
 
 
 def load_hooks(path):
-    spec = json.load(open(path, encoding="utf-8"))
+    """The hooks file as a dict. A file that can't be read or isn't a hooks file is a usage error."""
+    try:
+        spec = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Usage(f"cannot read the hooks file {path}: {type(e).__name__}: {e}")
+    if not isinstance(spec, dict) or not isinstance(spec.get("hooks", {}), dict) \
+            or not isinstance(spec.get("checks", {}), dict):
+        raise Usage(f"{path} is not a hooks file (want an object with 'hooks' and 'checks')")
     spec["_path"] = os.path.abspath(path)
     return spec
 
@@ -784,43 +907,69 @@ def resolve_cwd(c):
     return c
 
 
+class HookError(ValueError):
+    """A hook that cannot be used: missing, its block not found, unpinned, or drifted."""
+
+
+def hook_script(spec, name):
+    """(script, note) for hook `name`, extracted now; HookError if it or its block isn't there."""
+    hooks = spec.get("hooks") or {}
+    if name not in hooks:
+        raise HookError(f"no hook {name!r} in {spec.get('_path', 'the hooks file')}")
+    try:
+        return build_hook_script(hooks[name])
+    except HookError:
+        raise
+    except (OSError, ValueError, KeyError) as e:
+        raise HookError(f"hook {name!r}: {type(e).__name__}: {e}")
+
+
 def verify_hook(spec, name):
-    """(script, note) if the runbook block still hashes to its pin; raises otherwise."""
-    h = spec["hooks"][name]
-    script, note = build_hook_script(h)
+    """(script, note) if the runbook block still hashes to its pin; raises HookError otherwise."""
+    h = spec["hooks"].get(name) if isinstance(spec.get("hooks"), dict) else None
+    script, note = hook_script(spec, name)
     got = hook_sha(script)
     want = (h.get("sha256") or "").upper()
     if not want:
-        raise ValueError(f"hook {name!r} has no pin; review it with `hook show` and pin it with `hook pin`")
+        raise HookError(f"hook {name!r} has no pin; review it with `hook show` and pin it with `hook pin`")
     if got != want:
-        raise ValueError(f"hook {name!r}: the runbook block changed since it was pinned "
-                         f"(pinned {want[:12]}…, now {got[:12]}…). Re-review and re-pin before any run.")
+        raise HookError(f"hook {name!r}: the runbook block changed since it was pinned "
+                        f"(pinned {want[:12]}…, now {got[:12]}…). Re-review and re-pin before any run.")
     return script, note
 
 
-def run_hook(spec, name, run_dir, log=print):
+def run_hook(spec, name, run_dir, log=say):
+    """Verify the pin, write the script into `run_dir`, run it with PowerShell (no window, no
+    stdin), its output into a log there. 'exit' is None if it ran past the hook's timeout."""
     script, note = verify_hook(spec, name)
     h = spec["hooks"][name]
-    ps1 = os.path.join(run_dir, f"hook_{name}.ps1")
+    ps1 = os.path.abspath(os.path.join(run_dir, f"hook_{name}.ps1"))
     with open(ps1, "w", encoding="utf-8-sig", newline="\r\n") as f:
         f.write(script)
-    out = os.path.join(run_dir, f"hook_{name}.log")
+    out = os.path.abspath(os.path.join(run_dir, f"hook_{name}.log"))
     log(f"[{now_iso()}] hook {name}: {note}; running {os.path.basename(ps1)} in {scrub(resolve_cwd(h.get('cwd')))}")
     t0 = time.time()
+    code, timed_out = None, False
     with open(out, "w", encoding="utf-8") as fo:
-        p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                            "-File", ps1], cwd=resolve_cwd(h.get("cwd")), stdout=fo, stderr=subprocess.STDOUT,
-                           timeout=h.get("timeout", 900))
-    return {"name": name, "exit": p.returncode, "seconds": round(time.time() - t0, 1),
-            "log": out, "note": note, "sha256": hook_sha(script)}
+        try:
+            p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                                "-File", ps1], cwd=resolve_cwd(h.get("cwd")), stdout=fo, stderr=subprocess.STDOUT,
+                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=h.get("timeout", 900))
+            code = p.returncode
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    if timed_out:
+        log(f"[{now_iso()}] hook {name}: stopped after its timeout of {h.get('timeout', 900)} s")
+    return {"name": name, "exit": code, "timed_out": timed_out, "seconds": round(time.time() - t0, 1),
+            "log": out, "script": ps1, "note": note, "sha256": hook_sha(script)}
 
 
-def run_checks(spec, phase, run_dir=None, log=print):
-    """Run the hooks file's checks for `phase` ('launch' or 'end'). Read-only: SHA-256 of a file,
-    forge_inspect.py --folder (exit 0 = IN SYNC), or a command and its exit code."""
+def run_checks(spec, phase, run_dir=None, log=say):
+    """Run the hooks file's checks for `phase` ('start', 'launch' or 'end'). Read-only: SHA-256 of
+    a file, forge_inspect.py --folder (exit 0 = IN SYNC), or a command and its exit code."""
     results = []
     for c in spec.get("checks", {}).get(phase, []):
-        kind, ok, detail = c["kind"], False, ""
+        kind, ok, detail = c.get("kind"), False, ""
         try:
             if kind == "sha256":
                 got = sha256_file(c["path"])
@@ -829,13 +978,15 @@ def run_checks(spec, phase, run_dir=None, log=print):
             elif kind == "sync":
                 p = subprocess.run([sys.executable, os.path.join(HERE, "forge_inspect.py"), c["forge"],
                                     "--folder", c["folder"]], capture_output=True, text=True,
-                                   encoding="utf-8", errors="replace", cwd=REPO, timeout=1800)
+                                   encoding="utf-8", errors="replace", cwd=REPO, timeout=1800,
+                                   stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
                 ok = p.returncode == 0
                 last = [l for l in p.stdout.splitlines() if "SYNC" in l or "entries" in l]
                 detail = f"{os.path.basename(c['forge'])}: " + " | ".join(x.strip() for x in last[-2:])
             elif kind == "cmd":
                 p = subprocess.run(c["argv"], capture_output=True, text=True, encoding="utf-8",
-                                   errors="replace", cwd=resolve_cwd(c.get("cwd")), timeout=c.get("timeout", 1800))
+                                   errors="replace", cwd=resolve_cwd(c.get("cwd")), timeout=c.get("timeout", 1800),
+                                   stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
                 ok = p.returncode == c.get("expect_exit", 0)
                 if ok and c.get("expect_regex"):
                     ok = re.search(c["expect_regex"], p.stdout) is not None
@@ -852,11 +1003,13 @@ def run_checks(spec, phase, run_dir=None, log=print):
 # =========================================================================== the watcher
 
 class Watch:
-    def __init__(self, a, log=print):
+    def __init__(self, a, log=say):
         self.a, self.log = a, log
         self.procs = {}                 # pid -> Proc
         self.target = None
         self.target_since = None
+        self.followed = []              # pids in the order they were followed
+        self.hang_kind = None
         self.events = []                # (t, text)
         self.samples = []
         self.shots = []
@@ -983,13 +1136,20 @@ class Watch:
                     self.crash_reporter_seen = True
                     self.event(t, "UplayCrashReporter.exe is running")
                 allowed = descendants(a.descendants_of, plist) if a.descendants_of else None
+                only = getattr(a, "pid", None)          # --pid: exactly that process, never by name
                 for pid, ppid, exe in plist:
-                    if exe.lower() in names and pid not in self.procs and (allowed is None or pid in allowed):
-                        if a.attach_only_new and pid in a.preexisting:
+                    if pid in self.procs:
+                        continue
+                    if only is not None:
+                        if pid != only:
                             continue
-                        p = Proc(pid, exe)
-                        self.procs[pid] = p
-                        self.event(t, f"process {exe} pid {pid} (parent {ppid}) seen")
+                    elif not (exe.lower() in names and (allowed is None or pid in allowed)):
+                        continue
+                    elif a.attach_only_new and pid in a.preexisting:
+                        continue
+                    p = Proc(pid, exe)
+                    self.procs[pid] = p
+                    self.event(t, f"process {exe} pid {pid} (parent {ppid}) seen")
                 live = []
                 for p in self.procs.values():
                     if p.alive():
@@ -1013,11 +1173,16 @@ class Watch:
                 tgt = live[-1] if live else None
                 if tgt is not self.target:
                     if tgt is not None:
+                        # a process that started before this watch: its start-up can't be timed
+                        tgt.late = bool(tgt.created and tgt.created < self.start - 5)
                         if self.target is not None:
                             self.event(t, f"hand-off: now following pid {tgt.pid}")
                         else:
-                            self.event(t, f"following pid {tgt.pid}")
+                            self.event(t, f"following pid {tgt.pid}"
+                                          + (f" (running for {now - tgt.created:.0f} s before this watch)"
+                                             if tgt.late else ""))
                         self.target, self.target_since = tgt, now
+                        self.followed.append(tgt.pid)
                         self.reads.clear()
                         self.hung_since = None
                         self.last_change_t = None
@@ -1070,6 +1235,9 @@ class Watch:
                 if m["cpu_s"] is not None:
                     tp._last_cpu = (m["cpu_s"], now)
                 age = now - (tp.created or tp.first_seen)
+                # the start-up rules (splash-timeout, boot-timeout) time a late-attached process
+                # from when this watch began following it, not from its real start
+                start_age = now - self.target_since if getattr(tp, "late", False) else age
                 wins = windows_of([tp.pid])
                 classes = sorted({w["cls"] for w in wins})
                 mw = main_window(wins)
@@ -1083,6 +1251,14 @@ class Watch:
                 has_splash = any(w["cls"] == SPLASH_CLASS for w in wins)
                 read_total = m["read"] or 0
                 prog = self.read_progress(now, a.settle_secs)
+                if getattr(tp, "late", False) and not getattr(tp, "classified", False):
+                    tp.classified = True
+                    if has_engine and read_total >= a.world_min_read:
+                        # already read past the world threshold: it has loaded a world, so the
+                        # start-up and load rules don't apply to it
+                        self.settle_read = read_total
+                        self.set_phase(t, "world?", f"attached to a running game, {mb(read_total)} MB "
+                                                    f"read: past the world threshold")
                 if self.phase in ("starting", "splash") and has_splash and not has_engine:
                     self.set_phase(t, "splash")
                 if has_engine and PHASE_RANK.get(self.phase, 0) < PHASE_RANK["boot"]:
@@ -1121,8 +1297,9 @@ class Watch:
                 reason = None
                 if self.hung_since and now - self.hung_since >= a.hung:
                     reason = ("not-responding", f"window not responding for {now - self.hung_since:.0f} s")
-                elif self.phase in ("starting", "splash") and age > a.splash_timeout:
-                    reason = ("splash-timeout", f"no engine window {age:.0f} s after the process started "
+                elif self.phase in ("starting", "splash") and start_age > a.splash_timeout:
+                    reason = ("splash-timeout", f"no engine window {start_age:.0f} s after the process "
+                              f"{'was attached' if getattr(tp, 'late', False) else 'started'} "
                               f"(read {mb(read_total)} MB)")
                 elif PHASE_RANK.get(self.phase, 0) >= PHASE_RANK["boot"] and self.last_change_t \
                         and stats is not None and now - self.last_change_t >= a.stall \
@@ -1133,8 +1310,9 @@ class Watch:
                         and (self.read_progress(now, a.stall) or 0) < a.settle_bytes \
                         and now - self.start - (self.phase_at.get(self.phase) or 0) >= a.stall:
                     reason = ("stall-on-ref", f"settled on a 'loading' screen for {a.stall:.0f} s at {mb(read_total)} MB")
-                elif PHASE_RANK.get(self.phase, 0) <= PHASE_RANK["boot"] and age > a.boot_timeout:
-                    reason = ("boot-timeout", f"not settled {age:.0f} s after the process started "
+                elif PHASE_RANK.get(self.phase, 0) <= PHASE_RANK["boot"] and start_age > a.boot_timeout:
+                    reason = ("boot-timeout", f"not settled {start_age:.0f} s after the process "
+                              f"{'was attached' if getattr(tp, 'late', False) else 'started'} "
                               f"(read {mb(read_total)} MB)")
                 elif self.phase == "loading" and now - self.loading_since > a.load_timeout:
                     reason = ("load-timeout", f"loading for {now - self.loading_since:.0f} s (read {mb(read_total)} MB)")
@@ -1158,7 +1336,7 @@ class Watch:
                     self.log(f"[{now_iso()}] +{t:6.1f}s {self.phase:<16} pid {tp.pid} cpu {cpu} cores, "
                              f"ws {mb(m['ws'])} MB, read {mb(m['read'])} MB, hung {hung}, windows {classes}")
                 if reason:
-                    self.ended = ("hang",) + (f"{reason[0]}: {reason[1]}",)
+                    self.ended = ("hang", f"{reason[0]}: {reason[1]}")
                     self.hang_kind = reason[0]
                     break
                 if a.until == "menu" and PHASE_RANK.get(self.phase, 0) >= 4:
@@ -1179,22 +1357,24 @@ class Watch:
 
 # =========================================================================== kill and wait
 
-def kill_command(exe, pid):
-    """The game is killed by image name, as the KB's runbooks do; anything else only by PID."""
-    if exe and exe.lower() in {n.lower() for n in GAME_NAMES}:
+def kill_command(exe, pid, by_pid=False):
+    """The game is killed by image name, as the KB's runbooks do; anything else only by PID.
+    A watch given --pid kills by PID too (by_pid): it never picks a GRB.exe by name."""
+    if not by_pid and exe and exe.lower() in {n.lower() for n in GAME_NAMES}:
         return ["taskkill", "/F", "/T", "/IM", exe]
     return ["taskkill", "/F", "/T", "/PID", str(pid)]
 
 
 def kill_and_wait(watch, log, timeout=30):
     tp = watch.target
-    cmd = kill_command(tp.exe if tp else None, tp.pid if tp else 0)
+    cmd = kill_command(tp.exe if tp else None, tp.pid if tp else 0, by_pid=getattr(watch.a, "pid", None) is not None)
     log(f"[{now_iso()}] kill: {' '.join(cmd)}")
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     t0 = time.time()
-    names = {n.lower() for n in watch.a.exe_names}
     while time.time() - t0 < timeout:
-        alive = [pid for pid, _, e in list_processes() if e.lower() in names and pid in watch.procs]
+        alive = [pid for pid, _, e in list_processes()
+                 if pid in watch.procs and e.lower() == watch.procs[pid].exe.lower()]
         if not alive:
             return {"cmd": cmd, "exit": p.returncode, "gone_after_s": round(time.time() - t0, 1)}
         time.sleep(0.5)
@@ -1231,7 +1411,7 @@ def write_report(run_dir, a, w, extra):
            "argv": scrub(" ".join(sys.argv))}
     rep.update(extra)
     with open(os.path.join(run_dir, "report.json"), "w", encoding="utf-8") as f:
-        f.write(scrub(json.dumps(rep, indent=1)))
+        f.write(json.dumps(scrub_obj(rep), indent=1, default=str))
     L = [f"# GRB launch watch — {a.label}", "",
          f"**OUTCOME: {out}** — {kind}", "",
          f"- furthest phase: **{furthest}** (bucket: {bucket})",
@@ -1269,61 +1449,115 @@ def default_run_root():
 
 def guard_run_dir(path, install):
     if install and is_under(path, install):
-        raise SystemExit(f"refused: the run folder {scrub(path)} is inside the GRB install")
+        raise Refused(f"refused: the run folder {scrub(path)} is inside the GRB install")
     if is_under(path, REPO):
-        raise SystemExit(f"refused: the run folder {scrub(path)} is inside the repo (screenshots don't belong there)")
+        raise Refused(f"refused: the run folder {scrub(path)} is inside the repo (screenshots don't belong there)")
 
 
-def cmd_watch(a, log=print):
+def make_run_dir(a, default_label, install):
+    """--run-dir exactly as given, else <run-root>\\<stamp>_<label>, guarded (inside the install
+    or the repo is refused). Returns its absolute path; the caller creates it once every guard
+    has passed."""
+    if getattr(a, "run_dir", None):
+        run_dir = os.path.abspath(a.run_dir)
+    else:
+        stamp = time.strftime("%Y-%m-%d_%H%M%S")
+        root = getattr(a, "run_root", None) or default_run_root()
+        run_dir = os.path.abspath(os.path.join(root, f"{stamp}_{re.sub(r'[^A-Za-z0-9_.-]+', '-', default_label)}"))
+    guard_run_dir(run_dir, install)
+    return run_dir
+
+
+def cmd_watch(a, log=say, ctx=None):
+    """Watch one launch or attach. Returns (report dict, run folder, JSON fields for the contract).
+    Raises Refused (a guard), NoProcess (--pid not there) or Usage before anything is launched.
+    `ctx` (a dict) receives run_dir and pid as soon as they are known, for a JSON on refusal."""
+    ctx = {} if ctx is None else ctx
     install = a.install or find_install()
     a.ubisoft_dir = a.ubisoft_dir if hasattr(a, "ubisoft_dir") else ubisoft_dir()
     if getattr(a, "evidence", None) is None:          # the selftest passes [] to stay off the real logs
         a.evidence = evidence_paths(install, a.ubisoft_dir)
     a.max_seconds = getattr(a, "max_seconds", None) or a.max_minutes * 60
+    pid = getattr(a, "pid", None)
+    if pid is not None and a.launch != "none":
+        raise Usage("--pid attaches to a running process: it can't be combined with --launch steam|exe")
     acts = a.launch != "none" or a.kill_on_hang or a.hooks
     if acts and not a.granted:
-        raise SystemExit("refused: launching, killing or running a hook needs --granted \"<who said yes, when>\" "
-                         "(the hub's window and the maintainer's yes)")
-    stamp = time.strftime("%Y-%m-%d_%H%M%S")
-    run_dir = os.path.join(a.run_root or default_run_root(), f"{stamp}_{re.sub(r'[^A-Za-z0-9_.-]+', '-', a.label)}")
-    guard_run_dir(run_dir, install)
-    os.makedirs(run_dir, exist_ok=True)
+        raise Refused("refused: launching, killing or running a hook needs --granted \"<who said yes, when>\" "
+                      "(the hub's window and the maintainer's yes)")
+    label = a.label or (os.path.basename(os.path.normpath(a.run_dir)) if getattr(a, "run_dir", None)
+                        else f"pid-{pid}" if pid is not None else "watch")
+    a.label = label
+    run_dir = make_run_dir(a, label, install)         # guarded now, created once every guard passed
+    if pid is not None:                               # exactly that process, or exit 3
+        ctx["pid"] = pid
+        exe = next((e for p, _, e in list_processes() if p == pid), None)
+        if exe is None:
+            raise NoProcess(f"no process with pid {pid}")
+        probe_h = Proc(pid, exe)
+        err = ctypes.get_last_error() if IS_WIN else 0
+        if not probe_h.h:
+            raise NoProcess(f"pid {pid} ({exe}) can't be opened for querying: access denied "
+                            f"(OpenProcess error {err})")
+        probe_h.close()
+        a.exe_names = [exe]
+        a.descendants_of = None
+        a.attach_only_new = False
+        a.handoff_grace = min(a.handoff_grace, 3.0)   # no hand-off to wait for: just let crash files land
+        a.launch_timeout = min(a.launch_timeout, 10.0)
+    spec = load_hooks(a.hooks) if a.hooks else None
+    # ---- pre-flight, nothing written yet: every hook's pin, ATK, a running GRB, the build
+    verified = []
+    for name in (spec or {}).get("hooks", {}):
+        try:
+            verify_hook(spec, name)       # never launch without an undo that still matches its review
+        except HookError as e:
+            raise Refused(f"refused: {e}")
+        verified.append(name)
+    if a.launch in ("steam", "exe") or a.check_launch:
+        busy = guard_running("atk")
+        if busy:
+            raise Refused(f"refused: AnvilToolkit.exe is running (pid {busy}; a forge may be mid-repack)")
     notes = []
+    if a.launch in ("steam", "exe"):
+        running = game_running(a.exe_names)
+        if running:
+            raise Refused(f"refused: GRB is already running (pid {running}); use --launch none to attach",
+                          pid=running[0])
+        if install and a.exe_names == list(GAME_NAMES):
+            bs = build_string(install)
+            if not bs or not bs.encode().startswith(BUILD_PREFIX):
+                msg = f"GRB.exe's build string is not the known one at 0x{BUILD_OFFSET:X} ({bs!r}): Steam may have updated the game"
+                if a.strict_build:
+                    raise Refused("refused: " + msg)
+                notes.append(msg)
+    os.makedirs(run_dir, exist_ok=True)
+    ctx["run_dir"] = run_dir
     extra = {"hooks": [], "checks": [], "notes": notes}
     flog = open(os.path.join(run_dir, "watch.log"), "w", encoding="utf-8")
+    try:
+        return _watch_body(a, log, flog, run_dir, install, spec, verified, notes, extra)
+    finally:
+        flog.close()
 
+
+def _watch_body(a, log, flog, run_dir, install, spec, verified, notes, extra):
     def log2(s):
         log(s)
         flog.write(scrub(s) + "\n")
         flog.flush()
 
     log2(f"[{now_iso()}] run folder {scrub(run_dir)}")
-    spec = load_hooks(a.hooks) if a.hooks else None
-    # ---- pre-flight: everything that must hold before a launch
-    if spec and "takeout" in spec.get("hooks", {}):
-        verify_hook(spec, "takeout")      # raises if the runbook block drifted: never launch without an undo
-        log2(f"[{now_iso()}] take-out hook verified against its pin")
-    if a.launch in ("steam", "exe") or a.check_launch:
-        busy = [e for _, _, e in list_processes() if e.lower() in ("anviltoolkit.exe",)]
-        if busy:
-            raise SystemExit("refused: AnvilToolkit.exe is running (a forge may be mid-repack)")
-    if a.launch in ("steam", "exe"):
-        running = game_running(a.exe_names)
-        if running:
-            raise SystemExit(f"refused: GRB is already running (pid {running}); use --launch none to attach")
-        if install and a.exe_names == list(GAME_NAMES):
-            bs = build_string(install)
-            if not bs or not bs.encode().startswith(BUILD_PREFIX):
-                msg = f"GRB.exe's build string is not the known one at 0x{BUILD_OFFSET:X} ({bs!r}): Steam may have updated the game"
-                if a.strict_build:
-                    raise SystemExit("refused: " + msg)
-                notes.append(msg)
-                log2(f"[{now_iso()}] WARNING {msg}")
+    for name in verified:
+        log2(f"[{now_iso()}] {name} hook verified against its pin")
+    for msg in notes:
+        log2(f"[{now_iso()}] WARNING {msg}")
     if spec and (a.check_launch or a.launch in ("steam", "exe")):
         res = run_checks(spec, "launch", run_dir, log2)
         extra["checks"] += res
         if not all(r["ok"] for r in res):
-            raise SystemExit("refused: a launch check failed (see above); the install is not in the state this test expects")
+            raise Refused("refused: a launch check failed (see watch.log); the install is not in the state "
+                          "this test expects")
     a.preexisting = set(game_running(a.exe_names)) if a.attach_only_new else set()
     # ---- launch
     if a.launch == "steam":
@@ -1335,10 +1569,10 @@ def cmd_watch(a, log=print):
         try:   # out of our memory-cap job: a capped game would die at 1.5 GB
             subprocess.Popen([exe], cwd=install, creationflags=0x01000000 | 0x00000008)   # BREAKAWAY | DETACHED
         except OSError as e:
-            raise SystemExit(f"refused: GRB.exe could not be started outside this process's job ({e}); "
-                             f"a game inside it would inherit the memory cap. Use --launch steam.")
+            raise Refused(f"refused: GRB.exe could not be started outside this process's job ({e}); "
+                          f"a game inside it would inherit the memory cap. Use --launch steam.")
     elif a.launch == "cmd":                     # selftest only: start a stand-in (small; no breakaway needed)
-        p = subprocess.Popen(a.launch_cmd)
+        p = subprocess.Popen(a.launch_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         a.descendants_of = p.pid
         log2(f"[{now_iso()}] launch (stand-in): pid {p.pid}")
     w = Watch(a, log2)
@@ -1363,27 +1597,63 @@ def cmd_watch(a, log=print):
             notes.append(f"take-out failed to start: {e}")
             log2(f"[{now_iso()}] take-out failed to start: {e}")
     rep = write_report(run_dir, a, w, extra)
-    flog.close()
     log(f"report: {scrub(os.path.join(run_dir, 'report.md'))}")
-    return rep, run_dir
+    return rep, run_dir, watch_fields(a, w, extra, run_dir)
 
 
-def cmd_probe(a):
+def watch_exit(outcome, until):
+    """The contract's exit code for a watch outcome: 0 reached --until (or, for --until exit, a
+    clean exit), 1 hang / crash / exit / timeout, 3 no process."""
+    if outcome == "reached" or (outcome == "exited" and until == "exit"):
+        return EXIT_OK
+    if outcome == "no-process":
+        return EXIT_NOPROC
+    return EXIT_NEGATIVE
+
+
+def watch_fields(a, w, extra, run_dir):
+    """The JSON keys a watch adds to the common ones (meta/test-harness.md section 10.2)."""
+    last = w.procs.get(w.followed[-1]) if w.followed else None
+    if last is not None:
+        last.alive()
+    alive = bool(game_running(a.exe_names, only=set(w.procs)))
+    kill = extra.get("kill")
+    outcome, reason = w.ended
+    return {"outcome": outcome, "reason": reason, "phase": w.furthest, "phase_now": w.phase,
+            "hang_rule": w.hang_kind if outcome == "hang" else None,
+            "exit_code": None if last is None else last.exit_code,
+            "killed": bool(kill and kill.get("gone_after_s") is not None), "alive": alive,
+            "pid": last.pid if last is not None else getattr(a, "pid", None),
+            "report": os.path.join(run_dir, "report.json"), "report_md": os.path.join(run_dir, "report.md"),
+            "shots": len(w.shots), "until": a.until,
+            "hooks": [{"hook": h["name"], "exit_code": h["exit"], "script": h.get("script"), "log": h["log"]}
+                      for h in extra.get("hooks", [])],
+            "checks": [{"stage": c["phase"], "kind": c["kind"], "about": c["about"], "ok": c["ok"],
+                        "detail": c["detail"]} for c in extra.get("checks", [])],
+            "notes": list(extra.get("notes", []))}
+
+
+def cmd_probe(a, out):
+    """Read-only: the install, the build string, Steam and Ubisoft Connect, what is running.
+    JSON: install (null if not found), build {ok, found}, running {grb, atk}. Always exit 0."""
     install = a.install or find_install()
+    if install:
+        install = os.path.abspath(install)
     ubi = ubisoft_dir()
-    print(f"install          {install or 'NOT FOUND'}")
+    bs = None
+    say(f"install          {install or 'NOT FOUND'}")
     if install:
         for n in GAME_NAMES:
             p = os.path.join(install, n)
             if os.path.exists(p):
                 st = os.stat(p)
-                print(f"  {n:<16} {st.st_size:,} B, modified {time.strftime('%Y-%m-%d %H:%M', time.localtime(st.st_mtime))}")
+                say(f"  {n:<16} {st.st_size:,} B, modified {time.strftime('%Y-%m-%d %H:%M', time.localtime(st.st_mtime))}")
         bs = build_string(install)
-        print(f"  build string   {bs[:60] + '…' if bs else 'NOT at the known offset: the exe changed since 2026-10-08'}")
+        say(f"  build string   {bs[:60] + '…' if bs else 'NOT at the known offset: the exe changed since 2026-10-08'}")
         has_rs = os.path.exists(os.path.join(install, "dxgi.dll")) and os.path.exists(os.path.join(install, "ReShade.ini"))
         if has_rs:
             ini = read_ini(os.path.join(install, "ReShade.ini"))
-            print(f"  ReShade        present (dxgi.dll); screenshot key {ini.get('KeyScreenshot', '?')}, "
+            say(f"  ReShade        present (dxgi.dll); screenshot key {ini.get('KeyScreenshot', '?')}, "
                   f"saves to {ini.get('SavePath', '?')} (relative = the install folder; never press it)")
         sd = steam_dir()
         man = os.path.join(os.path.dirname(os.path.dirname(install)), f"appmanifest_{STEAM_APPID}.acf")
@@ -1392,70 +1662,180 @@ def cmd_probe(a):
             g = {k: (re.search(rf'"{k}"\s+"([^"]*)"', t) or [None, None])[1]
                  for k in ("buildid", "StateFlags", "LastUpdated", "AutoUpdateBehavior")}
             lu = time.strftime("%Y-%m-%d %H:%M", time.localtime(int(g["LastUpdated"]))) if g["LastUpdated"] else "?"
-            print(f"  steam manifest buildid {g['buildid']}, StateFlags {g['StateFlags']} (4 = installed, no update pending), "
+            say(f"  steam manifest buildid {g['buildid']}, StateFlags {g['StateFlags']} (4 = installed, no update pending), "
                   f"last updated {lu}, AutoUpdateBehavior {g['AutoUpdateBehavior']}")
-        print(f"  steam          {scrub(sd) if sd else 'not found'}")
+        say(f"  steam          {scrub(sd) if sd else 'not found'}")
     ud = grb_user_dir()
     ini = read_ini(os.path.join(ud, "GRB.ini"))
-    print(f"settings         {scrub(ud)}")
+    say(f"settings         {scrub(ud)}")
     if ini:
-        print(f"  GRB.ini        WindowMode={ini.get('WindowMode')} {ini.get('DisplayWidth')}x{ini.get('DisplayHeight')}, "
+        say(f"  GRB.ini        WindowMode={ini.get('WindowMode')} {ini.get('DisplayWidth')}x{ini.get('DisplayHeight')}, "
               f"BackgroundFpsLimit={ini.get('BackgroundFpsLimit')}  (0 = windowed, as the last launch's swap chain showed)")
-    print(f"ubisoft connect  {scrub(ubi) if ubi else 'not found'}")
+    say(f"ubisoft connect  {scrub(ubi) if ubi else 'not found'}")
     procs = list_processes()
     for n in ("steam.exe", "UbisoftConnect.exe", "UbisoftGameLauncher.exe", "UbisoftGameLauncher64.exe",
               "AnvilToolkit.exe", "UplayCrashReporter.exe") + GAME_NAMES:
         pids = [p for p, _, e in procs if e.lower() == n.lower()]
-        print(f"  running  {n:<26} {pids if pids else '-'}")
+        say(f"  running  {n:<26} {pids if pids else '-'}")
     for pid in [p for p, _, e in procs if e.lower() in {x.lower() for x in GAME_NAMES}]:
         pr = Proc(pid, "")
         m = pr.metrics()
-        print(f"  GRB pid {pid}: read {mb(m['read'])} MB, ws {mb(m['ws'])} MB, cpu {m['cpu_s']} s")
+        say(f"  GRB pid {pid}: read {mb(m['read'])} MB, ws {mb(m['ws'])} MB, cpu {m['cpu_s']} s")
         for wd in windows_of([pid]):
-            print(f"    window {wd['cls']!r} {wd['title']!r} {wd['w']}x{wd['h']} visible={wd['visible']} "
+            say(f"    window {wd['cls']!r} {wd['title']!r} {wd['w']}x{wd['h']} visible={wd['visible']} "
                   f"iconic={wd['iconic']} hung={is_hung(wd['hwnd'])}")
         pr.close()
-    print("evidence files (what a run compares before/after):")
+    say("evidence files (what a run compares before/after):")
     for f, (size, mt) in sorted(evidence_snapshot(evidence_paths(install, ubi)).items()):
-        print(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(mt))} {size:>10,} B  {scrub(f)}")
+        say(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(mt))} {size:>10,} B  {scrub(f)}")
+    grb = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["grb"]})
+    atk = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["atk"]})
+    out.update({"install": install, "build": {"ok": bool(bs and bs.encode().startswith(BUILD_PREFIX)), "found": bs},
+                "running": {"grb": grb, "atk": atk}, "pid": grb[0] if len(grb) == 1 else None})
+    return EXIT_OK                    # informational: a missing install is install null, build.ok false
 
 
-def cmd_hook(a):
+def cmd_hook(a, out):
+    """hook show|pin|run HOOKS NAME. show: extract, compare with the pin, runs nothing (0 match,
+    5 mismatch or block not found). pin: the hash to pin after a review (0; 5 if the block isn't
+    there). run: --granted, the pin, no GRB and no ATK alive, then the block (0 clean, 1 not)."""
     spec = load_hooks(a.hooks)
-    names = [a.name] if a.name else list(spec.get("hooks", {}))
-    for n in names:
-        h = spec["hooks"][n]
-        script, note = build_hook_script(h)
+    out["hook"] = a.name
+    h = (spec.get("hooks") or {}).get(a.name) or {}
+    pin = (h.get("sha256") or "").upper() or None
+    if a.action in ("show", "pin"):
+        try:
+            script, note = hook_script(spec, a.name)
+        except HookError as e:
+            raise Refused(str(e), pinned=pin, sha256=None, match=False)
         got = hook_sha(script)
-        pin = (h.get("sha256") or "").upper()
-        if a.action == "show":
-            print(f"=== hook {n}: {note}\n    runbook {scrub(runbook_path(h))}\n    cwd {scrub(resolve_cwd(h.get('cwd')))}")
-            print("--- script (what would run) ---")
-            print(script, end="")
-            print("--- end ---")
-            print(f"sha256 now    {got}\npinned        {pin or '(none)'}\n"
-                  f"{'MATCHES the pin' if got == pin else 'DOES NOT match the pin: review before re-pinning'}")
-        else:
-            print(f"{n}: {got}")
+        out.update({"sha256": got, "pinned": pin, "match": got == pin, "note": note,
+                    "runbook": runbook_path(h),
+                    "prelude_runbook": prelude_path(h) if h.get("prelude") else None,
+                    "cwd": os.path.abspath(resolve_cwd(h.get("cwd")))})
+        if a.action == "pin":
+            say(f"{a.name}: {got}" + ("" if got == pin else f"   (the file pins {pin or 'nothing'})"))
+            return EXIT_OK
+        out["script"] = script
+        say(f"=== hook {a.name}: {note}\n    runbook {scrub(runbook_path(h))}"
+            + (f"\n    prelude {scrub(prelude_path(h))}" if h.get("prelude") else "")
+            + f"\n    cwd {scrub(resolve_cwd(h.get('cwd')))}")
+        say("--- script (what would run) ---")
+        say(script, end="")
+        say("--- end ---")
+        say(f"sha256 now    {got}\npinned        {pin or '(none)'}\n"
+            f"{'MATCHES the pin' if got == pin else 'DOES NOT match the pin: review before re-pinning'}")
+        if got != pin:
+            raise Refused(f"hook {a.name!r} does not match its pin (pinned {(pin or 'nothing')[:12]}, "
+                          f"now {got[:12]}): review it, then re-pin")
+        return EXIT_OK
+    # ---- run: every guard before anything is written
+    if not a.granted:
+        raise Refused("refused: running a hook needs --granted \"<who said yes, when>\"")
+    try:
+        verify_hook(spec, a.name)
+    except HookError as e:
+        raise Refused(f"refused: {e}", pinned=pin)
+    grb = guard_running("grb")
+    if grb:
+        raise Refused(f"refused: GRB is running (pid {grb}); a hook runs only with no GRB.exe alive", pid=grb[0])
+    atk = guard_running("atk")
+    if atk:
+        raise Refused(f"refused: AnvilToolkit.exe is running (pid {atk}; a forge may be mid-repack)")
+    run_dir = make_run_dir(a, f"hook-{a.name}", a.install or find_install())
+    out["run_dir"] = run_dir
+    os.makedirs(run_dir, exist_ok=True)
+    res = run_hook(spec, a.name, run_dir)
+    out.update({"sha256": res["sha256"], "pinned": pin, "exit_code": res["exit"], "script": res["script"],
+                "log": res["log"], "seconds": res["seconds"], "timed_out": res["timed_out"], "note": res["note"]})
+    say(f"hook {a.name}: exit {res['exit']} in {res['seconds']} s; log {scrub(res['log'])}")
+    if res["timed_out"]:
+        raise Negative(f"hook {a.name!r} ran past its timeout of {h.get('timeout', 900)} s and was stopped")
+    if res["exit"] != 0:
+        raise Negative(f"hook {a.name!r} exited {res['exit']} (see its log)")
+    return EXIT_OK
 
 
-def cmd_check(a):
+def cmd_check(a, out):
+    """check HOOKS start|launch|end: read-only. 0 all pass; 1 any fails, or the stage has none."""
     spec = load_hooks(a.hooks)
-    res = run_checks(spec, a.phase)
-    sys.exit(0 if res and all(r["ok"] for r in res) else 1)
+    out["stage"] = a.stage
+    flog = None
+    if getattr(a, "run_dir", None):
+        run_dir = make_run_dir(a, f"check-{a.stage}", a.install or find_install())
+        out["run_dir"] = run_dir
+        os.makedirs(run_dir, exist_ok=True)
+        flog = open(os.path.join(run_dir, f"check_{a.stage}.log"), "w", encoding="utf-8")
+
+    def log(s):
+        say(s)
+        if flog:
+            flog.write(scrub(s) + "\n")
+            flog.flush()
+
+    try:
+        res = run_checks(spec, a.stage, out.get("run_dir"), log)
+    finally:
+        if flog:
+            flog.close()
+    out["results"] = [{"kind": r["kind"], "about": r["about"], "ok": r["ok"], "detail": r["detail"]} for r in res]
+    if not res:
+        raise Negative(f"the hooks file has no {a.stage!r} checks: nothing was verified")
+    bad = [r for r in res if not r["ok"]]
+    if bad:
+        raise Negative(f"{len(bad)} of {len(res)} {a.stage} check(s) failed: "
+                       + "; ".join(f"{r['kind']} {r['about'] or r['detail']}" for r in bad[:3]))
+    return EXIT_OK
 
 
-def cmd_ref(a):
-    shots = [json.loads(l) for l in open(os.path.join(a.run_dir, "shots.jsonl"), encoding="utf-8")]
+def cmd_ref(a, out):
+    """ref add REFS LABEL RUN_DIR SHOT: a screenshot of a run becomes a labelled reference."""
+    try:
+        shots = [json.loads(l) for l in open(os.path.join(a.run_dir, "shots.jsonl"), encoding="utf-8")]
+    except OSError as e:
+        raise Negative(f"no shots.jsonl in {a.run_dir} ({type(e).__name__})")
     s = next((x for x in shots if x["name"] == a.shot), None)
     if not s:
-        raise SystemExit(f"no shot {a.shot!r} in {a.run_dir}")
+        raise Negative(f"no shot {a.shot!r} in {a.run_dir}")
     data = json.load(open(a.refs, encoding="utf-8")) if os.path.exists(a.refs) else {"refs": []}
     data["refs"].append({"label": a.label, "dhash": s["dhash"], "thumb": s["thumb"],
                          "from": f"{os.path.basename(os.path.normpath(a.run_dir))}/{a.shot}", "size": [s["w"], s["h"]]})
     with open(a.refs, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    print(scrub(f"added reference {a.label!r} ({len(data['refs'])} in {a.refs})"))
+    out.update({"refs": os.path.abspath(a.refs), "label": a.label, "shot": a.shot, "count": len(data["refs"])})
+    say(scrub(f"added reference {a.label!r} ({len(data['refs'])} in {a.refs})"))
+    return EXIT_OK
+
+
+def cli_watch(a, out):
+    """watch: the contract's JSON and exit code around cmd_watch."""
+    a.settle_bytes, a.resume_bytes = a.settle_mb << 20, a.resume_mb << 20
+    a.boot_min_read, a.world_min_read = a.boot_min_mb << 20, a.world_min_mb << 20
+    a.exe_names, a.descendants_of, a.launch_cmd, a.evidence = list(GAME_NAMES), None, None, None
+    a.ubisoft_dir = ubisoft_dir()
+    a.max_seconds = a.max_minutes * 60
+    try:
+        _rep, _run_dir, fields = cmd_watch(a, ctx=out)
+    except ToolExit as e:
+        e.fields.setdefault("pid", out.get("pid"))
+        raise
+    out.update(fields)
+    code = watch_exit(fields["outcome"], a.until)
+    if code != EXIT_OK:
+        out["error"] = one_line(f"{fields['outcome']}: {fields['reason']}")
+    return code
+
+
+def cli_selftest(a, out):
+    checks = selftest(no_windows=a.no_windows)
+    failed = [c["name"] for c in checks if not c["ok"]]
+    out.update({"no_windows": bool(a.no_windows), "checks": checks, "failed": failed,
+                "not_covered": SELFTEST_LIVE_ONLY + (SELFTEST_WINDOWS_ONLY if a.no_windows else [])})
+    say(f"\nselftest{' --no-windows' if a.no_windows else ''}: {'PASS' if not failed else 'FAIL'} "
+        f"({len(checks)} checks, {len(failed)} failed)")
+    if failed:
+        raise Negative(f"{len(failed)} of {len(checks)} selftest checks failed: " + "; ".join(failed[:3]))
+    return EXIT_OK
 
 
 # =========================================================================== the stand-in game (selftest)
@@ -1500,23 +1880,30 @@ def fake_game(scenario, life=60.0):
     _sig(u32, "TranslateMessage", wt.BOOL, ctypes.POINTER(wt.MSG))
     _sig(u32, "DispatchMessageW", LRESULT, ctypes.POINTER(wt.MSG))
     _sig(g32, "CreateSolidBrush", wt.HBRUSH, wt.COLORREF)
+    _sig(u32, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
     state = {"n": 0}
+
+    def paint(hwnd, hdc):
+        r = wt.RECT()
+        u32.GetClientRect(hwnd, ctypes.byref(r))
+        n = state["n"]
+        br = g32.CreateSolidBrush((n * 53 % 256) | ((n * 97 % 256) << 8) | ((n * 31 % 256) << 16))
+        u32.FillRect(hdc, ctypes.byref(r), br)
+        half = wt.RECT(0, 0, r.right // 2, r.bottom)
+        br2 = g32.CreateSolidBrush(0x00FFFFFF if n % 2 else 0x00202020)
+        u32.FillRect(hdc, ctypes.byref(half), br2)
+        g32.DeleteObject(br)
+        g32.DeleteObject(br2)
 
     def wndproc(hwnd, msg, wp, lp):
         if msg == 0x000F:                                   # WM_PAINT
             ps = PAINTSTRUCT()
             hdc = u32.BeginPaint(hwnd, ctypes.byref(ps))
-            r = wt.RECT()
-            u32.GetClientRect(hwnd, ctypes.byref(r))
-            n = state["n"]
-            br = g32.CreateSolidBrush((n * 53 % 256) | ((n * 97 % 256) << 8) | ((n * 31 % 256) << 16))
-            u32.FillRect(hdc, ctypes.byref(r), br)
-            half = wt.RECT(0, 0, r.right // 2, r.bottom)
-            br2 = g32.CreateSolidBrush(0x00FFFFFF if n % 2 else 0x00202020)
-            u32.FillRect(hdc, ctypes.byref(half), br2)
-            g32.DeleteObject(br)
-            g32.DeleteObject(br2)
+            paint(hwnd, hdc)
             u32.EndPaint(hwnd, ctypes.byref(ps))
+            return 0
+        if msg == 0x0318:                                   # WM_PRINTCLIENT: PrintWindow's own path
+            paint(hwnd, wt.HDC(wp))
             return 0
         if msg == 0x0113:                                   # WM_TIMER
             state["n"] += 1
@@ -1531,10 +1918,16 @@ def fake_game(scenario, life=60.0):
         wc.lpfnWndProc, wc.hInstance, wc.lpszClassName = proc, hinst, cls
         u32.RegisterClassW(ctypes.byref(wc))
 
-    def make(cls, x):
-        # a small topmost popup in the corner that never takes focus (NOACTIVATE | TOOLWINDOW | TOPMOST)
-        h = u32.CreateWindowExW(0x08000000 | 0x00000080 | 0x00000008, cls, "GRB harness selftest", 0x80000000,
-                                x, 0, 160, 90, None, None, hinst, None)
+    # Off the visible desktop: past the right edge of the virtual screen (every monitor), so the
+    # maintainer never sees a stand-in. Still shown, so its class enumerates and IsHungAppWindow
+    # and PrintWindow work on it.
+    v_right = u32.GetSystemMetrics(76) + u32.GetSystemMetrics(78)   # SM_XVIRTUALSCREEN + SM_CXVIRTUALSCREEN
+    v_top = u32.GetSystemMetrics(77)                                 # SM_YVIRTUALSCREEN
+
+    def make(cls, slot):
+        # a small popup that never takes focus (NOACTIVATE | TOOLWINDOW; not topmost)
+        h = u32.CreateWindowExW(0x08000000 | 0x00000080, cls, "GRB harness selftest", 0x80000000,
+                                v_right + 200 + 170 * slot, v_top, 160, 90, None, None, hinst, None)
         u32.ShowWindow(h, 4)                                # SW_SHOWNOACTIVATE
         return h
 
@@ -1561,7 +1954,7 @@ def fake_game(scenario, life=60.0):
             pump(secs / n)
 
     try:
-        x = 20 + FAKE_SLOTS.index(scenario) * 170 if scenario in FAKE_SLOTS else 20
+        x = FAKE_SLOTS.index(scenario) if scenario in FAKE_SLOTS else 0
         splash = make(SPLASH_CLASS, x)
         if scenario == "splash-hang":
             pump(life)
@@ -1616,7 +2009,7 @@ def own_image():
 
 def _ns(**kw):
     base = dict(label="selftest", launch="none", granted="selftest", kill_on_hang=False, hooks=None,
-                takeout_after="hang", until="exit", refs=None, run_root=None, install=None,
+                takeout_after="hang", until="exit", refs=None, run_root=None, run_dir=None, pid=None, install=None,
                 splash_timeout=90.0, boot_timeout=300.0, load_timeout=300.0, hung=60.0, stall=120.0,
                 interval=2.0, shot_every=10.0, max_minutes=30.0, max_seconds=None, settle_secs=20.0,
                 settle_bytes=2 << 20, resume_bytes=50 << 20, boot_min_read=200 << 20,
@@ -1628,17 +2021,295 @@ def _ns(**kw):
     return argparse.Namespace(**base)
 
 
-def selftest():
-    fails = []
+# What a selftest run does not cover, reported in its JSON as `not_covered`.
+SELFTEST_LIVE_ONLY = [
+    "the screen-copy capture fallback: the selftest captures with PrintWindow only (live run)",
+    "the real GRB: DX11 capture, the hang thresholds, --launch steam|exe, the kill, and the hooks and "
+    "checks on the real install (live run)",
+]
+SELFTEST_WINDOWS_ONLY = [
+    "the stand-in scenarios (phases, hang rules, kill, take-out after a hang, hand-off, crash), "
+    "watch --pid on a stand-in, the watch JSON of real runs, probe (full selftest)",
+]
 
-    def ok(cond, what):
-        print(f"  {'ok  ' if cond else 'FAIL'} {what}")
-        if not cond:
-            fails.append(what)
+
+def _absent_pid():
+    """A pid that no process has right now (a multiple of 4: Windows ignores a pid's low two bits)."""
+    pids = {p for p, _, _ in list_processes()}
+    cand = (max(pids | {0}) // 4 + 1000) * 4
+    while cand in pids:
+        cand += 4
+    return cand
+
+
+def _contract_shape(code, j):
+    """True if `j` carries the common keys of meta/test-harness.md section 10.1 consistently with `code`."""
+    try:
+        json.dumps(j)
+    except (TypeError, ValueError):
+        return False
+    return (isinstance(j, dict) and all(k in j for k in COMMON_KEYS) and j["tool"] == TOOL
+            and j["contract"] == CONTRACT and isinstance(j["cmd"], str)
+            and j["ok"] is (code == EXIT_OK) and ((j["error"] is None) == (code == EXIT_OK))
+            and (j["error"] is None or (isinstance(j["error"], str) and "\n" not in j["error"]))
+            and (j["pid"] is None or isinstance(j["pid"], int))
+            and (j["run_dir"] is None or os.path.isabs(j["run_dir"]))
+            and (j["granted"] is None or isinstance(j["granted"], str)))
+
+
+def _selftest_contract(ok, cli, child, tmp, md, rb, spec, hooks_json):
+    """Hooks schema 2 and the JSON / exit-code contract of every subcommand except watch on a live
+    process and probe. Starts no stand-in, opens no window, captures nothing: the only child
+    processes are console ones (python, powershell) started with CREATE_NO_WINDOW."""
+    me_img = own_image() if IS_WIN else "python.exe"
+    nosuch = ["no_such_game_123.exe"]
+    # ---- schema 2: a put-in whose prelude lives in another runbook
+    s1 = os.path.join(tmp, "S1_repacked")
+    os.makedirs(s1, exist_ok=True)
+    rb_put = os.path.join(s1, "README.md")
+    md_put = ("# S1\n\n## Put a test in\n\n```powershell\nWrite-Output \"put in $A\"\n"
+              "New-Item -ItemType File -Force \"$env:GRBH_PUTIN\" | Out-Null\n```\n")
+    with open(rb_put, "w", encoding="utf-8") as f:
+        f.write(md_put)
+    put = {"runbook": rb_put, "heading": "Put a test in", "cwd": tmp, "timeout": 120,
+           "prelude": {"runbook": rb, "heading": "Variables", "assignments_only": True}}
+    script_put, _ = build_hook_script(put)
+    ok(script_put == '$A = "alpha"   # a\n$B = "beta"\nWrite-Output "put in $A"\n'
+                     'New-Item -ItemType File -Force "$env:GRBH_PUTIN" | Out-Null\n',
+       "schema 2: a put-in's prelude.runbook is read from another file (the lane README)")
+    ok(resolve_path("<repo>" + os.sep + "meta" + os.sep + "x.md") == os.path.join(REPO, "meta", "x.md"),
+       "schema 2: `<repo>` resolves in a runbook path")
+    put["sha256"] = hook_sha(script_put)
+    spec["hooks"]["putin"] = put
+    state = os.path.join(tmp, "state.bin")
+    with open(state, "wb") as f:
+        f.write(b"vanilla")
+    spec["checks"]["start"] = [
+        {"kind": "sha256", "about": "the vanilla state file", "path": state, "expect": sha256_file(state)},
+        {"kind": "cmd", "about": "stand-in for forge_inspect --folder", "argv": [sys.executable, "-c", "print('IN SYNC')"],
+         "expect_regex": "IN SYNC"}]
+    spec["checks"]["launch"] = [{"kind": "sha256", "about": "the test state (not put in)", "path": state,
+                                 "expect": "0" * 64}]
+    with open(hooks_json, "w", encoding="utf-8") as f:
+        json.dump(spec, f)
+    # a hooks file whose take-out block fails, and one with a block that isn't there
+    rb_fail = os.path.join(tmp, "FAIL.md")
+    with open(rb_fail, "w", encoding="utf-8") as f:
+        f.write("# F\n\n## Fails\n\n```powershell\nWrite-Output 'failing on purpose'\nexit 3\n```\n")
+    fail_hook = {"runbook": rb_fail, "heading": "Fails", "cwd": tmp, "timeout": 120}
+    fail_hook["sha256"] = hook_sha(build_hook_script(fail_hook)[0])
+    fail_json = os.path.join(tmp, "fail.hooks.json")
+    with open(fail_json, "w", encoding="utf-8") as f:
+        json.dump({"hooks": {"takeout": fail_hook}, "checks": {}}, f)
+    bare_json = os.path.join(tmp, "bare.hooks.json")
+    with open(bare_json, "w", encoding="utf-8") as f:
+        json.dump({"hooks": {"takeout": {"runbook": rb, "heading": "Take a test out", "block": 7}}, "checks": {}}, f)
+
+    # ---- hook show / pin, both names
+    for name in HOOK_NAMES:
+        h = spec["hooks"][name]
+        code, j = cli("hook", "show", hooks_json, name)
+        ok(code == 0 and j.get("hook") == name and j.get("match") is True and j.get("sha256") == h["sha256"]
+           and j.get("pinned") == h["sha256"] and j.get("script") == build_hook_script(h)[0]
+           and j.get("runbook") == os.path.abspath(h["runbook"]),
+           f"hook show {name}: exit 0, matches its pin, the JSON carries the script", cli.err)
+        code, j = cli("hook", "pin", hooks_json, name)
+        ok(code == 0 and j.get("hook") == name and j.get("sha256") == h["sha256"] and j.get("match") is True,
+           f"hook pin {name}: exit 0 and the hash to pin", cli.err)
+    code, j = cli("hook", "show", hooks_json, "putin")
+    ok(j.get("prelude_runbook") == os.path.abspath(rb) and j.get("runbook") == os.path.abspath(rb_put),
+       "hook show putin: names both runbooks, the block's and the prelude's", cli.err)
+    pin_put = put["sha256"]
+    # drift in the put-in's own block, then in its prelude's file
+    for what, path, text, edit in (("its block", rb_put, md_put, ("put in", "put IN")),
+                                   ("its prelude's runbook", rb, md, ('"beta"', '"BETA"'))):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace(*edit))
+        try:
+            code, j = cli("hook", "show", hooks_json, "putin")
+            ok(code == 5 and j.get("match") is False and j.get("pinned") == pin_put and j.get("sha256") != pin_put,
+               f"hook show putin after an edit to {what}: exit 5, match false", cli.err)
+            code, j = cli("hook", "pin", hooks_json, "putin")
+            ok(code == 0 and j.get("sha256") not in (None, pin_put) and j.get("match") is False,
+               f"hook pin putin after an edit to {what}: exit 0 with the new hash to review", cli.err)
+            rd = os.path.join(tmp, "run_drift")
+            code, j = cli("hook", "run", hooks_json, "putin", "--granted", "selftest", "--run-dir", rd)
+            ok(code == 5 and "pin" in (j.get("error") or "") and not os.path.exists(rd),
+               f"hook run putin after an edit to {what}: refused (exit 5), nothing written", cli.err)
+        finally:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+    code, j = cli("hook", "show", bare_json, "takeout")
+    ok(code == 5 and "block 7 not found" in (j.get("error") or ""), "hook show: a block that isn't there -> exit 5",
+       cli.err)
+    code, j = cli("hook", "show", bare_json, "putin")
+    ok(code == 5 and "no hook" in (j.get("error") or ""), "hook show: a hook the file doesn't have -> exit 5", cli.err)
+
+    # ---- check start | launch | end
+    rdc = os.path.join(tmp, "run_check")
+    code, j = cli("check", hooks_json, "start", "--run-dir", rdc)
+    ok(code == 0 and j.get("stage") == "start" and len(j.get("results", [])) == 2
+       and all(set(r) == {"kind", "about", "ok", "detail"} and r["ok"] for r in j["results"])
+       and j.get("run_dir") == os.path.abspath(rdc) and os.path.isfile(os.path.join(rdc, "check_start.log")),
+       "check start: exit 0, results [{kind, about, ok, detail}], its log in --run-dir", cli.err)
+    code, j = cli("check", hooks_json, "launch")
+    ok(code == 1 and j.get("results") and j["results"][0]["ok"] is False and j.get("run_dir") is None,
+       "check launch with a failing check: exit 1, and no folder without --run-dir", cli.err)
+    code, j = cli("check", hooks_json, "end")
+    ok(code == 0 and j.get("stage") == "end" and len(j.get("results", [])) == 1, "check end: exit 0", cli.err)
+    code, j = cli("check", bare_json, "start")
+    ok(code == 1 and j.get("results") == [], "check: a stage with no checks verifies nothing -> exit 1", cli.err)
+    inst = os.path.join(tmp, "inst")
+    os.makedirs(inst, exist_ok=True)
+    rd_in = os.path.join(inst, "runs", "c")
+    code, j = cli("check", hooks_json, "start", "--install", inst, "--run-dir", rd_in)
+    ok(code == 5 and not os.path.exists(rd_in), "check --run-dir inside the install: refused (exit 5), nothing written",
+       cli.err)
+
+    # ---- hook run: the refusals, then a clean block and a failing one
+    mark_put = os.path.join(tmp, "putin.ran")
+    os.environ["GRBH_PUTIN"] = mark_put
+    saved = {k: list(v) for k, v in GUARD_NAMES.items()}
+    try:
+        GUARD_NAMES["grb"], GUARD_NAMES["atk"] = list(nosuch), list(nosuch)
+        rd = os.path.join(tmp, "run_nogrant")
+        code, j = cli("hook", "run", hooks_json, "putin", "--run-dir", rd)
+        ok(code == 5 and "--granted" in (j.get("error") or "") and not os.path.exists(rd) and not os.path.exists(mark_put),
+           "hook run without --granted: refused (exit 5), nothing written or run", cli.err)
+        GUARD_NAMES["grb"] = [me_img]
+        rd = os.path.join(tmp, "run_grb")
+        code, j = cli("hook", "run", hooks_json, "takeout", "--granted", "selftest", "--run-dir", rd)
+        ok(code == 5 and "GRB is running" in (j.get("error") or "") and isinstance(j.get("pid"), int)
+           and not os.path.exists(rd), "hook run with a game alive: refused (exit 5), its pid in the JSON", cli.err)
+        GUARD_NAMES["grb"], GUARD_NAMES["atk"] = list(nosuch), [me_img]
+        rd = os.path.join(tmp, "run_atk")
+        code, j = cli("hook", "run", hooks_json, "putin", "--granted", "selftest", "--run-dir", rd)
+        ok(code == 5 and "AnvilToolkit" in (j.get("error") or "") and not os.path.exists(rd),
+           "hook run with ATK alive: refused (exit 5)", cli.err)
+        GUARD_NAMES["atk"] = list(nosuch)
+        code, j = cli("hook", "run", hooks_json, "putin", "--granted", "selftest", "--install", inst,
+                      "--run-dir", os.path.join(inst, "runs", "h"))
+        ok(code == 5 and not os.path.exists(os.path.join(inst, "runs")) and not os.path.exists(mark_put),
+           "hook run --run-dir inside the install: refused (exit 5)", cli.err)
+        rd = os.path.join(tmp, "run_putin")
+        code, j = cli("hook", "run", hooks_json, "putin", "--granted", "selftest", "--run-dir", rd)
+        ok(code == 0 and j.get("hook") == "putin" and j.get("exit_code") == 0 and j.get("sha256") == pin_put
+           and j.get("run_dir") == os.path.abspath(rd) and j.get("granted") == "selftest"
+           and os.path.isfile(j.get("script") or "") and os.path.dirname(j["script"]) == j["run_dir"]
+           and os.path.isfile(j.get("log") or "") and os.path.exists(mark_put),
+           "hook run putin: exit 0, the block ran, script and log in --run-dir", cli.err)
+        rd = os.path.join(tmp, "run_fail")
+        code, j = cli("hook", "run", fail_json, "takeout", "--granted", "selftest", "--run-dir", rd)
+        ok(code == 1 and j.get("exit_code") == 3 and "exited 3" in (j.get("error") or ""),
+           "hook run: a block that exits 3 -> exit 1, exit_code 3", cli.err)
+    finally:
+        GUARD_NAMES.clear()
+        GUARD_NAMES.update(saved)
+
+    # ---- watch: the refusals and the exit codes that need no process
+    absent = _absent_pid() if IS_WIN else 999996
+    if IS_WIN:
+        rd = os.path.join(tmp, "run_w_absent")
+        code, j = cli("watch", "--pid", absent, "--until", "exit", "--run-dir", rd)
+        ok(code == 3 and j.get("pid") == absent and "no process" in (j.get("error") or "") and not os.path.exists(rd),
+           "watch --pid with no such process: exit 3, nothing watched or written", cli.err)
+        rd = os.path.join(tmp, "run_w_denied")
+        code, j = cli("watch", "--pid", 0, "--until", "exit", "--run-dir", rd)
+        ok(code == 3 and "access denied" in (j.get("error") or "") and not os.path.exists(rd),
+           "watch --pid on a process it can't open (pid 0): exit 3, access denied", cli.err)
+        rd = os.path.join(tmp, "run_w_nogrant")
+        code, j = cli("watch", "--pid", absent, "--kill-on-hang", "--run-dir", rd)
+        ok(code == 5 and "--granted" in (j.get("error") or "") and not os.path.exists(rd),
+           "watch --kill-on-hang without --granted: refused (exit 5)", cli.err)
+        code, j = cli("watch", "--pid", absent, "--launch", "steam")
+        ok(code == 2, "watch --pid with --launch steam: a usage error (exit 2)", cli.err)
+        code, j = cli("watch", "--pid", absent, "--granted", "selftest", "--install", inst,
+                      "--run-dir", os.path.join(inst, "runs", "w"))
+        ok(code == 5 and not os.path.exists(os.path.join(inst, "runs")),
+           "watch --run-dir inside the install: refused (exit 5)", cli.err)
+    ok(watch_exit("reached", "world") == 0 and watch_exit("reached", "menu") == 0
+       and watch_exit("exited", "exit") == 0 and watch_exit("exited", "world") == 1
+       and all(watch_exit(o, "exit") == 1 for o in ("hang", "crash", "exited-before-game", "timeout"))
+       and watch_exit("no-process", "world") == 3,
+       "watch exit codes: 0 reached / clean exit under --until exit, 1 hang crash exit timeout, 3 no process")
+
+    # ---- usage errors (2) and an internal error (4)
+    for argv, what in ((("hook", "show"), "hook show without its arguments"),
+                       (("hook", "run", hooks_json, "nobody"), "an unknown hook name"),
+                       (("check", hooks_json, "bogus"), "an unknown check stage"),
+                       (("check", hooks_json, "start", "--no-such-flag"), "an unknown flag"),
+                       (("hook", "show", os.path.join(tmp, "missing.hooks.json"), "putin"), "a hooks file that isn't there"),
+                       ((), "no command at all")):
+        code, j = cli(*argv)
+        ok(code == 2 and j.get("error"), f"usage error, {what}: exit 2 with the JSON", cli.err)
+    keep = COMMANDS["hook show"]
+    COMMANDS["hook show"] = lambda a, out: 1 // 0
+    try:
+        code, j = cli("hook", "show", hooks_json, "putin")
+    finally:
+        COMMANDS["hook show"] = keep
+    ok(code == 4 and "ZeroDivisionError" in (j.get("error") or "") and "Traceback" in cli.err,
+       "an internal error: exit 4, the JSON still printed, the traceback on stderr", cli.err)
+
+    # ---- the real stdout of a child interpreter (CREATE_NO_WINDOW: no window)
+    code, j, raw, err = child("hook", "show", hooks_json, "putin")
+    ok(code == 0 and isinstance(j, dict) and j.get("ok") is True and raw.strip().count(b"\n") == 0
+       and raw.isascii() and "--- script" in err,
+       "a child process: stdout is one JSON object on one line (ASCII-escaped), the human lines on stderr", err)
+    code, j, raw, err = child("check", hooks_json, "bogus")
+    ok(code == 2 and isinstance(j, dict) and j.get("ok") is False and j.get("error") and "usage" in err,
+       "a child process: an argparse error is one JSON object, exit 2, the usage on stderr", err)
+    code, j, raw, err = child("--help")
+    ok(code == 0 and isinstance(j, dict) and j.get("cmd") == "help" and "usage" in err.lower(),
+       "a child process: --help prints to stderr, exit 0, JSON on stdout", err)
+
+
+def selftest(no_windows=False):
+    """[{name, ok}] for every check. no_windows: only the checks that start no process with a
+    window and capture nothing (the unit checks, hooks, the JSON contract, the refusals)."""
+    checks = []
+
+    def ok(cond, what, why=None):
+        cond = bool(cond)
+        say(f"  {'ok  ' if cond else 'FAIL'} {what}")
+        if not cond and why:
+            say("       " + "\n       ".join(str(why).rstrip().splitlines()[-12:]))
+        checks.append({"name": what, "ok": cond})
+        return cond
+
+    seen = []
+
+    def cli(*argv):
+        """run_cli in this process, its human lines kept in cli.err (shown when a check fails)."""
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code, j = run_cli([str(x) for x in argv])
+        cli.err = buf.getvalue()
+        seen.append((argv, code, j))
+        return code, j
+
+    cli.err = ""
+    me = os.path.abspath(__file__)
+
+    def child(*argv):
+        p = subprocess.run([sys.executable, me] + [str(x) for x in argv], capture_output=True,
+                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=120)
+        try:
+            j = json.loads(p.stdout.decode("utf-8"))
+        except ValueError:
+            j = None
+        return p.returncode, j, p.stdout, p.stderr.decode("utf-8", "replace")
+
+    def shapes(where):
+        bad = [f"{' '.join(str(x) for x in argv)} -> {code}" for argv, code, j in seen if not _contract_shape(code, j)]
+        ok(not bad, f"{where}: every JSON carries the common keys, ok exactly when exit 0, a one-line error "
+                    f"exactly when not ({len(seen)} commands)", "\n".join(bad))
+        seen.clear()
 
     tmp = tempfile.mkdtemp(prefix="grb_harness_selftest_")
+    stand_ins = []
     try:
-        print("unit checks")
+        say("unit checks")
         # PNG round trip
         w, h = 7, 3
         bgra = b"".join(bytes([x * 30 % 256, y * 80 % 256, (x + y) * 20 % 256, 0]) for y in range(h) for x in range(w))
@@ -1715,17 +2386,18 @@ def selftest():
            "api_r1_log: the pid of a launch line is parsed")
         # guards
         ok(kill_command("GRB.exe", 5) == ["taskkill", "/F", "/T", "/IM", "GRB.exe"] and
-           kill_command("python.exe", 5) == ["taskkill", "/F", "/T", "/PID", "5"],
-           "the game is killed by image name; anything else only by pid")
+           kill_command("python.exe", 5) == ["taskkill", "/F", "/T", "/PID", "5"] and
+           kill_command("GRB.exe", 5, by_pid=True) == ["taskkill", "/F", "/T", "/PID", "5"],
+           "the game is killed by image name, anything else (and any watch --pid) only by pid")
         try:
             guard_run_dir(os.path.join(tmp, "inst", "runs", "x"), os.path.join(tmp, "inst"))
             ok(False, "a run folder inside the install is refused")
-        except SystemExit:
+        except Refused:
             ok(True, "a run folder inside the install is refused")
         try:
             guard_run_dir(os.path.join(REPO, "runs"), None)
             ok(False, "a run folder inside the repo is refused")
-        except SystemExit:
+        except Refused:
             ok(True, "a run folder inside the repo is refused")
         prof = os.environ.get("USERPROFILE", "")
         ok(not prof or "<user>" in scrub(prof + r"\AppData\Local\Temp"), "reports write C:\\Users\\<user>")
@@ -1733,19 +2405,25 @@ def selftest():
         try:
             cmd_watch(_ns(launch="steam", granted=None), log=lambda s: None)
             ok(False, "a launch without --granted is refused")
-        except SystemExit as e:
+        except Refused as e:
             ok("--granted" in str(e), "a launch without --granted is refused")
 
+        say("hooks schema 2 and the JSON contract (no windows, no capture)")
+        _selftest_contract(ok, cli, child, tmp, md, rb, spec, hooks_json)
+        shapes("contract checks")
+        if no_windows:
+            say("--no-windows: the stand-in scenarios, watch --pid on a stand-in and probe are left to the full selftest")
+            return checks
         if not IS_WIN:
-            print("end-to-end scenarios need Windows; skipped")
-            return fails
+            say("end-to-end scenarios need Windows; skipped")
+            return checks
         # ---- end to end, against a stand-in process
-        print("end-to-end (stand-in windows flash in the top-left corner for ~20 s; they never take focus)")
+        say("end-to-end (stand-in windows sit past the right edge of the virtual screen, out of sight; "
+            "they never take focus; capture is PrintWindow only)")
         fast = dict(interval=0.4, splash_timeout=4.0, boot_timeout=25.0, load_timeout=20.0, hung=2.0, stall=3.0,
                     settle_secs=2.0, settle_bytes=1 << 20, resume_bytes=10 << 20, boot_min_read=20 << 20,
                     world_min_read=60 << 20, shot_every=3.0, max_seconds=30.0, handoff_grace=4.0,
-                    launch_timeout=6.0, exe_names=[own_image()], run_root=tmp)
-        me = os.path.abspath(__file__)
+                    launch_timeout=6.0, exe_names=[own_image()], run_root=tmp, capture="printwindow")
 
         def scen(name, **kw):
             args = _ns(**{**fast, **kw})
@@ -1753,8 +2431,8 @@ def selftest():
             args.launch_cmd = [sys.executable, me, "_fakegame", name, "40"]
             args.label = f"st-{name}"
             out = []
-            rep, rd = cmd_watch(args, log=lambda s: out.append(s))
-            return name, rep, rd, out
+            rep, rd, fields = cmd_watch(args, log=lambda s: out.append(s))
+            return name, rep, rd, out, fields
 
         os.environ["GRBH_MARK"] = mark
         jobs = [("menu", dict(until="menu")), ("world", dict(until="world")),
@@ -1768,7 +2446,7 @@ def selftest():
             try:
                 results[n] = scen(n, **kw)
             except BaseException as e:      # noqa: BLE001 — a selftest reports, it doesn't die
-                results[n] = (n, {"outcome": "error", "reason": repr(e)}, None, [])
+                results[n] = (n, {"outcome": "error", "reason": repr(e)}, None, [], {})
 
         for n, kw in jobs:
             th = threading.Thread(target=runner, args=(n, kw))
@@ -1778,6 +2456,7 @@ def selftest():
         for th in threads:
             th.join(90)
         r = {n: {"shots": [], "processes": [], "events": [], **v[1]} for n, v in results.items()}
+        jf = {n: v[4] for n, v in results.items()}
 
         def show(n):
             v = r.get(n, {})
@@ -1786,15 +2465,22 @@ def selftest():
         ok(r["menu"]["outcome"] == "reached" and r["menu"]["furthest_phase"] == "menu?",
            f"menu: splash -> boot -> menu? ({show('menu')})")
         ok(r["menu"].get("phase_at_s", {}).get("splash") is not None, "menu: the splash window was seen first")
-        ok(len(r["menu"]["shots"]) >= 1 and r["menu"]["capture_method"] in ("printwindow", "screen"),
+        ok(len(r["menu"]["shots"]) >= 1 and r["menu"]["capture_method"] == "printwindow",
            f"menu: screenshots written ({len(r['menu']['shots'])}, via {r['menu']['capture_method']})")
+        lumas = []
+        if results["menu"][2]:
+            try:
+                lumas = [json.loads(l)["luma"] for l in open(os.path.join(results["menu"][2], "shots.jsonl"), encoding="utf-8")]
+            except OSError:
+                pass
+        ok(any(x > 1 for x in lumas), f"menu: PrintWindow renders the off-screen stand-in (not black; luma {lumas[:4]})")
         ok(r["world"]["outcome"] == "reached" and r["world"]["furthest_phase"] == "world?",
            f"world: menu? -> loading -> world? ({show('world')})")
         sh = r["splash-hang"]
         ok(sh["outcome"] == "hang" and sh["reason"].startswith("splash-timeout"), f"splash hang ({show('splash-hang')})")
         ok(bool(sh.get("kill")) and sh["kill"]["gone_after_s"] is not None, "splash hang: killed by pid, process gone")
         ok(any(hk["name"] == "takeout" and hk["exit"] == 0 for hk in sh.get("hooks", [])) and os.path.exists(mark),
-           "splash hang: the take-out hook ran from the runbook block after the kill")
+           "splash hang: both pins verified, the take-out hook ran from the runbook block after the kill")
         ok(any(c["ok"] for c in sh.get("checks", [])), "splash hang: the end checks ran after the take-out")
         ok(r["not-responding"]["outcome"] == "hang" and r["not-responding"]["reason"].startswith("not-responding"),
            f"not responding ({show('not-responding')})")
@@ -1805,43 +2491,124 @@ def selftest():
         ok(ho["outcome"] == "reached" and len(ho["processes"]) >= 2 and ho["processes"][0]["exit_code"] == 0
            and any("hand-off" in x for _, x in ho["events"]),
            f"hand-off: the first process exits, the second is followed ({show('handoff')})")
-        np_rep, _ = cmd_watch(_ns(**{**fast, "exe_names": ["no_such_game_123.exe"], "label": "st-noproc",
-                                     "granted": None}), log=lambda s: None)
-        ok(np_rep["outcome"] == "no-process", f"no process: {np_rep['outcome']} — {np_rep['reason']}")
+        # the contract's JSON for these runs
+        m, s, c = jf.get("menu", {}), jf.get("splash-hang", {}), jf.get("crash", {})
+        ok(watch_exit(m.get("outcome"), "menu") == 0 and m.get("alive") is True and m.get("shots", 0) >= 1
+           and os.path.isfile(m.get("report") or "") and m.get("phase") == "menu?" and isinstance(m.get("pid"), int),
+           "watch JSON, reached: exit 0, alive, shots counted, report.json path, pid")
+        ok(watch_exit(s.get("outcome"), "exit") == 1 and s.get("hang_rule") == "splash-timeout" and s.get("killed") is True
+           and s.get("alive") is False and len(s.get("hooks", [])) == 1,
+           "watch JSON, hang: exit 1, hang_rule, killed, not alive, the take-out listed")
+        ok(watch_exit(c.get("outcome"), "exit") == 1 and c.get("exit_code") == 0xC0000005 and c.get("hang_rule") is None,
+           "watch JSON, crash: exit 1, the game's exit code 0xC0000005")
+        np_rep, _, np_f = cmd_watch(_ns(**{**fast, "exe_names": ["no_such_game_123.exe"], "label": "st-noproc",
+                                           "granted": None}), log=lambda s: None)
+        ok(np_rep["outcome"] == "no-process" and watch_exit(np_f["outcome"], "exit") == 3,
+           f"no process: {np_rep['outcome']} -> exit 3 — {np_rep['reason']}")
         rdir = results["menu"][2]
-        ok(os.path.exists(os.path.join(rdir, "report.md")) and os.path.exists(os.path.join(rdir, "samples.jsonl")),
+        ok(rdir and os.path.exists(os.path.join(rdir, "report.md")) and os.path.exists(os.path.join(rdir, "samples.jsonl")),
            "report.md and samples.jsonl written")
         refs_path = os.path.join(tmp, "refs.json")
-        cmd_ref(argparse.Namespace(refs=refs_path, label="menu", run_dir=rdir, shot=r["menu"]["shots"][-1]))
-        ok(json.load(open(refs_path))["refs"][0]["label"] == "menu", "ref add: a screenshot becomes a reference")
+        if rdir and r["menu"]["shots"]:
+            cmd_ref(argparse.Namespace(refs=refs_path, label="menu", run_dir=rdir, shot=r["menu"]["shots"][-1]), {})
+        ok(os.path.exists(refs_path) and json.load(open(refs_path))["refs"][0]["label"] == "menu",
+           "ref add: a screenshot becomes a reference")
         for n, v in results.items():
-            if v[1].get("outcome") == "error" or any(f.startswith(n) for f in fails):
-                print(f"--- {n} watch log (last lines)")
-                print("\n".join(v[3][-12:]))
+            if v[1].get("outcome") == "error" or any(c_["name"].startswith(n) and not c_["ok"] for c_ in checks):
+                say(f"--- {n} watch log (last lines)")
+                say("\n".join(v[3][-12:]))
         # stand-ins that were left running (the "reached" runs leave the game up, as a real run does)
         ours = {x["pid"] for v in results.values() for x in v[1].get("processes", [])}
         alive = {p for p, _, _ in list_processes()} & ours
         for p in alive:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p)], capture_output=True)
-        return fails
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p)], capture_output=True, creationflags=NO_WINDOW)
+
+        # ---- watch --pid through the CLI, on stand-ins it did not start
+        say("watch --pid on stand-ins (off-screen)")
+
+        def stand_in(scenario, life):
+            p = subprocess.Popen([sys.executable, me, "_fakegame", scenario, str(life)],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            stand_ins.append(p)
+            return p
+
+        late = stand_in("world", 60)            # attached ~15 s later, long past its reads
+        quick = stand_in("menu", 12)            # exits by itself (code 0) after 12 s
+        fastcli = ["--interval", "0.4", "--splash-timeout", "4", "--boot-timeout", "25", "--load-timeout", "20",
+                   "--hung", "2", "--stall", "3", "--settle-secs", "2", "--settle-mb", "1", "--resume-mb", "10",
+                   "--boot-min-mb", "20", "--world-min-mb", "60", "--shot-every", "3", "--capture", "printwindow"]
+        code, j = cli("watch", "--pid", quick.pid, "--until", "exit", "--kill-on-hang", "--granted", "selftest",
+                      "--max-minutes", "1", "--run-dir", os.path.join(tmp, "run_pid_exit"), *fastcli)
+        ok(code == 0 and j.get("outcome") == "exited" and j.get("pid") == quick.pid and j.get("exit_code") == 0
+           and j.get("killed") is False and j.get("shots", 0) >= 1 and os.path.isfile(j.get("report") or ""),
+           f"watch --pid --until exit: the stand-in exits cleanly -> exit 0 ({j.get('outcome')}: {j.get('reason')})",
+           cli.err)
+        code, j = cli("watch", "--pid", late.pid, "--until", "world", "--run-dir", os.path.join(tmp, "run_pid_late"),
+                      *fastcli, "--world-min-mb", "20")
+        ok(code == 0 and j.get("outcome") == "reached" and j.get("phase") == "world?" and j.get("alive") is True,
+           f"watch --pid on a game already past the world threshold: world? at once, no start-up timeout "
+           f"({j.get('outcome')}: {j.get('reason')})", cli.err)
+        code, j = cli("watch", "--pid", late.pid, "--until", "exit", "--max-minutes", "0.1",
+                      "--run-dir", os.path.join(tmp, "run_pid_timeout"), *fastcli)
+        ok(code == 1 and j.get("outcome") == "timeout" and j.get("alive") is True and j.get("killed") is False,
+           f"watch --pid --max-minutes: outcome timeout, exit 1, the game left alive ({j.get('outcome')})", cli.err)
+        # ---- probe, against a stand-in install folder
+        fake_inst = os.path.join(tmp, "fake_install")
+        os.makedirs(fake_inst, exist_ok=True)
+        with open(os.path.join(fake_inst, "GRB.exe"), "wb") as f:
+            f.write(b"MZ")
+        code, j = cli("probe", "--install", fake_inst)
+        ok(code == 0 and j.get("install") == os.path.abspath(fake_inst) and j.get("build") == {"ok": False, "found": None}
+           and isinstance(j.get("running", {}).get("grb"), list) and isinstance(j.get("running", {}).get("atk"), list),
+           "probe: exit 0, install, build {ok, found}, running {grb, atk}", cli.err)
+        shapes("end-to-end CLI")
+        return checks
     finally:
         os.environ.pop("GRBH_MARK", None)
+        os.environ.pop("GRBH_PUTIN", None)
+        for p in stand_ins:
+            if p.poll() is None:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, creationflags=NO_WINDOW)
         time.sleep(0.5)
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 # =========================================================================== main
 
+class _ParserExit(Exception):
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse that raises instead of exiting, so a usage error still ends in the JSON (exit 2)
+    and --help in one too (exit 0). Its text goes to stderr."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        raise Usage(f"{self.prog}: {message}")
+
+    def exit(self, status=0, message=None):
+        if message:
+            say(message, end="")
+        raise _ParserExit(status)
+
+
 def parse(argv):
-    ap = argparse.ArgumentParser(description="Launch or attach to GRB, watch it load, sort the outcome.",
-                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap = _Parser(prog="grb_launch_watch.py",
+                 description="Launch or attach to GRB, watch it load, sort the outcome.",
+                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--no-windows", action="store_true",
+                    help="with --selftest: only the checks that start no windowed process and capture nothing")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("probe")
     p.add_argument("--install")
     w = sub.add_parser("watch")
-    w.add_argument("--label", required=True)
+    w.add_argument("--label")
     w.add_argument("--launch", choices=("none", "steam", "exe"), default="none")
+    w.add_argument("--pid", type=int, help="watch exactly this process: no search by name, no hand-off")
     w.add_argument("--granted")
     w.add_argument("--kill-on-hang", action="store_true")
     w.add_argument("--hooks")
@@ -1851,6 +2618,7 @@ def parse(argv):
     w.add_argument("--refs")
     w.add_argument("--ref-bits", type=int, default=28)
     w.add_argument("--run-root")
+    w.add_argument("--run-dir", help="use exactly this folder (created) instead of <run-root>\\<stamp>_<label>")
     w.add_argument("--install")
     w.add_argument("--capture", choices=("auto", "printwindow", "screen"), default="auto")
     w.add_argument("--strict-build", action="store_true")
@@ -1863,57 +2631,118 @@ def parse(argv):
     for name, default in (("settle-mb", 2), ("resume-mb", 50), ("boot-min-mb", 200), ("world-min-mb", 1536)):
         w.add_argument("--" + name, type=int, default=default)
     h = sub.add_parser("hook")
-    h.add_argument("action", choices=("show", "pin"))
+    h.add_argument("action", choices=("show", "pin", "run"))
     h.add_argument("hooks")
-    h.add_argument("name", nargs="?")
+    h.add_argument("name", choices=HOOK_NAMES)
+    h.add_argument("--granted", help="run: who said yes, when")
+    h.add_argument("--run-dir", help="run: use exactly this folder (created) for the script and its log")
+    h.add_argument("--run-root")
+    h.add_argument("--install")
     c = sub.add_parser("check")
     c.add_argument("hooks")
-    c.add_argument("phase", choices=("launch", "end"))
+    c.add_argument("stage", choices=CHECK_STAGES)
+    c.add_argument("--run-dir", help="write the check log into this folder (created)")
+    c.add_argument("--install")
     r = sub.add_parser("ref")
     r.add_argument("action", choices=("add",))
     r.add_argument("refs")
     r.add_argument("label")
     r.add_argument("run_dir")
     r.add_argument("shot")
-    sub.add_parser("_fakegame").add_argument("scenario")
-    return ap.parse_known_args(argv)
+    fg = sub.add_parser("_fakegame")
+    fg.add_argument("scenario")
+    fg.add_argument("life", nargs="?")
+    return ap.parse_args(argv)
+
+
+def command_name(a):
+    if a.selftest:
+        return "selftest"
+    if a.cmd in ("hook", "ref"):
+        return f"{a.cmd} {a.action}"
+    return a.cmd or ""
+
+
+def _guess_cmd(argv):
+    """The command named on a command line that may not parse (for the JSON of a usage error)."""
+    if "--selftest" in argv:
+        return "selftest"
+    pos = [x for x in argv if not x.startswith("-")]
+    if not pos:
+        return ""
+    if pos[0] in ("hook", "ref") and len(pos) > 1:
+        return f"{pos[0]} {pos[1]}"
+    return pos[0]
+
+
+COMMANDS = {"probe": cmd_probe, "watch": cli_watch, "hook show": cmd_hook, "hook pin": cmd_hook,
+            "hook run": cmd_hook, "check": cmd_check, "ref add": cmd_ref, "selftest": cli_selftest}
+_CAPPED = []
+
+
+def run_cli(argv):
+    """(exit code, JSON object) for one command line. Prints nothing on stdout: every human line
+    goes to stderr. main() prints the object."""
+    out = {"tool": TOOL, "cmd": _guess_cmd(argv), "contract": CONTRACT, "ok": False, "error": None,
+           "pid": None, "run_dir": None, "granted": None}
+    code = EXIT_INTERNAL
+    with contextlib.redirect_stdout(sys.stderr):
+        try:
+            a = parse(argv)
+            out["cmd"] = command_name(a)
+            out["granted"] = getattr(a, "granted", None)
+            if a.no_windows and not a.selftest:
+                raise Usage("--no-windows goes with --selftest")
+            fn = COMMANDS.get(out["cmd"])
+            if fn is None:
+                say(__doc__)
+                raise Usage("no command given: probe, watch, hook, check, ref add, or --selftest")
+            if not IS_WIN and out["cmd"] not in ("selftest", "hook show", "hook pin"):
+                raise Usage("this tool drives Windows processes and windows; it runs on Windows only")
+            if not _CAPPED:
+                _CAPPED.append(memory_cap(1536))
+            code = fn(a, out)
+        except _ParserExit as e:
+            code = EXIT_OK if not e.status else EXIT_USAGE
+            if code == EXIT_OK:
+                out["cmd"] = "help"
+        except ToolExit as e:
+            code = e.code
+            out.update(e.fields)
+            out["error"] = one_line(e)
+        except KeyboardInterrupt:
+            code = EXIT_INTERNAL
+            out["error"] = "interrupted"
+        except (Exception, SystemExit) as e:      # noqa: BLE001 — the JSON must still be printed
+            traceback.print_exc(file=sys.stderr)
+            code = EXIT_INTERNAL
+            out["error"] = one_line(f"internal error: {type(e).__name__}: {e}")
+    out["ok"] = code == EXIT_OK
+    if out["ok"]:
+        out["error"] = None
+    elif not out["error"]:
+        out["error"] = f"exit {code}"
+    return code, out
+
+
+def emit(obj):
+    """The one JSON object on stdout, last, ASCII-escaped (valid UTF-8 whatever reads it)."""
+    sys.stdout.write(json.dumps(obj, ensure_ascii=True, default=str) + "\n")
+    sys.stdout.flush()
 
 
 def main(argv):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     if len(argv) >= 2 and argv[1] == "_fakegame":
         fake_game(argv[2], float(argv[3]) if len(argv) > 3 else 60.0)
         return 0
-    a, _ = parse(argv[1:])
-    memory_cap(1536)
-    if a.selftest:
-        fails = selftest()
-        print(f"\nselftest: {'PASS' if not fails else 'FAIL'} ({len(fails)} failed)")
-        return 0 if not fails else 1
-    if not IS_WIN:
-        raise SystemExit("this tool drives Windows processes and windows; it runs on Windows only")
-    if a.cmd == "probe":
-        cmd_probe(a)
-    elif a.cmd == "watch":
-        a.settle_bytes, a.resume_bytes = a.settle_mb << 20, a.resume_mb << 20
-        a.boot_min_read, a.world_min_read = a.boot_min_mb << 20, a.world_min_mb << 20
-        a.exe_names, a.descendants_of, a.launch_cmd, a.evidence = list(GAME_NAMES), None, None, None
-        a.ubisoft_dir = ubisoft_dir()
-        a.max_seconds = a.max_minutes * 60
-        rep, _ = cmd_watch(a)
-        return 0 if rep["outcome"] in ("reached", "exited", "timeout") else 2
-    elif a.cmd == "hook":
-        cmd_hook(a)
-    elif a.cmd == "check":
-        cmd_check(a)
-    elif a.cmd == "ref":
-        cmd_ref(a)
-    else:
-        print(__doc__)
-    return 0
+    code, out = run_cli(argv[1:])
+    emit(out)
+    return code
 
 
 if __name__ == "__main__":

@@ -1,11 +1,20 @@
 # The test harness: from "repack, launch, look" to a run the hub can start
 
-> **Status, 2026-12-03:**
-> - **Built:** the design, and a **layer 1 prototype**, [`tools/grb_launch_watch.py`](../tools/grb_launch_watch.py),
->   with lane hook files in [`tools/harness/`](../tools/harness/). The prototype passes its selftest,
->   which drives stand-in processes that open windows of the game's classes.
-> - **Not yet:** nothing here has run against GRB. Layer 2 is a design plus a recon plan for a
->   granted window. Layers 3 and 4 are options only.
+> **Status, 2026-12-03 (later the same day):**
+> - **Four layers, four sessions.** Layers 2, 3 and 4 each have their own session, tool and notes
+>   page. This branch keeps layer 1, the orchestrator and this page. Who owns what, and the JSON /
+>   exit-code contract every tool keeps: [§10](#10-who-builds-what-and-the-interface-contract-v1-pinned-2026-12-03).
+>   The orchestrator's sequence: [§11](#11-the-orchestrator-one-test-end-to-end).
+> - **Built on this branch:**
+>   - layer 1, [`tools/grb_launch_watch.py`](../tools/grb_launch_watch.py);
+>   - the orchestrator, [`tools/grb_harness.py`](../tools/grb_harness.py);
+>   - the hook files and S1a's run spec, in [`tools/harness/`](../tools/harness/).
+>
+>   Both tools pass selftests driven by stand-ins.
+> - **The first real target is lane 2A S1a,** from the saved ATK repack (`S1_repacked\`), so the
+>   put-in needs no ATK.
+> - **Not yet:** nothing here has run against GRB. A live launch goes through the hub's window, with
+>   the maintainer present.
 > - **Decisions:** the maintainer's, listed in [§8](#8-decisions-for-the-maintainer).
 >
 > Every fact about SylDesk below was read from files on 2026-12-03, with no launch and no install
@@ -94,15 +103,17 @@ working set, every 5–10 s.
 
 | Layer | What it does | State |
 | --- | --- | --- |
-| **1 — launch, load, hang** | Launches or attaches. Follows the hand-off. Watches the process, windows, reads, screenshots and the launcher log. Sorts the outcome. Kills on a hang and runs the lane's take-out | **built** (prototype + selftest); untested against GRB |
-| **2 — driving the game** | Synthetic keys to load the save, walk, and open the gear menu or photo mode | design + a recon plan for a granted window ([§4](#4-layer-2--driving-the-game-design-recon-only-in-a-granted-window)) |
-| **3 — a read-only memory probe** | Reads cloth-simulation state, so a cloth test returns a number | design only ([§5](#5-layer-3--a-read-only-memory-probe-design-only)) |
-| **4 — repacking without the GUI** | Takes the last click out of the loop | options only; the maintainer chooses ([§6](#6-layer-4--repacking-without-the-atk-gui-options-only)) |
+| **1 — launch, load, hang** | Launches or attaches. Follows the hand-off. Watches the process, windows, reads, screenshots and the launcher log. Sorts the outcome. Kills on a hang and runs the lane's put-in and take-out hooks | **built** (selftest); untested against GRB |
+| **orchestrator** | Chains pre-flight → put-in → (repack) → launch → probe and drive → quit → take-out → end checks for one test, and writes one report ([§11](#11-the-orchestrator-one-test-end-to-end)) | **built** (selftest on fake tools) |
+| **2 — driving the game** | Synthetic keys, frame capture, a hem-motion metric | its own session, `tools/grb_drive.py`. First sketch here: [§4](#4-layer-2--driving-the-game-design-recon-only-in-a-granted-window) |
+| **3 — a read-only memory probe** | Reads the kilt's cloth state, so a cloth test returns a number | its own session, `tools/grb_memprobe.py`. First sketch: [§5](#5-layer-3--a-read-only-memory-probe-design-only) |
+| **4 — repacking without the GUI** | A headless ATK repack on **copies**, checked against `S1_repacked\` | its own session, `tools/atk_repack.py`. The options it came from: [§6](#6-layer-4--repacking-without-the-atk-gui-options-only) |
 
 ## 3. Layer 1 — the watcher (built)
 
 [`tools/grb_launch_watch.py`](../tools/grb_launch_watch.py) is stdlib plus ctypes. Its docstring
-has the full usage; [`tools/README.md`](../tools/README.md#-grb_launch_watchpy--launch-grb-watch-it-load-sort-the-outcome) has a walkthrough.
+has the full usage. Its commands and JSON keys, as the orchestrator calls them, are in
+[§10.2](#102-what-the-orchestrator-calls).
 
 ### 3.1 What it watches, from outside the process
 
@@ -182,31 +193,45 @@ vanilla run exists to collect these.**
 
 ### 3.5 Hooks: wrapping the runbooks, not rewriting them
 
-A lane's take-out stays the text the maintainer already reviewed in its runbook. The hooks file
-([`tools/harness/lane2a.hooks.json`](../tools/harness/lane2a.hooks.json),
-[`lane4.hooks.json`](../tools/harness/lane4.hooks.json)) names three things:
+A lane's put-in and take-out stay the text the maintainer already reviewed in its runbook. The hooks
+file ([`tools/harness/lane2a-s1.hooks.json`](../tools/harness/lane2a-s1.hooks.json),
+[`lane2a.hooks.json`](../tools/harness/lane2a.hooks.json),
+[`lane4.hooks.json`](../tools/harness/lane4.hooks.json); schema in [§10.3](#103-the-hooks-file-schema-2))
+names three things:
 - **where the block lives**: a heading, a block index, and a prelude of the runbook's own `$VAR = …`
   lines;
 - **the SHA-256 it was pinned at**;
 - **the checks**, which are SHA-256 and `forge_inspect.py --folder` (exit 0 = IN SYNC), the same
   checks the runbooks run by hand.
 
-| Lane | Take-out block | Prelude | Checks |
+| Lane | Hook block | Prelude | Checks |
 | --- | --- | --- | --- |
-| 2A | `D:\GRB_Backups\2026-11-30_lane2a\README.md`, *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
+| 2A, S1 (`lane2a-s1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\S1_repacked\README.md`, its one block. It copies the two forges as ATK repacked them on 2026-12-03 and keeps both unpack folders in step. **Take-out:** the lane README's *Take a test out* | the lane README's *Variables* block (`prelude.runbook`, one folder up) | start: both vanilla forges, both IN SYNC. Launch: S1's forges `69B41D46…5BA5` and `EBAFF45E…7AB4`, IN SYNC at 2,411 and 117. End: as the 2A row |
+| 2A (`lane2a`, a put-in through ATK's GUI) | *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
 | 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9) |
 
-- **Pinned 2026-12-03:** lane 2A at `940B654B…5522`, lane 4 at `4985E209…8C7F`. The session that
-  wrote the harness pinned them after comparing `hook show`'s output line by line with both runbooks.
-  **The hub re-reads `hook show` before the first live run.**
+- **Pinned 2026-12-03:**
+
+  | Hook | Pin |
+  | --- | --- |
+  | lane 2A take-out | `940B654B…5522`, re-checked against the README later that day |
+  | S1's put-in | `40072D61…F47C` |
+  | lane 4 take-out | `4985E209…8C7F`, the same on main's `next-session.md` at `6cd01a8` |
+
+  The session that wrote the harness pinned them after reading each extracted script line by line
+  against its runbook. **The hub re-reads `hook show` before the first live run.**
 - **If a runbook block changes, the hook refuses** until it is re-reviewed and re-pinned. Lane 2A's
   README says to rename `114_-_` if the fresh unpack numbers the table differently; doing that changes
   the pin, by design.
 - **The pin is checked before the launch,** so a run never starts without a working undo.
 - **The take-out runs only when no `GRB.exe` is alive.** It runs from the repo root, as the runbooks
   assume. Its script and output are saved in the run folder.
-- **The put-in is not a hook.** It ends in an ATK GUI repack (layer 4), so the hub and the maintainer
-  run it as today, and the watcher's launch checks confirm that the repack landed.
+- **The put-in is a hook when it is file copies.** S1's is: the forges ATK already repacked are
+  copied in. A put-in that ends in ATK's GUI repack (the plain `lane2a` file) stays with the hub and
+  the maintainer, and the launch checks confirm the repack landed. Layer 4 may later make that a step
+  too, on copies.
+- **A put-in runs only from the start state** (`checks.start`, the vanilla hashes and IN SYNC), with
+  no `GRB.exe` and no `AnvilToolkit.exe` alive.
 
 ### 3.6 Guards
 
@@ -229,33 +254,58 @@ A lane's take-out stays the text the maintainer already reviewed in its runbook.
 
 ### 3.7 What a lane 2A run would look like
 
-The hub's window is granted, the maintainer says yes, and both are present.
+**S1a asks one question:** with the kilt's cloth gravity reversed, does the hem ride up or float (the
+modified cloth took effect), or hang normally (it didn't)? A hang at the splash or the load is an
+answer too: the lane README then sends the next test to C0.
 
-1. **Put-in and repack, as today:** the README's *Put a test in* block, then the repack in ATK.
-2. **Start the watch in the background.** A run outlives a 10-minute tool call.
+The hub's window is granted, the maintainer says yes, and both are present. The hub starts one
+command in the background, because a run outlives a 10-minute tool call:
 
-   ```powershell
-   python tools\grb_launch_watch.py watch --label S1a --launch steam --granted "hub window <time>, maintainer yes" --kill-on-hang --hooks tools\harness\lane2a.hooks.json --refs <refs.json>
-   ```
+```powershell
+python tools\grb_harness.py run tools\harness\s1a.run.json --granted "hub window <time>, maintainer yes"
+```
 
-   The pre-flight then:
-   - checks the pin;
-   - checks that ATK and GRB are closed;
-   - checks the build string;
-   - runs the launch checks (both IN SYNC).
+It runs [§11](#11-the-orchestrator-one-test-end-to-end)'s sequence with
+[`lane2a-s1.hooks.json`](../tools/harness/lane2a-s1.hooks.json) and
+[`s1a.run.json`](../tools/harness/s1a.run.json):
 
-   Then it launches.
-3. **The maintainer plays.** They load the save, wear the kilt and look (layer 2 would take this
-   over), then quit.
-4. **The report sorts the outcome into the README's own table:**
-   - hang at the splash or the boot → `hang` (`splash-timeout`, `boot-timeout`, `frozen`);
-   - hang during the save load → `hang` (`load-timeout`, `not-responding`) or `crash`;
-   - loads → `world?` or `world`, with screenshots.
-5. **After a hang, automatically:** kill, take-out, end checks. **After a normal quit,** the hub runs
-   the take-out (`check … end` verifies it), or passes `--takeout-after exit` to have the watcher do
-   it.
+1. **Pre-flight.**
+   - GRB and ATK are closed.
+   - The build string is the known one.
+   - Both pins match.
+   - The install is vanilla and IN SYNC.
+2. **Put-in:** S1's two forges are copied in, then the launch checks run (S1's hashes, IN SYNC).
+3. **Launch** through Steam. Layer 1 watches until the world has loaded, killing on a hang.
+4. **In the world:**
+   - Layer 3 samples the hem for 40 s while layer 2 walks, sprints and turns.
+   - Until those tools are on this branch, they are skipped as optional. The maintainer then wears the
+     Tactical Kilt (`GEAR125_Kilt`) and looks.
+5. **Quit:** layer 2's quit script, or the maintainer. Layer 1 watches the game exit.
+6. **Take-out and the end checks:** vanilla and IN SYNC again.
+7. **The verdict sorts the outcome into the README's own table:**
+   - a hang at the splash or the boot → `hang` (`splash-timeout`, `boot-timeout`, `frozen`);
+   - a hang during the save load → `hang` (`load-timeout`, `not-responding`) or `crash`;
+   - a load → `rides-up`, `hangs-normally` or `unclear` from layer 3's number. With no number, the
+     verdict is `loaded, needs eyes`, with screenshots.
+
+The thresholds are placeholders until a vanilla calibration run measures a normal hem.
 
 ### 3.8 Verified by the selftest vs untested
+
+> **Updated later on 2026-12-03, after the contract work:**
+> - **`--selftest --no-windows`: 60 checks, all pass.** They cover the units, every command's JSON
+>   and exit codes, schema-2 hooks with an outside prelude, pin refusals and `check start`. Nothing
+>   opens a window or captures.
+> - **The stand-in scenarios below are rewritten and not yet re-run.** They now sit off-screen,
+>   past the right edge of the virtual desktop, and are no longer topmost. They are captured with
+>   `PrintWindow` only. The first version was topmost on the top edge, and the maintainer saw it as
+>   colour blocks across their screen.
+> - **The full selftest waits for a moment with no live window** on the desktop. Until it runs, it is
+>   unconfirmed that `PrintWindow` shows an off-screen window's updates. If it doesn't, two checks
+>   fail and the stand-ins need another approach.
+> - **The orchestrator's selftest: 240 checks on fake tools, all pass,** about 29 s.
+>
+> The 33-check run described next is the first version's.
 
 **Verified (`--selftest`, 33 checks, SylDesk, 2026-12-03).** Stand-in processes register both game
 window classes, read from disk, and then do one thing each:
@@ -289,6 +339,9 @@ Those last checks hash an 831 MB forge and read the unpack folder, which waits f
 window. ATK was open during this session.
 
 ## 4. Layer 2 — driving the game (design; recon only in a granted window)
+
+> **Now its own session's work:** `tools/grb_drive.py` and `meta/notes-harness-input.md`, on their own
+> branch. This section is the first sketch that work started from.
 
 **The goal:** load the save, stand, walk, sprint, stop, and open the gear menu or photo mode, with no
 hands on the keyboard. Then a cloth test's screenshots are taken the same way every time.
@@ -337,6 +390,10 @@ repack; one key per step, screenshots before and after, the maintainer confirmin
 Write the outcome into this section: what works, what doesn't, and how often a run needed a human.
 
 ## 5. Layer 3 — a read-only memory probe (design only)
+
+> **Now its own session's work:** `tools/grb_memprobe.py` and `meta/notes-harness-memory.md`, on their
+> own branch. Its CLI, as pinned, is in [§10.2](#102-what-the-orchestrator-calls). This section is
+> the first sketch.
 
 **The goal:** a cloth test returns a number, not a judgement. For STEP 1: how far the kilt hem sits
 above or below where vanilla's does.
@@ -389,6 +446,11 @@ needs a camera that lands in the same place every time.
 
 ## 6. Layer 4 — repacking without the ATK GUI (options only)
 
+> **Chosen on 2026-12-03:** a headless ATK unpack and repack **on copies**, checked against
+> `S1_repacked\`. Its own session builds it: `tools/atk_repack.py` and `meta/notes-harness-repack.md`,
+> on their own branch. That is option (a) below, kept off the live forge, which was the condition
+> the recommendation set. The table is kept as the reasoning that led there.
+
 The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 
 | | (a) `atk_bridge.py` drives ATK's repack headlessly | (b) our own forge writer | (c) keep the GUI |
@@ -410,8 +472,10 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
    (`--granted`). One test in the install at a time, in the [keyboard order](next-session.md#keyboard-order-across-lanes-set-2026-12-01).
 2. **Never during an ATK session.** A forge edited while the game launched was read corrupt
    (2026-07-02).
-3. **The tool itself never writes to the install.** The only install writes are the lane's own
-   take-out, verbatim from its runbook and pinned.
+3. **The tools themselves never write to the install.** The only install writes are the lane's own
+   put-in and take-out, verbatim from its runbook and pinned. A put-in runs only from the verified
+   start state, and once it has run, every path ends in the take-out
+   ([§11](#11-the-orchestrator-one-test-end-to-end)).
 4. **Kill by image name only for the game.** It never runs `taskkill /IM python.exe`.
 5. **Take-out only with no game process alive.** End checks after every take-out.
 6. **Run folders stay out of the install and the repo.** Reports write `C:\Users\<user>`.
@@ -430,25 +494,283 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 | **Window mode** | keep `WindowMode=0`, 1584×861 · borderless · exclusive fullscreen | keep windowed. Capture needs it, and the last launch already ran that way |
 | **ReShade during tests** | keep (it has been in the process since 2025) · disable (moving `dxgi.dll` is an install write) | keep it, and note it in reports |
 | **Where run folders live** | `%LOCALAPPDATA%\grb_harness\runs\` · `D:\GRB_Backups\harness-runs\` | either. `D:` keeps them next to the staging |
-| **Layer 2** | a 20-minute recon window (§4) · not now | after the calibration run, with a test save prepared (kilt on) |
-| **Layer 3** | go / no-go | pair it with lane 5's CE recon, which needs the same scans |
-| **Layer 4** | (a) · (b) · (c) | (c) now, then (b) ([§6](#6-layer-4--repacking-without-the-atk-gui-options-only)) |
+| **Layers 2–4** | — | **decided 2026-12-03:** each has its own session ([§10](#10-who-builds-what-and-the-interface-contract-v1-pinned-2026-12-03)). Layer 4 is a headless ATK repack on copies |
+| **The verdict's thresholds** | placeholders · calibrated | calibrate on a vanilla run first: layer 3's hem number with the kilt worn, unmodded |
+| **Ending a normal run** | layer 2 quits the game · the maintainer quits · the harness kills it | layer 2 or the maintainer. The harness kills only on a hang |
+| **A put-in from a fresh headless repack** | allowed, as a pinned hook under `--granted` · put-ins copy only saved forges the maintainer has seen, such as `S1_repacked\` | no recommendation yet. S1a doesn't need it. Layer 4's notes page holds the same question as its decision point 1 |
 
 ## 9. Next, in order
 
-1. **The hub re-reads both hooks with `hook show`.** This needs no window.
-2. **The calibration run** (needs a hub window and the maintainer; vanilla; attach):
+1. **The hub re-reads every hook with `hook show`,** and the S1a plan with
+   `grb_harness.py plan tools\harness\s1a.run.json`. Neither needs a window.
+2. **Merge the four layer branches.** The orchestrator skips layers 2–4 as optional until their tools
+   are here.
+3. **The calibration run** (needs a hub window and the maintainer; vanilla; attach):
 
    ```powershell
    python tools\grb_launch_watch.py watch --label calibration
    ```
 
-   The maintainer loads the save, plays a minute, and quits. Then label the menu, world and loading
-   screenshots with `ref add`, and compare the measured curves with [§1.2](#12-the-signatures-of-past-runs-research-log-2026-10-09-and-2026-10-10).
-   Adjust the defaults if they disagree.
-3. **Lane 2A S1a with the harness** ([§3.7](#37-what-a-lane-2a-run-would-look-like)).
-4. **The layer 2 recon window** (§4), then a key script for the kilt test.
-5. **Layer 3**, after lane 5's CE recon has found the player position.
+   The maintainer loads the save, wears the kilt, walks a minute, and quits. Then:
+   - label the menu, world and loading screenshots with `ref add`;
+   - compare the measured curves with [§1.2](#12-the-signatures-of-past-runs-research-log-2026-10-09-and-2026-10-10),
+     and adjust the defaults if they disagree;
+   - if layer 3 is ready, take its vanilla hem number for the verdict's thresholds;
+  - if layer 2 is ready, save its camera baseline from a `kilt-motion` run at the same scale. `hem`
+    refuses frames of a different size.
+4. **Lane 2A S1a with the harness** ([§3.7](#37-what-a-lane-2a-run-would-look-like)).
+
+## 10. Who builds what, and the interface contract (v1, pinned 2026-12-03)
+
+From 2026-12-03 each layer has its own session and branch. This page stays the overall design, and
+each layer keeps its own notes page:
+
+| Layer | Tool | Notes page | Merged? |
+| --- | --- | --- | --- |
+| 1, launch and watch | `tools/grb_launch_watch.py` | this page, §1–§3 | this branch |
+| orchestrator | `tools/grb_harness.py` | this page, §11 | this branch |
+| 2, input, frame capture, hem-motion metric | `tools/grb_drive.py` | `meta/notes-harness-input.md` | not yet |
+| 3, read-only memory probe for the kilt | `tools/grb_memprobe.py` | `meta/notes-harness-memory.md` | not yet |
+| 4, headless ATK repack on copies | `tools/atk_repack.py` | `meta/notes-harness-repack.md` | not yet |
+
+The notes pages and tools of layers 2–4 land with their own branches. §4–§6 above were this page's
+first sketches; where a notes page disagrees, the notes page wins.
+
+### 10.1 Every tool
+
+- **stdout carries exactly one JSON object,** printed last, in UTF-8. Progress, logs and human
+  summaries go to **stderr**.
+- **Common keys:**
+
+  | Key | Type | Meaning |
+  | --- | --- | --- |
+  | `tool` | str | the tool's file name without `.py` |
+  | `cmd` | str | the subcommand |
+  | `contract` | int | `1` |
+  | `ok` | bool | true exactly when the exit code is 0 |
+  | `error` | str or null | one line saying why it is not ok |
+  | `pid` | int or null | the game process the command looked at |
+  | `run_dir` | str or null | where its files went |
+  | `granted` | str or null | the `--granted` text it ran under |
+
+- **Exit codes:**
+
+  | Code | Meaning |
+  | ---: | --- |
+  | 0 | did what was asked, and the result is positive |
+  | 1 | ran, and the result is negative: a check failed, nothing was found, a hang or crash outcome, an aborted step |
+  | 2 | usage error; nothing was done |
+  | 3 | no GRB process, or access to it was denied |
+  | 4 | internal error; the JSON is still printed, with `error`, and the traceback goes to stderr |
+  | 5 | refused by a guard; nothing was done. No `--granted`, a pin mismatch, ATK or GRB running when it must not be, a path inside the install, an unknown build |
+
+- **Shared flags:**
+  - **`--pid P`:** look at exactly that process. A tool given `--pid` never picks a `GRB.exe` by
+    name.
+  - **`--run-dir DIR`:** every file the tool writes goes under `DIR`, which it creates. The
+    orchestrator gives each layer `<run>\<layer>\`.
+  - **`--granted "<who said yes, when>"`:** required to launch, kill, send input, or write the
+    install. Read-only commands don't need it.
+  - **`--selftest`:** needs no game and no install. Exit 0 means pass; the JSON adds `checks` and
+    `failed`. A selftest that opens windows or takes focus also offers a window-free variant
+    (`--no-windows` or `--no-window`). Only that variant runs while a live window is open on the
+    desktop.
+- **Every wait has a bound,** set by the tool's own flag. The orchestrator stops a tool 60 s past its
+  bound and records `stopped_by_orchestrator`.
+- **Paths in the JSON are real and absolute,** because machines read them. Anything committed to the
+  repo writes `C:\Users\<user>`.
+- **Memory and load:** each tool caps its own Python at 1.5 GB with a Job Object. The orchestrator runs
+  one heavy job at a time: forge hashes, `forge_inspect --folder`, repacks.
+
+### 10.2 What the orchestrator calls
+
+**Layer 1, `grb_launch_watch.py`.** Built on this branch.
+
+| Command | JSON beyond the common keys | Exit |
+| --- | --- | --- |
+| `probe` | `install`, `build`: `{ok, found}`, `running`: `{grb: [pids], atk: [pids]}` | 0 |
+| `hook show HOOKS putin\|takeout` | `hook`, `sha256` (computed now), `pinned`, `match`, `script` (the text), `runbook`, `prelude_runbook` | 0 match; 5 mismatch or a block not found |
+| `hook pin HOOKS putin\|takeout` | the same, without `script`. It **prints** the new hash and never writes it into the file, so a person reviews it between `show` and `pin` | 0; 5 a block not found |
+| `check HOOKS start\|launch\|end` | `stage`, `results`: `[{kind, about, ok, detail}]` | 0 all pass; 1 any fails, **or the stage has no checks**, so an unverified install never counts as a start state |
+| `hook run HOOKS putin\|takeout --granted G` | `hook`, `sha256`, `exit_code`, `script`, `log` | 0 the block ran clean; 1 it failed; 5 a pin mismatch, or GRB or ATK running |
+| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase`, `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
+| `watch --pid P --until exit --kill-on-hang --granted G --max-minutes M` | the same, and `alive`. The orchestrator reads `alive`, not `pid`, to know whether the game is up | 0 the game exited cleanly; 1 hang (killed if asked), crash, or still running at `M`; 3 no such pid |
+
+**With `--pid`, the watcher kills by PID,** never by image name. **A late attach doesn't time the
+game's start-up:**
+- A process that started more than 5 s before the watch is timed from the moment of attaching.
+- If it already shows the engine window and has read past `--world-min-mb`, it starts at `world?`.
+
+So attaching to a game already in the world can't fire `boot-timeout`. The orchestrator passes
+`--stall 600` to the end-of-run watch, so a pause menu left still while the maintainer is asked to
+quit isn't killed as `frozen`; `not-responding` still catches a real hang.
+
+**Layer 2, `grb_drive.py`.** Pinned by its session, 2026-12-03 (commit `da356dd` on its branch;
+tested offline, nothing live yet).
+
+| Command | What it does | Exit |
+| --- | --- | --- |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | The in-world step. About 17 s from "world loaded", third person: stand, walk, stop, sprint, settle, a camera swing. A frame every 100 ms, at half size by default (`--scale 2`: about 240 MB and 33 s at worst, where full size would take about 950 MB and 56 s), goes under `D\motion\`. JSON: `script`, `steps`, `aborted`, `abort_kind`, `metric` (`verdict`: `hangs`, `rides_up`, `unclear` or `indeterminate`; null without `--baseline`). The orchestrator's bound: 60 s | 0 the motion ran clean. **The hem verdict doesn't set the exit code.** 1 aborted (`real_input`: someone touched the keys or mouse; `focus_lost`; `no_capture`). 3 the pid has no window. 5 no `--granted`, or the game wasn't in front within `--wait-focus` (10 s); nothing is sent |
+| `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | The end step. It posts `WM_CLOSE` to the game window, as the title bar's X does, then waits for the process | 0 the game exited; 1 `still_running` or `quit_failed`. **Untested on GRB:** a "quit?" dialog would need `--confirm-key`. Until a live window shows it works, the run spec keeps `fallback: maintainer` |
+| `find --pid P` · `capture --pid P …` · `hem --frames DIR …` | Read-only helpers: the window's state, a burst of frames, and the hem metric offline (`--save-baseline` calibrates it on vanilla) | — |
+
+- **The game must be in front when the in-world step starts.** The maintainer clicks into it, and the
+  orchestrator asks them to on stderr.
+- **Its selftest** is `--selftest --no-window` on a shared desktop. Plain `--selftest` opens a window
+  and takes focus, so it runs only in a granted window.
+- **The camera metric depends on where its boxes sit.** A box set wrong once gave a confident `hangs`
+  on a synthetic ride-up. So **the verdict reads layer 3's number first, and layer 2's metric is the
+  cross-check** until a vanilla calibration shows otherwise.
+
+**Layer 3, `grb_memprobe.py`.** On contract v1 as its session pinned it, 2026-12-03:
+- **The command:** `kilt --seconds N [--hz 10] --pid P --run-dir D [--ready-file F] [--cloth PATH] [--samples]`.
+  `--ready-file F` is agreed: right after the first valid sample, the probe writes `F` atomically as
+  `{t, pid, addr, found_by, locate_seconds}`. It never writes `F` when the buffer isn't found or no
+  sample is valid, and the report adds `ready_file` and `ready_after_s`. It lands on layer 3's
+  branch.
+- **The JSON:** `locator`, `rest.hem_drop_m`, `live_buffers`, and `stats`, holding `hem_drop_m`,
+  `ratio_to_rest` (mean, median, min, max…) and `reseated`. `--run-dir` also gets
+  `memprobe_kilt.json` with every sample: `[t_s, hem_z_m, waist_z_m]`.
+- **Exit codes:** 1 when the kilt's cloth isn't found. **5 is never used:** an unknown build falls back
+  to a slower way of finding the buffer instead of refusing. `--granted` is recorded, not required.
+
+`hem_drop` is waist height minus hem height, in metres; `ratio_to_rest` divides it by the rest drop.
+It goes **below 0** when the hem rises above the waist.
+The probe reports numbers only. The verdict's thresholds live in the run spec (§11).
+
+> **Reported by layer 3's session, live on vanilla, 2026-12-03** (GRB.exe DX11, the female kilt, the
+> maintainer in game; not re-checked here):
+> - `kilt --seconds 10` takes about 32 s in all. Finding the buffer takes 12–22 s of that.
+> - The particle buffer is character-local, with Z up. Five live copies agree within about 5 mm.
+> - Vanilla `ratio_to_rest`: 0.76 and 0.95 in two idle stretches, 0.59–0.92 walking, about 0.2
+>   crouching.
+>
+> So fixed thresholds are guesses until a vanilla `kilt-motion` run, with no crouch in it, measures
+> the normal spread.
+
+**Layer 4, `atk_repack.py`.** Pinned by its session, 2026-12-03 (commit `e3b810c` on its branch).
+
+| Command | What it does | Exit |
+| --- | --- | --- |
+| `repack <folder> --run-dir D [--max-seconds 600]` | Repacks one unpack folder into `D\staging\<folder name>.forge` through ATK's own serializer. The folder is only read. JSON: `forge_out`, `sha256`, `size`, `entries`, `in_sync`, `dropped`, `ties`, `atk_log`, `seconds`… | 0 IN SYNC; 1 not IN SYNC or a duplicate ID dropped (the forge is deleted); 4 ATK or environment failure; 5 an output inside an install or ATK's folder, or an existing output without `--force` |
+| `compare <staging forge> --expected <forge> [--strict-order]` | Matches entries by ID: name, type, length, data SHA-256, and the index bytes except `TimeStamp`, `UMACHash` and the two position fields. Order is ignored by default, because ATK's tie order varies by run. JSON: `equivalent`, `byte_identical`, `differences`, `difference_counts`, `order`… | 0 equivalent; 1 not |
+
+- **Measured on SylDesk, on copies,** for S1's two forges:
+  - repack: 20 s and 1.5 s;
+  - compare: 7–13 s and under 1 s;
+  - peak commit: 243 MB or less.
+
+  Against `S1_repacked\` both came out equivalent. The Bootstrap forge's three tied `1_-_` entries came
+  out in a different order, so `--strict-order` fails there.
+- **The expected forge must itself be an ATK repack.** Against a Ubisoft-built forge, every record
+  differs in three index fields: ATK writes `IsHidden` 1 and 2/2 where Ubisoft writes 0 and 4/4.
+- `pid` is always null, and exit 3 is never used. No command writes the install, so none needs
+  `--granted`.
+
+In a run spec, the `repack` step lists `{folder, expected}` pairs. The orchestrator runs each repack
+and then each compare, one at a time, before the put-in. A failure stops the run there, with nothing
+written to the install. S1a's spec leaves `repack` out, because its put-in copies the saved
+`S1_repacked\` forges. **Open:** a put-in that copies the staging forges would need the hook to take
+the staging path as a variable, and the hooks don't take one yet. The design agreed with layer 4 for
+when a test needs it:
+- **The orchestrator prepends assignment lines** to the hook's script:
+  `$StagingForge = '<forge_out>'` and `$StagingSha256 = '<sha256>'`, copied verbatim from `repack`'s
+  JSON.
+- **The values are PowerShell single-quoted literals,** with any `'` doubled. An unpinned line can
+  then do nothing but set a value.
+- **The pinned block is unchanged,** so its pin still holds. The prepended lines land in the script
+  that `hook run` records, so the report shows exactly which forge went in. The block can hash-check
+  the staging forge before copying it, as lane 2A's README does for `S1_repacked\`.
+- **Whether a harness may copy a staging forge into the install at all is the maintainer's call**
+  ([§8](#8-decisions-for-the-maintainer)). `atk_repack.py` never does it, and keeps refusing install
+  paths.
+
+### 10.3 The hooks file (schema 2)
+
+```json
+{
+ "name": "…", "about": "…", "machine": "SylDesk",
+ "hooks": {
+  "putin":   {"runbook": "…", "heading": "…", "block": 0,
+              "prelude": {"runbook": "…", "heading": "Variables", "block": 0, "assignments_only": true},
+              "cwd": "<repo>", "timeout": 900, "sha256": "…"},
+  "takeout": {"…": "the same fields"}
+ },
+ "checks": {"start": [], "launch": [], "end": []}
+}
+```
+
+- **`prelude.runbook`** is new. It defaults to the hook's own runbook. S1's put-in block lives in
+  `S1_repacked\README.md`, but its variables live in the lane README one folder up.
+- **`checks.start`** is the state a put-in expects: vanilla. `launch` is the state after the put-in;
+  `end` is the state after the take-out.
+- Check kinds are unchanged: `sha256`, `sync` (`forge_inspect --folder`, exit 0 = IN SYNC) and `cmd`.
+
+## 11. The orchestrator: one test, end to end
+
+`grb_harness.py run SPEC --granted G` runs one test from a run spec, `tools/harness/<test>.run.json`.
+`plan SPEC` prints the steps and checks the pins and files without acting.
+
+```json
+{
+ "contract": 1, "label": "S1a", "lane": "2A", "machine": "SylDesk",
+ "hooks": "lane2a-s1.hooks.json",
+ "repack": null,
+ "launch": "steam", "until": "world",
+ "in_world": {
+  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"],
+            "optional": true, "ready_file": true, "ready_timeout": 45},
+  "drive": {"tool": "grb_drive.py", "args": ["run", "--script", "kilt-motion"],
+            "optional": true, "bound": 60}
+ },
+ "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"],
+         "optional": true, "fallback": "maintainer"},
+ "verdict": {"source": "grb_memprobe.py", "path": "stats.ratio_to_rest.median",
+             "rules": ["…thresholds, calibrated on vanilla first…"],
+             "cross_check": {"source": "grb_drive.py", "path": "metric.verdict"}}
+}
+```
+
+**The sequence:**
+0. **Pre-flight, no writes.**
+   - ATK and GRB are closed.
+   - The build string is the known one.
+   - Both hooks' pins match.
+   - `check start` passes.
+
+   Any failure stops the run here, with nothing written.
+1. **Repack,** only if the spec asks: layer 4, on copies, into staging.
+2. **Put-in:** `hook run putin`, then `check launch`. If either fails, go straight to step 6; the
+   game was never launched.
+3. **Launch and watch** until `world`, with kill-on-hang on and the watcher's own take-out off. A hang,
+   crash or exit goes to step 6.
+4. **In the world.** Both tools get the pid from step 3.
+   - **The probe starts first** and writes its ready file once it samples. Finding the buffer takes
+     12–22 s, longer than the whole walk.
+   - **Then the drive starts.** The orchestrator first asks the maintainer to click into GRB.
+   - **If the ready file doesn't come within 45 s,** the drive starts anyway, and the report says
+     `probe_not_ready`.
+5. **The end:** layer 2's quit script, or the maintainer quits (the orchestrator says so on stderr).
+   Then `watch --pid P --until exit`, with hang rules on. If the game is still alive at the bound, the
+   run stops with `outcome: test-still-in` and exit 1, and **no take-out runs**. The hub takes over.
+6. **Take-out:** `hook run takeout`, only with no `GRB.exe` alive, then `check end`.
+7. **The report:** `report.json` and `report.md` in the run folder. They carry every step's JSON
+   verbatim, the timings and the verdict.
+
+> **The rule the sequence keeps:** once the put-in has run, every path ends in the take-out and the
+> end checks. The one exception is a game that is still alive, and then the report says the test is
+> still in.
+
+**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (240
+checks on fake tools). [`tools/harness/s1a.run.json`](../tools/harness/s1a.run.json) is the first run
+spec. The tool's docstring lists every spec key. Choices the sequence above left open:
+- **The take-out gate:** the take-out runs only when the last watch's `alive` is not true **and** a
+  fresh `probe` lists no `GRB.exe`.
+- **A launch watch that times out with the game alive** skips the in-world tools and goes to the end
+  step, so the take-out can still run.
+- **A hang in the end watch** decides the verdict only when there is no probe reading.
+- **Tools that overrun their bound are stopped by PID with `/T`,** never by image name. A game started
+  with `--launch exe` would be in the watcher's tree, so orchestrated runs launch through Steam.
 
 ---
 

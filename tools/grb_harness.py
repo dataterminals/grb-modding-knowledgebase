@@ -1,0 +1,2117 @@
+#!/usr/bin/env python3
+"""grb_harness.py — run one in-game test of a GRB mod end to end, and always take it out again.
+
+The orchestrator of the test harness in meta/test-harness.md (§10 is the contract, §11 the
+sequence). It has no game logic of its own. It chains the layer tools, each a separate script
+that prints one JSON object on stdout and exits with the contract's codes, and it keeps the one
+rule the sequence exists for. Stdlib only; Windows. It never touches the game or the install
+itself: launching, killing, the put-in and the take-out are layer 1's, behind layer 1's guards.
+
+THE LAYERS (each run as `python tools\\<tool> ...` from the repo root; stdout parsed as JSON)
+  1  grb_launch_watch.py  probe, hook show / hook run, check, watch       required
+  2  grb_drive.py         the in-world script and the quit script        per the run spec
+  3  grb_memprobe.py      the read-only kilt probe                       per the run spec
+  4  atk_repack.py        a headless repack of copies into staging       only if the spec asks
+
+THE SEQUENCE (§11)
+  0  pre-flight, nothing written: probe (known build, no GRB, no ATK) -> hook show putin and
+     takeout (both pins match) -> check start. A failed guard refuses (exit 5); a failed check
+     stops the run (exit 1).
+  1  repack, only if the spec has one (layer 4), one pair at a time: `atk_repack.py repack
+     <folder> --run-dir <run>\\repack --max-seconds 600` (exit 0 = IN SYNC; its JSON names
+     forge_out, the staging forge), then `atk_repack.py compare <forge_out> --expected <forge>
+     --max-seconds 300` (exit 0 = equivalent). Any non-zero exit stops the run here: nothing
+     was put in, so there is nothing to take out.
+  2  put-in: hook run putin, then check launch. If either fails -> 6; the game never launched.
+  3  watch --launch <spec> --until world --kill-on-hang --takeout-after never (layer 1's
+     default hang rules). The watch JSON's `alive` says whether the game is up; a pid alone
+     proves nothing (after a hand-off it can name an exited process). reached and alive -> 4.
+     Not alive (hang killed, crash, exit, no process) -> 6. Alive short of the world (a
+     timeout, a hang the kill didn't end) -> 5, without 4.
+  4  in the world, each tool given --pid P: the probe (layer 3) starts first, with
+     --ready-file <its run-dir>\\ready; the orchestrator waits for that file (ready_timeout)
+     while watching whether the probe exits early. Then a stderr line asks the maintainer to
+     click into the GRB window (layer 2 needs it in front) and the drive (layer 2) starts. No
+     file in time -> probe_not_ready: true, and the drive starts anyway. Both run to the end.
+  5  the end tool (layer 2's quit script). Its exit 0 means the game exited -> 6. If it is
+     missing or fails, a stderr line asks the maintainer to quit, then watch --pid P --until
+     exit --stall 600 (a static pause menu is not a hang; not-responding still is). A game
+     still alive when it ends -> outcome test-still-in, exit 1, and NO take-out: the hub
+     takes over.
+  6  probe; only when the last watch's `alive` is not true AND probe's running.grb is empty:
+     hook run takeout, then check end.
+  7  report.json and report.md in the run folder; the run folder is also printed on stderr.
+
+  THE RULE: once `hook run putin` has run, even if it failed, every path ends in the take-out
+  and the end checks, unless a GRB is still alive, and then the report says test-still-in.
+  An internal error or Ctrl+C during steps 2-5 goes to step 6 as well.
+
+USAGE
+  python grb_harness.py --selftest
+  python grb_harness.py plan tools\\harness\\s1a.run.json [--run-root DIR]
+  python grb_harness.py run  tools\\harness\\s1a.run.json --granted "<who said yes, when>" [--run-root DIR]
+
+  plan acts on nothing. It checks the spec, the files and the tools, prints the steps a run
+  would take (stderr), and runs only `grb_launch_watch.py hook show` (read-only) for the pins.
+  A run outlives a 10-minute tool call: start it in the background and read report.md.
+
+RUN SPEC (tools\\harness\\<test>.run.json; relative paths are relative to the spec file)
+  contract 1, label, hooks, launch steam|none|exe              required
+  lane, machine, about, note                                   for people (machine: a mismatch
+                                                               with COMPUTERNAME is a note)
+  until world|menu (world), watch_minutes (30), refs (null)    step 3's watch
+  repack: null, or {tool ("atk_repack.py"), optional, force (false), max_seconds (600),
+          compare_max_seconds (300), pairs: [{folder, expected}, ...]}       step 1
+  in_world: {probe: step + ready_file (false), ready_timeout (45); drive: step}   step 4
+  end: a step, with fallback "maintainer"                      step 5
+  end_wait_minutes (10)                                        step 5's watch --max-minutes
+  verdict: {source, path, rules: [{le|lt|ge|gt|eq: x, say}], else ("unclear"), note,
+            cross_check: {source, path, map: {raw: say}}}
+  bounds: {probe, hook_show, check, hook_run, in_world, end}, seconds (defaults below)
+  a step: {tool: "<file>.py in tools\\", args: [...], optional (false), name, bound
+           (alias bound_seconds), granted (true), note}. The orchestrator adds --pid, --run-dir
+           and --granted itself (--granted unless the step says granted: false), so a spec may
+           not carry them. Layer 4 gets neither --pid nor --granted.
+  A missing tool: an optional step is skipped ("tool not on this branch"); a non-optional one
+  makes plan report it and run refuse (exit 5) before any call. So do a repack pair's missing
+  folder or expected forge.
+
+BOUNDS
+  Every call has one: a step's bound, else (the probe) its --seconds + 60 for the locate, else
+  its own --seconds / --timeout / --max-minutes, else the bounds default: probe 120 s, hook
+  show 120 s, check 1800 s, hook run = the hooks file's timeout (else 900 s), in_world 600 s,
+  end 300 s. A repack is bounded by its --max-seconds. The watches get the --max-minutes the
+  orchestrator passes them. A tool still running 60 s past its bound is stopped with
+  `taskkill /PID <its pid> /T /F`, never by image name, and its step records
+  stopped_by_orchestrator: true.
+
+VERDICT
+  The outcome comes first. A hang or crash in step 3 makes the verdict "hang" or "crash"; a
+  run that never reached the world is "not-run". In the world, the primary reading (the
+  probe's value against the rules) decides. The cross-check (layer 2's camera metric) is
+  always shown: if it maps to a different answer the verdict reads "<primary> (cross-check
+  disagrees: <x>)"; with no primary it gives "<x> (camera only)"; unclear, indeterminate or
+  null is shown, never used. Neither -> "loaded, needs eyes" (or "hang"/"crash" if the game
+  hung or crashed at the end).
+
+EXIT CODES (§10.1)
+  0 the test ran and every step was ok; 1 it ran and something was negative (a failed step or
+  check, a hang, a crash, test-still-in), or a pre-flight check failed; 2 a bad run spec or
+  usage; 4 an internal error (the JSON is still printed); 5 refused before acting: no
+  --granted, a missing non-optional tool, a pin mismatch, GRB or ATK running, an unknown
+  build, a run folder inside a repo or the install.
+
+GUARDS
+  - Tools run with CREATE_NO_WINDOW and stdin closed, so no console window takes the game's
+    focus. Caveat: taskkill /T stops the tool's whole process tree, and a game that layer 1
+    started with --launch exe would be in it. S1a launches through Steam.
+  - The run folder is %LOCALAPPDATA%\\grb_harness\\runs\\<YYYYmmdd-HHMMSS>_<label>\\, or one
+    under --run-root. It is refused inside this repo, inside any git checkout, inside a Steam
+    library, and inside the install that probe reports. Each layer writes under
+    <run>\\<step>\\; each call's stderr is teed live to <run>\\<step>.stderr.log.
+  - report.json and report.md write C:\\Users\\<user> for the profile path; the stdout JSON
+    keeps real paths, as §10.1 asks.
+  - It caps its own memory with a Job Object (1.5 GB per process; layer 1's memory_cap).
+"""
+
+import argparse
+import copy
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+IS_WIN = os.name == "nt"
+
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+try:
+    from grb_launch_watch import memory_cap, scrub
+    LAYER1_IMPORT_ERROR = None
+except Exception as _e:      # layer 1 mid-edit or broken: keep the contract and pseudonymity, say so
+    LAYER1_IMPORT_ERROR = f"{type(_e).__name__}: {_e}"
+
+    def memory_cap(mb_limit=1536):
+        return False
+
+    def scrub(text):
+        if not text:
+            return text
+        prof = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+        user = os.environ.get("USERNAME") or os.path.basename(prof)
+        if prof:
+            text = re.sub(re.escape(prof), lambda m: "C:\\Users\\<user>", text, flags=re.I)
+            text = re.sub(re.escape(prof.replace("\\", "/")), lambda m: "C:/Users/<user>", text, flags=re.I)
+        if user and len(user) >= 3:
+            text = re.sub(r"(?i)(\\Users\\|/Users/)" + re.escape(user) + r"\b", r"\1<user>", text)
+        return text
+
+TOOL = "grb_harness"
+CONTRACT = 1
+LW = "grb_launch_watch.py"
+LAYERS = {LW: 1, "grb_drive.py": 2, "grb_memprobe.py": 3, "atk_repack.py": 4}
+RESERVED_FLAGS = ("--pid", "--run-dir", "--granted")
+GRACE_S = 60.0                  # §10.1: a tool is stopped 60 s past its bound
+UNKNOWN_SETTLE_S = 60.0         # a launch watch with no usable result: let a launch in flight show itself
+DEFAULT_BOUNDS = {"probe": 120.0, "hook_show": 120.0, "check": 1800.0, "hook_run": 900.0,
+                  "in_world": 600.0, "end": 300.0}
+PROBE_LOCATE_S = 60.0           # layer 3 locates the kilt (12-22 s live) before its --seconds of samples
+READY_TIMEOUT_S = 45.0
+REPACK_MAX_S, COMPARE_MAX_S = 600.0, 300.0
+EXIT_STALL_S = 600.0            # the exit watch's --stall: a static pause menu is not a hang
+CREATE_NO_WINDOW = 0x08000000
+TOP_KEYS = {"contract", "label", "lane", "machine", "about", "note", "hooks", "refs", "repack", "launch",
+            "until", "watch_minutes", "in_world", "end", "end_wait_minutes", "verdict", "bounds"}
+STEP_KEYS = {"tool", "args", "optional", "name", "bound", "bound_seconds", "granted", "fallback", "note", "about",
+             "ready_file", "ready_timeout"}
+REPACK_KEYS = {"tool", "optional", "force", "pairs", "max_seconds", "compare_max_seconds", "note", "about"}
+RULE_OPS = {"le": lambda v, x: v <= x, "lt": lambda v, x: v < x, "ge": lambda v, x: v >= x,
+            "gt": lambda v, x: v > x, "eq": lambda v, x: v == x}
+NEVER_USED = {None, "unclear", "indeterminate"}       # cross-check values that are shown, never used
+STEP_NAMES = {"probe", "probe-gate", "hook-show-putin", "hook-show-takeout", "check-start", "repack",
+              "putin", "check-launch", "watch", "end", "watch-exit", "takeout", "check-end", "harness"}
+FOCUS_LINE = "click into the GRB window now (layer 2 needs it in front)"
+
+
+# =========================================================================== small helpers
+
+def now_iso():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def fmt_num(x):
+    return f"{x:g}"
+
+
+def is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def safe_name(s):
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", str(s)).strip("-") or "x"
+
+
+def is_under(path, root):
+    if not root:
+        return False
+    try:
+        p = os.path.normcase(os.path.realpath(path))
+        r = os.path.normcase(os.path.realpath(root))
+    except (OSError, ValueError):
+        return False
+    return p == r or p.startswith(r.rstrip("\\/") + os.sep)
+
+
+def git_checkout_of(path):
+    p = os.path.abspath(path)
+    while True:
+        if os.path.exists(os.path.join(p, ".git")):
+            return p
+        parent = os.path.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+def default_run_root():
+    return os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "grb_harness", "runs")
+
+
+def run_dir_path(run_root, label):
+    root = os.path.abspath(run_root or default_run_root())
+    base = os.path.join(root, f"{time.strftime('%Y%m%d-%H%M%S')}_{safe_name(label)}")
+    p, i = base, 2
+    while os.path.exists(p):
+        p, i = f"{base}-{i}", i + 1
+    return p
+
+
+def guard_run_dir(path):
+    """The reason a run folder is refused, or None."""
+    if is_under(path, REPO):
+        return f"the run folder {path} is inside this repo ({REPO}); logs and screenshots don't belong there"
+    g = git_checkout_of(path)
+    if g:
+        return f"the run folder {path} is inside a git checkout ({g})"
+    if (os.sep + "steamapps" + os.sep) in os.path.normcase(os.path.abspath(path)):
+        return f"the run folder {path} is inside a Steam library"
+    return None
+
+
+def last_json(text):
+    """The last complete top-level JSON object in text (§10.1: printed last), or None."""
+    dec = json.JSONDecoder()
+    i, last = 0, None
+    while True:
+        j = text.find("{", i)
+        if j < 0:
+            return last
+        try:
+            obj, end = dec.raw_decode(text, j)
+        except ValueError:
+            i = j + 1
+            continue
+        if isinstance(obj, dict):
+            last = obj
+        i = end
+
+
+def dig(obj, path):
+    cur = obj
+    for part in path.split("."):
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        elif isinstance(cur, list) and re.fullmatch(r"-?\d+", part) and -len(cur) <= int(part) < len(cur):
+            cur = cur[int(part)]
+        else:
+            return None
+    return cur
+
+
+def scrub_obj(o):
+    """Scrub every string before dumping: scrubbing json.dumps() text misses the doubled backslashes."""
+    if isinstance(o, str):
+        return scrub(o)
+    if isinstance(o, list):
+        return [scrub_obj(x) for x in o]
+    if isinstance(o, dict):
+        return {(scrub(k) if isinstance(k, str) else k): scrub_obj(v) for k, v in o.items()}
+    return o
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def taskkill_exe():
+    p = os.path.join(os.environ.get("SystemRoot") or "C:\\Windows", "System32", "taskkill.exe")
+    return p if os.path.isfile(p) else "taskkill"
+
+
+# =========================================================================== the run spec
+
+class SpecError(Exception):
+    pass
+
+
+def _num(v, where):
+    if not is_number(v) or v <= 0:
+        raise SpecError(f"{where} must be a positive number, got {v!r}")
+    return float(v)
+
+
+def _tool_name(tool, where):
+    if (not isinstance(tool, str) or not tool.endswith(".py") or "/" in tool or "\\" in tool
+            or tool != os.path.basename(tool) or tool == "grb_harness.py"):
+        raise SpecError(f"{where} must be a script's file name in tools\\, like grb_memprobe.py, got {tool!r}")
+    return tool
+
+
+def norm_step(st, where, kind, warnings, role=None):
+    if not isinstance(st, dict):
+        raise SpecError(f"{where} must be an object")
+    tool = _tool_name(st.get("tool"), f"{where}.tool")
+    args = st.get("args", [])
+    if not isinstance(args, list) or not all(isinstance(a, str) or is_number(a) for a in args):
+        raise SpecError(f"{where}.args must be a list of strings")
+    args = [a if isinstance(a, str) else fmt_num(a) for a in args]
+    for a in args:
+        if a.split("=", 1)[0] in RESERVED_FLAGS + ("--ready-file",):
+            raise SpecError(f"{where}.args carries {a.split('=', 1)[0]}: the orchestrator adds --pid, "
+                            f"--run-dir, --granted and --ready-file itself")
+    for key in ("optional", "granted", "ready_file"):
+        if key in st and not isinstance(st[key], bool):
+            raise SpecError(f"{where}.{key} must be true or false")
+    if "bound" in st and "bound_seconds" in st:
+        raise SpecError(f"{where}: give bound or bound_seconds, not both")
+    bound = st.get("bound", st.get("bound_seconds"))
+    if bound is not None:
+        bound = _num(bound, f"{where}.bound")
+    fallback = st.get("fallback")
+    if kind == "end" and fallback not in (None, "maintainer"):
+        raise SpecError(f"{where}.fallback must be \"maintainer\"")
+    if kind != "end" and fallback is not None:
+        raise SpecError(f"{where}.fallback belongs to the end step only")
+    if role != "probe" and ("ready_file" in st or "ready_timeout" in st):
+        raise SpecError(f"{where}: ready_file and ready_timeout belong to in_world.probe only")
+    ready_timeout = _num(st.get("ready_timeout", READY_TIMEOUT_S), f"{where}.ready_timeout")
+    for k in sorted(set(st) - STEP_KEYS):
+        warnings.append(f"{where}: unknown key {k!r} ignored")
+    name = st.get("name")
+    if name is not None and not isinstance(name, str):
+        raise SpecError(f"{where}.name must be a string")
+    return {"tool": tool, "args": args, "optional": st.get("optional", False), "granted": st.get("granted", True),
+            "bound_seconds": bound, "fallback": fallback, "kind": kind, "role": role, "layer": LAYERS.get(tool),
+            "ready_file": st.get("ready_file", False), "ready_timeout": ready_timeout,
+            "name": safe_name(name or os.path.splitext(tool)[0]), "note": st.get("note")}
+
+
+def norm_repack(rp, rel, warnings):
+    if not isinstance(rp, dict):
+        raise SpecError("repack must be null or an object")
+    tool = _tool_name(rp.get("tool", "atk_repack.py"), "repack.tool")
+    for key in ("optional", "force"):
+        if key in rp and not isinstance(rp[key], bool):
+            raise SpecError(f"repack.{key} must be true or false")
+    pairs = rp.get("pairs")
+    if not isinstance(pairs, list) or not pairs:
+        raise SpecError("repack.pairs must be a non-empty list of {folder, expected}")
+    out = []
+    for i, p in enumerate(pairs):
+        if not isinstance(p, dict) or not all(isinstance(p.get(k), str) and p[k] for k in ("folder", "expected")):
+            raise SpecError(f"repack.pairs[{i}] must be {{folder: <unpack folder>, expected: <forge>}}")
+        out.append({"folder": rel(p["folder"]), "expected": rel(p["expected"])})
+    for k in sorted(set(rp) - REPACK_KEYS):
+        warnings.append(f"repack: unknown key {k!r} ignored")
+    return {"tool": tool, "optional": rp.get("optional", False), "force": rp.get("force", False), "pairs": out,
+            "max_seconds": _num(rp.get("max_seconds", REPACK_MAX_S), "repack.max_seconds"),
+            "compare_max_seconds": _num(rp.get("compare_max_seconds", COMPARE_MAX_S), "repack.compare_max_seconds"),
+            "kind": "repack", "role": None, "layer": LAYERS.get(tool), "name": "repack", "note": rp.get("note")}
+
+
+def norm_in_world(raw, warnings):
+    if raw is None:
+        return {}
+    if isinstance(raw, list):
+        raise SpecError("in_world is an object: {\"probe\": step, \"drive\": step}; the probe starts first and "
+                        "the drive after the probe's ready file")
+    if not isinstance(raw, dict):
+        raise SpecError("in_world must be an object: {\"probe\": step, \"drive\": step}")
+    for k in raw:
+        if k not in ("probe", "drive"):
+            raise SpecError(f"in_world.{k}: the roles are probe and drive")
+    out, taken = {}, set(STEP_NAMES)
+    for role in ("probe", "drive"):
+        if raw.get(role) is None:
+            continue
+        s = norm_step(raw[role], f"in_world.{role}", "in_world", warnings, role=role)
+        base, n = s["name"], 2
+        while s["name"] in taken:
+            s["name"], n = f"{base}-{n}", n + 1
+        taken.add(s["name"])
+        out[role] = s
+    return out
+
+
+def _norm_reading(vb, where):
+    if not isinstance(vb, dict):
+        raise SpecError(f"{where} must be an object")
+    _tool_name(vb.get("source"), f"{where}.source")
+    if not isinstance(vb.get("path"), str) or not vb["path"]:
+        raise SpecError(f"{where}.path must be a dotted path into the source's JSON, like stats.ratio_to_rest.median")
+
+
+def norm_verdict(vb):
+    if vb is None:
+        return None
+    _norm_reading(vb, "verdict")
+    rules = vb.get("rules", [])
+    if not isinstance(rules, list):
+        raise SpecError("verdict.rules must be a list")
+    for i, r in enumerate(rules):
+        ops = [op for op in RULE_OPS if isinstance(r, dict) and op in r]
+        if len(ops) != 1 or not is_number(r[ops[0]]) or not isinstance(r.get("say"), str):
+            raise SpecError(f"verdict.rules[{i}] must be {{one of {'/'.join(RULE_OPS)}: number, say: text}}")
+    if not isinstance(vb.get("else", "unclear"), str):
+        raise SpecError("verdict.else must be a string")
+    cc = vb.get("cross_check")
+    if cc is not None:
+        _norm_reading(cc, "verdict.cross_check")
+        if not isinstance(cc.get("map"), dict) or not all(isinstance(v, str) for v in cc["map"].values()):
+            raise SpecError("verdict.cross_check.map must map the source's values to verdict words")
+    out = dict(vb)
+    out.setdefault("else", "unclear")
+    out["rules"] = rules
+    return out
+
+
+def load_spec(path):
+    """(spec, warnings). Raises SpecError on anything a run can't start from."""
+    path = os.path.abspath(path)
+    if not os.path.isfile(path):
+        raise SpecError(f"no run spec at {path}")
+    raw = read_json(path)
+    if not isinstance(raw, dict):
+        raise SpecError(f"the run spec {path} is not a JSON object")
+    warnings = []
+    if raw.get("contract") != CONTRACT:
+        raise SpecError(f"contract must be {CONTRACT}, got {raw.get('contract')!r}")
+    label = raw.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise SpecError("label is required")
+    if not isinstance(raw.get("hooks"), str) or not raw["hooks"].strip():
+        raise SpecError("hooks is required: the lane's hooks file, relative to the spec")
+    if raw.get("launch") not in ("steam", "none", "exe"):
+        raise SpecError(f"launch must be steam, none or exe, got {raw.get('launch')!r}")
+    until = raw.get("until", "world")
+    if until not in ("world", "menu"):
+        raise SpecError(f"until must be world or menu, got {until!r}")
+    refs = raw.get("refs")
+    if refs is not None and (not isinstance(refs, str) or not refs):
+        raise SpecError("refs must be a path or null")
+    d = os.path.dirname(path)
+
+    def rel(p):
+        return os.path.normpath(p if os.path.isabs(p) else os.path.join(d, p))
+
+    in_world = norm_in_world(raw.get("in_world"), warnings)
+    end = norm_step(raw["end"], "end", "end", warnings) if raw.get("end") is not None else None
+    if end:
+        end["name"] = "end"
+    repack = norm_repack(raw["repack"], rel, warnings) if raw.get("repack") is not None else None
+    bounds = dict(DEFAULT_BOUNDS)
+    ub = raw.get("bounds") or {}
+    if not isinstance(ub, dict):
+        raise SpecError("bounds must be an object")
+    for k, v in ub.items():
+        if k not in DEFAULT_BOUNDS:
+            raise SpecError(f"bounds.{k} is not one of {', '.join(DEFAULT_BOUNDS)}")
+        bounds[k] = _num(v, f"bounds.{k}")
+    verdict = norm_verdict(raw.get("verdict"))
+    for k in sorted(set(raw) - TOP_KEYS):
+        warnings.append(f"unknown key {k!r} ignored")
+    tools_in_world = {s["tool"] for s in in_world.values()}
+    if verdict:
+        for where, vb in (("verdict", verdict), ("verdict.cross_check", verdict.get("cross_check"))):
+            if vb and vb["source"] not in tools_in_world:
+                warnings.append(f"{where} reads {vb['source']}, which no in_world step runs")
+    return ({"path": path, "contract": CONTRACT, "label": label.strip(), "lane": raw.get("lane"),
+             "machine": raw.get("machine"), "about": raw.get("about"), "hooks": rel(raw["hooks"]),
+             "refs": rel(refs) if refs else None, "launch": raw["launch"], "until": until,
+             "watch_minutes": _num(raw.get("watch_minutes", 30), "watch_minutes"),
+             "end_wait_minutes": _num(raw.get("end_wait_minutes", 10), "end_wait_minutes"),
+             "repack": repack, "in_world": in_world, "end": end, "verdict": verdict, "bounds": bounds},
+            warnings)
+
+
+def spec_steps(spec):
+    return (([spec["repack"]] if spec["repack"] else []) + list(spec["in_world"].values())
+            + ([spec["end"]] if spec["end"] else []))
+
+
+def repack_missing_paths(spec):
+    rp = spec["repack"]
+    return [p for pair in (rp["pairs"] if rp else []) for p in (pair["folder"], pair["expected"])
+            if not os.path.exists(p)]
+
+
+def _flag_value(args, flag):
+    if flag in args and args.index(flag) + 1 < len(args):
+        try:
+            v = float(args[args.index(flag) + 1])
+        except ValueError:
+            return None
+        return v if v > 0 else None
+    return None
+
+
+def step_bound(st, bounds):
+    if st.get("bound_seconds"):
+        return st["bound_seconds"]
+    a = st["args"]
+    if st.get("role") == "probe" and _flag_value(a, "--seconds"):
+        return _flag_value(a, "--seconds") + PROBE_LOCATE_S
+    for flag, mult in (("--seconds", 1.0), ("--timeout", 1.0), ("--max-minutes", 60.0)):
+        if _flag_value(a, flag):
+            return _flag_value(a, flag) * mult
+    return bounds[st["kind"]]
+
+
+def machine_note(spec):
+    m, here = spec.get("machine"), os.environ.get("COMPUTERNAME")
+    if m and here and m.lower() != here.lower():
+        return f"the spec is for machine {m!r}, this is {here!r}: its paths may not exist here"
+    return None
+
+
+# =========================================================================== calling the layers
+
+class Harness:
+    """Runs layer tools with a bound, tees their stderr, parses their JSON, keeps every record."""
+
+    def __init__(self, tools_dir=None, grace=GRACE_S, settle=UNKNOWN_SETTLE_S, quiet=False, explode_at=None):
+        self.tools_dir = os.path.abspath(tools_dir or HERE)
+        self.cwd = os.path.dirname(self.tools_dir)          # the repo root: the parent of tools\
+        self.grace, self.settle, self.quiet = grace, settle, quiet
+        self.explode_at = explode_at                         # selftest only: raise in call() at this step
+        self.py_flags = []                                   # selftest only: ["-I", "-S"] for quick stand-ins
+        self.env_extra = {}                                  # selftest only: the scenario for the stand-ins
+        self.bounds = dict(DEFAULT_BOUNDS)
+        self.hooks_doc = None
+        self.run_dir = None
+        self.steps, self.notes, self.said = [], [], []
+        self.live, self.threads = {}, []
+        self._lock = threading.Lock()
+        self._pending = []
+        self._hlog = None
+
+    # ---- output
+    def say(self, msg, loud=False):
+        text = f"[{time.strftime('%H:%M:%S')}] grb_harness: {msg}"
+        if loud:
+            bar = "=" * 78
+            text = f"{bar}\n>>> {msg}\n{bar}"
+        with self._lock:
+            self.said.append(msg)
+            if not self.quiet:
+                sys.stderr.write(text + "\n")
+                sys.stderr.flush()
+            if self._hlog:
+                self._hlog.write(scrub(text) + "\n")
+                self._hlog.flush()
+
+    def set_run_dir(self, path):
+        os.makedirs(path, exist_ok=True)
+        self.run_dir = path
+        self._hlog = open(os.path.join(path, "harness.log"), "w", encoding="utf-8")
+        for msg in self.said:
+            self._hlog.write(scrub(msg) + "\n")
+        for rec, lines in self._pending:                     # calls made before the folder could exist
+            rec["stderr_log"] = os.path.join(path, f"{rec['step']}.stderr.log")
+            with open(rec["stderr_log"], "w", encoding="utf-8") as f:
+                f.writelines(scrub(l) + "\n" for l in lines)
+        self._pending = []
+
+    def close(self):
+        if self._hlog:
+            self._hlog.close()
+            self._hlog = None
+
+    def sub(self, name):
+        return os.path.join(self.run_dir, name)
+
+    def have(self, tool):
+        return os.path.isfile(os.path.join(self.tools_dir, tool))
+
+    def hook_bound(self, name):
+        h = ((self.hooks_doc or {}).get("hooks") or {}).get(name) or {}
+        return float(h["timeout"]) if is_number(h.get("timeout")) and h["timeout"] > 0 else self.bounds["hook_run"]
+
+    # ---- records
+    def _record(self, name, tool, kind):
+        rec = {"step": name, "tool": tool, "layer": LAYERS.get(tool), "kind": kind, "status": "ran",
+               "argv": None, "cwd": self.cwd, "bound_s": None, "started": None, "seconds": None,
+               "exit": None, "ok": False, "stopped_by_orchestrator": False, "error": None, "note": None,
+               "json": None, "stderr_log": None}
+        with self._lock:
+            self.steps.append(rec)
+        return rec
+
+    def skip(self, st, why):
+        rec = self._record(st["name"], st["tool"], st["kind"])
+        rec.update(status="skipped", note=why, ok=None)
+        self.notes.append(f"{st['name']} ({st['tool']}) skipped: {why}")
+        self.say(f"{st['name']}: skipped, {why}")
+        return rec
+
+    def kill_tree(self, p):
+        cmd = ["taskkill", "/PID", str(p.pid), "/T", "/F"]     # by PID and tree, never by image name
+        res = {"cmd": cmd}
+        try:
+            if IS_WIN:
+                r = subprocess.run([taskkill_exe()] + cmd[1:], capture_output=True, text=True, timeout=30,
+                                   creationflags=CREATE_NO_WINDOW)
+                res["exit"] = r.returncode
+            else:
+                p.kill()
+                res["exit"] = 0
+        except Exception as e:
+            res["error"] = f"{type(e).__name__}: {e}"
+        try:
+            p.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            res["still_alive"] = True
+        return res
+
+    def kill_all(self):
+        with self._lock:
+            live = list(self.live.values())
+        for p in live:
+            self.kill_tree(p)
+
+    def call(self, name, tool, args, bound, kind):
+        """Run one layer tool. Never raises (except the selftest's explode_at and Ctrl+C)."""
+        rec = self._record(name, tool, kind)
+        argv = [sys.executable] + self.py_flags + [os.path.join(self.tools_dir, tool)] + [str(a) for a in args]
+        rec.update(argv=argv, bound_s=bound, started=now_iso())
+        if self.explode_at == name:
+            rec.update(status="exploded", error="selftest: raised before the call")
+            raise RuntimeError(f"selftest explosion at {name}")
+        lines, logf = [], None
+        if self.run_dir:
+            rec["stderr_log"] = os.path.join(self.run_dir, f"{name}.stderr.log")
+            logf = open(rec["stderr_log"], "w", encoding="utf-8")
+        else:
+            self._pending.append((rec, lines))
+        self.say(f"{name}: {tool} {' '.join(str(a) for a in args)}  (bound {fmt_num(bound)} s)")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", **self.env_extra)
+        t0 = time.time()
+        try:
+            p = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, env=env,
+                                 creationflags=CREATE_NO_WINDOW if IS_WIN else 0)
+        except OSError as e:
+            rec.update(error=f"could not start: {e}", seconds=0.0)
+            if logf:
+                logf.close()
+            return rec
+        with self._lock:
+            self.live[p.pid] = p
+        out = []
+
+        def read_out():
+            out.append(p.stdout.read())
+
+        def read_err():
+            for raw in iter(p.stderr.readline, b""):
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                with self._lock:
+                    if logf:
+                        logf.write(scrub(line) + "\n")
+                        logf.flush()
+                    else:
+                        lines.append(line)
+                    if not self.quiet:
+                        sys.stderr.write(f"  [{name}] {line}\n")
+                        sys.stderr.flush()
+
+        readers = [threading.Thread(target=read_out, daemon=True), threading.Thread(target=read_err, daemon=True)]
+        for t in readers:
+            t.start()
+        try:
+            try:
+                p.wait(timeout=bound + self.grace)
+            except subprocess.TimeoutExpired:
+                self.say(f"{name}: still running {fmt_num(bound + self.grace)} s in (bound {fmt_num(bound)} s "
+                         f"+ {fmt_num(self.grace)} s); stopping it: taskkill /PID {p.pid} /T /F")
+                rec["stopped_by_orchestrator"] = True
+                rec["kill"] = self.kill_tree(p)
+        except KeyboardInterrupt:
+            rec["kill"] = self.kill_tree(p)
+            rec["error"] = "interrupted (Ctrl+C); the tool was stopped by PID"
+            raise
+        finally:
+            for t in readers:
+                t.join(10)
+            if any(t.is_alive() for t in readers):
+                rec["note"] = "a child of the tool still holds its output pipe; what it wrote after this is lost"
+            with self._lock:
+                self.live.pop(p.pid, None)
+                if logf:
+                    logf.close()
+            rec["exit"] = p.returncode
+            rec["seconds"] = round(time.time() - t0, 1)
+        text = (out[0] if out else b"").decode("utf-8", "replace")
+        rec["json"] = last_json(text)
+        if rec["json"] is None and text.strip():
+            rec["stdout_tail"] = text[-2000:]
+        if rec["stopped_by_orchestrator"]:
+            rec["error"] = f"stopped by the orchestrator {fmt_num(self.grace)} s past its {fmt_num(bound)} s bound"
+        elif rec["json"] is None:
+            rec["error"] = f"exit {rec['exit']} and no JSON object on stdout (contract §10.1)"
+        elif rec["exit"] != 0:
+            rec["error"] = rec["json"].get("error") or f"exit {rec['exit']}"
+        rec["ok"] = rec["exit"] == 0 and rec["json"] is not None and not rec["stopped_by_orchestrator"]
+        self.say(f"{name}: exit {rec['exit']} in {rec['seconds']} s" + ("" if rec["ok"] else f"  NOT OK: {rec['error']}"))
+        return rec
+
+    def run_step(self, st, pid, granted, extra=()):
+        extra = list(extra) + (["--pid", str(pid)] if pid is not None else []) + ["--run-dir", self.sub(st["name"])]
+        if st["granted"]:
+            extra += ["--granted", granted]
+        return self.call(st["name"], st["tool"], st["args"] + extra, step_bound(st, self.bounds), st["kind"])
+
+
+def summary(r):
+    return {k: r.get(k) for k in ("step", "tool", "layer", "status", "exit", "ok", "seconds", "bound_s",
+                                  "stopped_by_orchestrator", "error", "note")}
+
+
+def base_result(cmd, granted=None):
+    return {"tool": TOOL, "cmd": cmd, "contract": CONTRACT, "ok": False, "error": None, "pid": None,
+            "run_dir": None, "granted": granted}
+
+
+# =========================================================================== the verdict
+
+def reading(steps, source, path):
+    """(value, why-not) from the first in_world step of `source` that finished clean."""
+    why = f"no in_world step runs {source}"
+    for r in steps:
+        if r.get("kind") != "in_world" or r["tool"] != source:
+            continue
+        if r["status"] != "ran":
+            why = f"{source} was skipped ({r.get('note')})"
+        elif not r["ok"]:
+            why = f"{source} did not finish clean ({r.get('error')})"
+        else:
+            v = dig(r["json"], path)
+            return v, (None if v is not None else f"{source}'s JSON has no {path}")
+    return None, why
+
+
+def decide_verdict(spec, ctx, steps):
+    vb = spec.get("verdict") or {}
+    prim = cross = None
+    if vb:
+        val, why = reading(steps, vb["source"], vb["path"])
+        prim = {"source": vb["source"], "path": vb["path"], "value": val, "says": None, "why": why}
+        if is_number(val):
+            prim["says"], prim["why"] = vb["else"], f"{vb['path']} = {fmt_num(val)}: no rule matched"
+            for rule in vb["rules"]:
+                op = next(o for o in RULE_OPS if o in rule)
+                if RULE_OPS[op](val, rule[op]):
+                    prim["says"], prim["why"] = rule["say"], f"{vb['path']} = {fmt_num(val)} ({op} {fmt_num(rule[op])})"
+                    break
+        elif val is not None:
+            prim["why"] = f"{vb['path']} is not a number ({val!r})"
+        cc = vb.get("cross_check")
+        if cc:
+            val, why = reading(steps, cc["source"], cc["path"])
+            usable = isinstance(val, str) and val not in NEVER_USED
+            mapped = cc["map"].get(val) if usable else None
+            cross = {"source": cc["source"], "path": cc["path"], "value": val, "mapped": mapped,
+                     "why": why if val is None else (None if mapped else f"{val!r}: shown, never used")}
+    out = {"verdict": "not-run", "why": None, "primary": prim, "cross_check": cross}
+    lo, eo = ctx.get("launch_outcome"), ctx.get("exit_outcome")
+    if lo in ("hang", "crash"):
+        out.update(verdict=lo, why=f"layer 1's launch watch: {lo} (the outcome comes first)")
+        return out
+    if not ctx.get("world"):
+        out["why"] = f"the game never reached the {spec.get('until', 'world')} ({ctx.get('outcome')})"
+        return out
+    p = prim["says"] if prim else None
+    m = cross["mapped"] if cross else None
+    cc_txt = f"{cross['source']} {cross['path']} = {cross['value']!r}" if cross else None
+    if p is not None:
+        if m is not None and m != p:
+            out.update(verdict=f"{p} (cross-check disagrees: {m})", why=f"{prim['why']}; but {cc_txt} -> {m}")
+        else:
+            out.update(verdict=p, why=prim["why"] + (f"; {cc_txt} agrees" if m is not None else ""))
+    elif m is not None:
+        out.update(verdict=f"{m} (camera only)",
+                   why=f"no primary value ({prim['why'] if prim else 'no verdict block'}); {cc_txt} -> {m}")
+    elif eo in ("hang", "crash"):
+        out.update(verdict=eo, why=f"no reading, and the game {'hung' if eo == 'hang' else 'crashed'} at the end")
+    else:
+        out.update(verdict="loaded, needs eyes",
+                   why=(prim["why"] if prim else "the run spec has no verdict block") or "no reading")
+    if eo in ("hang", "crash") and (p is not None or m is not None):
+        out["why"] += f"; then the game {'hung' if eo == 'hang' else 'crashed'} at the end (exit_outcome)"
+    return out
+
+
+# =========================================================================== the sequence
+
+def ask_maintainer_to_quit(H, spec, why):
+    H.say(f"MAINTAINER: please quit GRB now (to the desktop). {why}. The harness waits up to "
+          f"{fmt_num(spec['end_wait_minutes'])} min for the game to exit, then takes the test out.", loud=True)
+
+
+def middle(H, spec, G, ctx):
+    """Steps 2-5. Fills ctx; never runs the take-out itself."""
+    hooks = spec["hooks"]
+    r = H.call("putin", LW, ["hook", "run", hooks, "putin", "--granted", G, "--run-dir", H.sub("putin")],
+               H.hook_bound("putin"), "putin")
+    if not r["ok"]:
+        ctx.update(outcome="putin-failed", error=f"the put-in failed ({r['error']}); the game was never launched")
+        return
+    r = H.call("check-launch", LW, ["check", hooks, "launch", "--run-dir", H.sub("check-launch")],
+               H.bounds["check"], "putin")
+    if not r["ok"]:
+        ctx.update(outcome="launch-check-failed",
+                   error=f"check launch failed ({r['error']}); the game was never launched")
+        return
+    # ---- 3: launch and watch
+    args = ["watch", "--label", spec["label"], "--launch", spec["launch"], "--until", spec["until"],
+            "--granted", G, "--kill-on-hang", "--takeout-after", "never",
+            "--max-minutes", fmt_num(spec["watch_minutes"]), "--run-dir", H.sub("watch")]
+    if spec["refs"]:
+        args += ["--refs", spec["refs"]]
+    ctx["unknown"] = True
+    r = H.call("watch", LW, args, spec["watch_minutes"] * 60, "watch")
+    j = r["json"] or {}
+    wo = j.get("outcome") if (r["json"] is not None and not r["stopped_by_orchestrator"]
+                              and r["exit"] not in (2, 4)) else None
+    ctx["pid"] = j.get("pid") if is_number(j.get("pid")) else None
+    if wo is None:
+        ctx.update(outcome="watch-error", error=f"the launch watch gave no usable result ({r['error']})")
+        return
+    ctx.update(unknown=False, launch_outcome=wo)
+    if r["exit"] == 5:
+        ctx.update(outcome="watch-refused", error=f"the launch watch refused ({r['error']})")
+        return
+    alive = ctx["alive"] = watch_alive(H, j, wo)
+    if alive and not ctx["pid"]:
+        ctx.update(outcome="watch-error", error="the launch watch says the game is alive but names no pid")
+        return
+    if wo == "reached" and alive:
+        ctx["world"] = True
+        in_world(H, spec, G, ctx)
+    elif wo == "reached":
+        ctx.update(outcome="gone-after-world", error="the launch watch reached the world, but the game is not alive")
+        return
+    elif alive:                           # a timeout short of the world, or a hang the kill didn't end
+        ctx["outcome"] = wo if wo in ("hang", "crash") else "not-in-world"
+        H.notes.append(f"the launch watch ended ({wo}, phase {j.get('phase')}) with the game alive: "
+                       f"no in-world tools, straight to the end")
+    else:                                 # hang (killed), crash, exited, exited-before-game, no-process, timeout
+        ctx.update(outcome=wo, error=f"the launch watch: {wo}" + (f" ({j.get('hang_rule')})" if j.get("hang_rule") else ""))
+        return
+    end_and_wait(H, spec, G, ctx)
+
+
+def watch_alive(H, j, outcome):
+    """Layer 1's own `alive`; a pid alone is no proof (after a hand-off it can name an exited process)."""
+    if isinstance(j.get("alive"), bool):
+        return j["alive"]
+    H.notes.append(f"the watch JSON has no 'alive' (outcome {outcome}); taken as alive unless the outcome says it ended")
+    return outcome in ("reached", "timeout")
+
+
+def in_world(H, spec, G, ctx):
+    """Step 4: the probe first; the drive after the probe's ready file (or its timeout, or its exit)."""
+    iw = {}
+    for role, st in spec["in_world"].items():
+        if H.have(st["tool"]):
+            iw[role] = st
+        else:
+            H.skip(st, "tool not on this branch")
+    probe, drive = iw.get("probe"), iw.get("drive")
+    info = {"probe": probe["name"] if probe else None, "drive": drive["name"] if drive else None,
+            "ready_file": None, "probe_ready": None, "probe_not_ready": False, "probe_exited_before_ready": False,
+            "ready_after_s": None, "drive_started_after_s": None}
+    ctx["in_world"] = info
+    t0 = time.time()
+    H.threads = []
+    if probe:
+        extra = []
+        if probe["ready_file"]:
+            info["ready_file"] = os.path.join(H.sub(probe["name"]), "ready")
+            extra = ["--ready-file", info["ready_file"]]
+        pt = threading.Thread(target=H.run_step, args=(probe, ctx["pid"], G, extra), daemon=True)
+        H.threads.append(pt)
+        pt.start()
+        if info["ready_file"] and drive:
+            deadline = t0 + probe["ready_timeout"]
+            while True:
+                if os.path.exists(info["ready_file"]):
+                    info.update(probe_ready=True, ready_after_s=round(time.time() - t0, 1))
+                    break
+                if not pt.is_alive():
+                    info.update(probe_ready=False, probe_exited_before_ready=True)
+                    H.notes.append(f"the probe exited before its ready file, after {time.time() - t0:.1f} s; "
+                                   f"the drive starts anyway")
+                    break
+                if time.time() >= deadline:
+                    info.update(probe_ready=False, probe_not_ready=True)
+                    H.notes.append(f"probe_not_ready: no ready file within {fmt_num(probe['ready_timeout'])} s; "
+                                   f"the drive starts anyway")
+                    break
+                time.sleep(0.1)
+    if drive:
+        H.say(FOCUS_LINE, loud=True)
+        info["drive_started_after_s"] = round(time.time() - t0, 1)
+        dt = threading.Thread(target=H.run_step, args=(drive, ctx["pid"], G), daemon=True)
+        H.threads.append(dt)
+        dt.start()
+    for t in H.threads:
+        while t.is_alive():
+            t.join(0.5)                   # a short join keeps Ctrl+C deliverable
+
+
+def end_and_wait(H, spec, G, ctx):
+    end = spec["end"]
+    why = None
+    if not end:
+        why = "The run spec has no end step"
+    elif not H.have(end["tool"]):
+        H.skip(end, "tool not on this branch")
+        why = f"The quit script's tool ({end['tool']}) is not on this branch"
+    else:
+        r = H.run_step(end, ctx["pid"], G)
+        if r["ok"]:
+            ctx["quit_by"] = "script"     # layer 2's quit: exit 0 means the game exited; the gate's probe confirms
+            ctx["alive"] = False
+            if ctx["world"]:
+                ctx["outcome"] = "completed"
+            return
+        why = f"The quit script did not end the game ({r['error']})"
+    ask_maintainer_to_quit(H, spec, why)
+    ctx["quit_by"] = "maintainer"
+    m = spec["end_wait_minutes"]
+    # --stall 600: the maintainer may sit in a static pause menu while asked to quit, and the default
+    # frozen rule (120 s) would kill that as a hang; not-responding still covers a real hang here
+    r = H.call("watch-exit", LW, ["watch", "--label", spec["label"] + "-exit", "--pid", str(ctx["pid"]),
+                                  "--until", "exit", "--kill-on-hang", "--granted", G, "--max-minutes", fmt_num(m),
+                                  "--takeout-after", "never", "--stall", fmt_num(EXIT_STALL_S),
+                                  "--run-dir", H.sub("watch-exit")], m * 60, "watch")
+    j = r["json"] or {}
+    eo = j.get("outcome") if (r["json"] is not None and not r["stopped_by_orchestrator"]
+                              and r["exit"] not in (2, 4)) else None
+    ctx["exit_outcome"] = eo
+    ctx["alive"] = watch_alive(H, j, eo) if eo is not None else None    # unknown: the gate's probe decides
+    if ctx["alive"]:
+        ctx["still_in"] = True
+        ctx["error"] = (f"the game was still running after {fmt_num(m)} min" if eo == "timeout"
+                        else f"the exit watch ended ({eo}) with the game still alive")
+    elif eo is None:
+        ctx.update(outcome="watch-error", error=f"the exit watch gave no usable result ({r['error']})")
+    elif eo == "no-process":
+        r["benign"] = "the game had already exited when the exit watch looked"
+        if ctx["world"]:
+            ctx["outcome"] = "completed"
+    elif eo in ("hang", "crash"):
+        ctx.update(outcome=eo, error=f"the exit watch: {eo}" + (f" ({j.get('hang_rule')})" if j.get("hang_rule") else ""))
+    elif ctx["world"]:
+        ctx["outcome"] = "completed"
+
+
+def gate_and_takeout(H, spec, G, ctx, res):
+    """Step 6: the take-out runs only when probe shows no GRB alive; then the end checks."""
+    if ctx.get("unknown") and H.settle > 0:
+        H.say(f"the launch watch ended without a usable result: waiting {fmt_num(H.settle)} s so a launch "
+              f"in flight shows itself before the probe")
+        t_end = time.time() + H.settle
+        while time.time() < t_end:
+            time.sleep(min(1.0, max(0.0, t_end - time.time())))
+    r = H.call("probe-gate", LW, ["probe"], H.bounds["probe"], "takeout")
+    grb = ((r["json"] or {}).get("running") or {}).get("grb") if r["ok"] else None
+    if ctx.get("alive") is True or not isinstance(grb, list) or grb:      # both must say the game is gone
+        ctx["still_in"] = True
+        why = (f"GRB is alive (pid {grb})" if isinstance(grb, list) and grb else
+               "layer 1's last watch says the game is alive" if ctx.get("alive") is True else
+               f"probe could not confirm that GRB is closed ({r['error']})")
+        ctx["error"] = f"take-out not run: {why}"
+        H.notes.append(f"take-out NOT run: {why}")
+        H.say(f"TAKE-OUT NOT RUN: {why}. The test is still in the install. The hub takes over: quit the game, "
+              f"then run the take-out by hand.", loud=True)
+        return
+    t = H.call("takeout", LW, ["hook", "run", spec["hooks"], "takeout", "--granted", G, "--run-dir", H.sub("takeout")],
+               H.hook_bound("takeout"), "takeout")
+    c = H.call("check-end", LW, ["check", spec["hooks"], "end", "--run-dir", H.sub("check-end")],
+               H.bounds["check"], "takeout")
+    res["takeout"] = {"ran": True, "ok": t["ok"], "end_checks_ok": c["ok"]}
+    if not (t["ok"] and c["ok"]):
+        H.say("the take-out or the end checks FAILED: the install may not be back to its start state. Read "
+              "takeout.stderr.log and check-end's JSON in report.json before anything else runs.", loud=True)
+
+
+def cmd_run(spec_path, granted, run_root=None, H=None):
+    t0 = time.time()
+    H = H or Harness()
+    res = base_result("run", granted or None)
+    res.update({"label": None, "spec": os.path.abspath(spec_path), "outcome": None, "verdict": "not-run",
+                "verdict_why": None, "probe_value": None, "verdict_primary": None, "verdict_cross_check": None,
+                "watch_outcome": None, "exit_outcome": None, "quit_by": None, "staged": None,
+                "in_world": None, "probe_not_ready": False, "putin_ran": False,
+                "takeout": {"ran": False, "ok": None, "end_checks_ok": None}, "install": "untouched",
+                "steps": [], "notes": H.notes, "report": None, "started": now_iso(), "seconds": None})
+    if LAYER1_IMPORT_ERROR:
+        H.notes.append(f"grb_launch_watch.py could not be imported for memory_cap/scrub ({LAYER1_IMPORT_ERROR}); "
+                       f"a local scrub was used")
+
+    def done(code, outcome=None, error=None):
+        if outcome:
+            res["outcome"] = outcome
+        if error and not res["error"]:
+            res["error"] = error
+        res["seconds"] = round(time.time() - t0, 1)
+        res["steps"] = [summary(r) for r in H.steps]
+        res["ok"] = code == 0
+        if code != 0 and not res["error"]:
+            bad = next((r for r in H.steps if r["status"] == "ran" and not r["ok"]), None)
+            res["error"] = f"step {bad['step']} failed: {bad['error']}" if bad else f"outcome {res['outcome']}"
+        if H.run_dir:
+            try:
+                write_reports(H, res)
+            except Exception as e:
+                res["notes"].append(f"the report could not be written: {type(e).__name__}: {e}")
+            H.say(f"run folder: {H.run_dir}")
+        H.close()
+        return res, code
+
+    if not granted:
+        return done(5, "refused", "refused: run needs --granted \"<who said yes, when>\" (the hub's window and "
+                                  "the maintainer's yes); nothing was done")
+    try:
+        spec, warnings = load_spec(spec_path)
+    except SpecError as e:
+        return done(2, "bad-spec", f"bad run spec: {e}")
+    H.notes.extend(warnings)
+    res["label"] = spec["label"]
+    H.bounds = spec["bounds"]
+    mn = machine_note(spec)
+    if mn:
+        H.notes.append(mn)
+    # ---- static refusals, before any call
+    if not H.have(LW):
+        return done(5, "refused", f"refused: {LW} is not in {H.tools_dir}")
+    missing = [s for s in spec_steps(spec) if not s["optional"] and not H.have(s["tool"])]
+    if missing:
+        return done(5, "refused", f"refused: {missing[0]['tool']} ({missing[0]['kind']} step {missing[0]['name']}) "
+                                  f"is not in {H.tools_dir} and the step is not optional")
+    if not os.path.isfile(spec["hooks"]):
+        return done(5, "refused", f"refused: no hooks file at {spec['hooks']}")
+    if spec["refs"] and not os.path.isfile(spec["refs"]):
+        return done(5, "refused", f"refused: no refs file at {spec['refs']}")
+    if spec["repack"] and H.have(spec["repack"]["tool"]) and repack_missing_paths(spec):
+        return done(5, "refused", f"refused: a repack pair's path does not exist: {repack_missing_paths(spec)[0]}")
+    H.hooks_doc = read_json(spec["hooks"])
+    run_dir = run_dir_path(run_root, spec["label"])
+    why = guard_run_dir(run_dir)
+    if why:
+        return done(5, "refused", f"refused: {why}")
+    # ---- 0: pre-flight, nothing written
+    H.say(f"run {spec['label']}: pre-flight (nothing is written)")
+    pr = H.call("probe", LW, ["probe"], H.bounds["probe"], "preflight")
+    pj = pr["json"] or {}
+    install = pj.get("install") if isinstance(pj.get("install"), str) else None
+    if install and is_under(run_dir, install):
+        return done(5, "refused", f"refused: the run folder {run_dir} is inside the install {install}")
+    H.set_run_dir(run_dir)
+    res["run_dir"] = run_dir
+    H.say(f"run folder: {run_dir}")
+    if not pr["ok"]:
+        return done(5, "refused", f"refused: probe did not answer cleanly ({pr['error']}); the guards can't be checked")
+    running = pj.get("running") if isinstance(pj.get("running"), dict) else {}
+    build = pj.get("build") if isinstance(pj.get("build"), dict) else {}
+    grb, atk = running.get("grb"), running.get("atk")
+    if build.get("ok") is not True:
+        return done(5, "refused", f"refused: GRB.exe's build string is not the known one ({build.get('found')!r}); "
+                                  f"Steam may have updated the game")
+    if not isinstance(grb, list) or not isinstance(atk, list):
+        return done(5, "refused", "refused: probe's JSON has no running.grb / running.atk lists")
+    if grb:
+        return done(5, "refused", f"refused: GRB is running (pid {grb}); a test starts with the game closed")
+    if atk:
+        return done(5, "refused", f"refused: AnvilToolkit is running (pid {atk}); a forge may be mid-repack")
+    pins = {}
+    for hk in ("putin", "takeout"):
+        r = H.call(f"hook-show-{hk}", LW, ["hook", "show", spec["hooks"], hk], H.bounds["hook_show"], "preflight")
+        j = r["json"] or {}
+        pins[hk] = {"exit": r["exit"], "match": j.get("match"), "pinned": j.get("pinned"), "sha256": j.get("sha256")}
+    res["pins"] = pins
+    bad = [hk for hk, p in pins.items() if not (p["exit"] == 0 and p["match"] is True)]
+    if bad:
+        return done(5, "refused", f"refused: the {' and '.join(bad)} hook's pin does not match, or its block was not "
+                                  f"found: re-review the runbook and re-pin; nothing was done")
+    cs = H.call("check-start", LW, ["check", spec["hooks"], "start", "--run-dir", H.sub("check-start")],
+                H.bounds["check"], "preflight")
+    if not cs["ok"]:
+        code = 5 if cs["exit"] == 5 else 1
+        return done(code, "refused" if code == 5 else "preflight-failed",
+                    f"check start failed: the install is not in the state the put-in expects ({cs['error']})")
+    # ---- 1: repack, one pair at a time, into staging (a failure stops here: nothing to take out)
+    if spec["repack"]:
+        st = spec["repack"]
+        if not H.have(st["tool"]):
+            H.skip(st, "tool not on this branch")
+        else:
+            res["staged"] = []
+            for i, pair in enumerate(st["pairs"], 1):
+                args = ["repack", pair["folder"], "--run-dir", H.sub("repack"), "--max-seconds",
+                        fmt_num(st["max_seconds"])] + (["--force"] if st["force"] else [])
+                r = H.call(f"repack-{i}", st["tool"], args, st["max_seconds"], "repack")
+                fo = (r["json"] or {}).get("forge_out")
+                if not r["ok"] or not isinstance(fo, str) or not fo:
+                    return done(1, "repack-failed", f"the repack of {pair['folder']} failed "
+                                f"({r['error'] or 'no forge_out in its JSON'}); nothing was put in, so nothing is taken out")
+                r = H.call(f"compare-{i}", st["tool"], ["compare", fo, "--expected", pair["expected"], "--max-seconds",
+                                                        fmt_num(st["compare_max_seconds"])],
+                           st["compare_max_seconds"], "repack")
+                res["staged"].append({"folder": pair["folder"], "expected": pair["expected"], "forge_out": fo,
+                                      "equivalent": r["ok"]})
+                if not r["ok"]:
+                    return done(1, "repack-failed", f"the staged forge {fo} is not equivalent to {pair['expected']} "
+                                f"({r['error']}); nothing was put in, so nothing is taken out")
+    # ---- 2-5, then 6: from here on every path ends in the take-out, unless a GRB is alive
+    ctx = {"outcome": None, "error": None, "world": False, "pid": None, "launch_outcome": None,
+           "exit_outcome": None, "unknown": False, "still_in": False, "quit_by": None, "in_world": None,
+           "alive": None}
+    res["putin_ran"] = True
+    internal = None
+    try:
+        middle(H, spec, granted, ctx)
+    except KeyboardInterrupt:
+        H.kill_all()
+        for t in H.threads:
+            t.join(15)
+        ctx["outcome"] = "interrupted"
+        ctx["error"] = "interrupted (Ctrl+C) during the test"
+        H.notes.append("interrupted (Ctrl+C): the running tools were stopped by PID; going to the take-out")
+        H.say("interrupted: going to the take-out (it runs only if no GRB is alive)", loud=True)
+    except Exception as e:
+        res["traceback"] = traceback.format_exc()
+        if not H.quiet:
+            sys.stderr.write(res["traceback"])
+        internal = f"internal error during the test: {type(e).__name__}: {e}"
+        ctx["outcome"] = "harness-error"
+        ctx["error"] = internal
+        H.notes.append(internal + "; going to the take-out")
+    if not ctx["still_in"]:
+        gate_and_takeout(H, spec, granted, ctx, res)
+    # ---- 7: the outcome, the verdict, the report
+    res.update(pid=ctx["pid"], watch_outcome=ctx["launch_outcome"], exit_outcome=ctx["exit_outcome"],
+               quit_by=ctx["quit_by"], in_world=ctx["in_world"],
+               probe_not_ready=bool(ctx["in_world"] and ctx["in_world"]["probe_not_ready"]))
+    outcome = "test-still-in" if ctx["still_in"] else (ctx["outcome"] or "unknown")
+    tk = res["takeout"]
+    res["install"] = ("test-still-in" if ctx["still_in"] else
+                      "restored" if tk["ran"] and tk["ok"] and tk["end_checks_ok"] else "NOT restored")
+    v = decide_verdict(spec, ctx, H.steps)
+    res.update(verdict=v["verdict"], verdict_why=v["why"], verdict_primary=v["primary"],
+               verdict_cross_check=v["cross_check"],
+               probe_value=v["primary"]["value"] if v["primary"] and is_number(v["primary"]["value"]) else None)
+    if spec["verdict"] and spec["verdict"].get("note"):
+        res["verdict_note"] = spec["verdict"]["note"]
+    all_ok = all(r["ok"] or r.get("benign") for r in H.steps if r["status"] == "ran")
+    if internal:
+        return done(4, outcome, internal)
+    if outcome == "completed" and res["install"] == "restored" and all_ok:
+        return done(0, outcome)
+    return done(1, outcome, ctx["error"] if outcome != "completed" else None)
+
+
+# =========================================================================== the report
+
+def _md(s):
+    return str(s if s is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def write_reports(H, res):
+    rd = H.run_dir
+    res["report"] = os.path.join(rd, "report.md")
+    full = dict(res)
+    full["step_details"] = [dict(r) for r in H.steps]        # every step's JSON verbatim, argv, timings
+    full["said"] = list(H.said)
+    with open(os.path.join(rd, "report.json"), "w", encoding="utf-8") as f:
+        json.dump(scrub_obj(full), f, indent=1, ensure_ascii=False)
+    tk = res.get("takeout") or {}
+    L = [f"# GRB harness: {res.get('label')}", "",
+         f"**Outcome: {res.get('outcome')}.** **Verdict: {res.get('verdict')}**"
+         + (f": {res['verdict_why']}" if res.get("verdict_why") else ""), ""]
+    if res.get("error"):
+        L.append(f"- why not ok: {res['error']}")
+    L.append(f"- install: **{res.get('install')}**" + (
+        f" (take-out {'ran clean' if tk.get('ok') else 'FAILED'}, end checks "
+        f"{'passed' if tk.get('end_checks_ok') else 'FAILED'})" if tk.get("ran") else
+        " (no take-out ran)" if res.get("putin_ran") else " (the put-in never ran)"))
+    L.append(f"- granted: {res.get('granted')}")
+    L.append(f"- started {res.get('started')}, {res.get('seconds')} s; game pid {res.get('pid')}; "
+             f"launch watch: {res.get('watch_outcome')}; quit by: {res.get('quit_by')}; exit watch: {res.get('exit_outcome')}")
+    for key, label in (("verdict_primary", "primary"), ("verdict_cross_check", "cross-check")):
+        r = res.get(key)
+        if r:
+            said = r.get("says") if key == "verdict_primary" else r.get("mapped")
+            L.append(f"- {label}: {r['source']} `{r['path']}` = {r['value']!r} -> {said}"
+                     + (f" ({r['why']})" if r.get("why") else ""))
+    if res.get("verdict_note"):
+        L.append(f"- verdict note: {res['verdict_note']}")
+    iw = res.get("in_world")
+    if iw:
+        L.append(f"- in the world: probe {iw['probe']}, ready {iw['probe_ready']} after {iw['ready_after_s']} s"
+                 + (" (**probe_not_ready**)" if iw["probe_not_ready"] else "")
+                 + (" (the probe exited before it was ready)" if iw["probe_exited_before_ready"] else "")
+                 + f"; drive {iw['drive']} started at +{iw['drive_started_after_s']} s")
+    for s in res.get("staged") or []:
+        L.append(f"- staged: `{s['forge_out']}` from `{s['folder']}`, equivalent to `{s['expected']}`: {s['equivalent']}")
+    L += ["", "| # | Step | Tool | Status | Exit | OK | Seconds | Note |", "| ---: | --- | --- | --- | ---: | --- | ---: | --- |"]
+    for i, r in enumerate(H.steps, 1):
+        ok = "yes" if r["ok"] else ("—" if r["ok"] is None else "**no**")
+        note = r.get("error") or r.get("note") or ""
+        if r.get("stopped_by_orchestrator"):
+            note = "stopped by the orchestrator (taskkill /PID /T /F). " + note
+        L.append(f"| {i} | {_md(r['step'])} | {_md(r['tool'])} | {_md(r['status'])} | {_md(r['exit'])} | {ok} | "
+                 f"{_md(r['seconds'])} | {_md(note)} |")
+    if res.get("notes"):
+        L += ["", "## Notes", ""] + [f"- {_md(n)}" for n in res["notes"]]
+    L += ["", "Every step's JSON, argv and timing: `report.json`. Each step's stderr: `<step>.stderr.log`; "
+              "the harness's own lines: `harness.log`."]
+    with open(res["report"], "w", encoding="utf-8") as f:
+        f.write(scrub("\n".join(L)) + "\n")
+
+
+# =========================================================================== plan
+
+def cmd_plan(spec_path, run_root=None, H=None):
+    H = H or Harness()
+    res = base_result("plan")
+    res.update({"spec": os.path.abspath(spec_path), "label": None, "outcome": None, "verdict": None,
+                "steps": [], "pins": {}, "problems": [], "notes": H.notes, "calls": []})
+    try:
+        spec, warnings = load_spec(spec_path)
+    except SpecError as e:
+        res.update(outcome="bad-spec", error=f"bad run spec: {e}")
+        return res, 2
+    H.notes.extend(warnings)
+    res["label"] = spec["label"]
+    H.bounds = spec["bounds"]
+    problems = res["problems"]
+    mn = machine_note(spec)
+    if mn:
+        H.notes.append(mn)
+    has_lw = H.have(LW)
+    if not has_lw:
+        problems.append(f"{LW} is not in {H.tools_dir}")
+    hooks_ok = os.path.isfile(spec["hooks"])
+    if not hooks_ok:
+        problems.append(f"no hooks file at {spec['hooks']}")
+    else:
+        H.hooks_doc = read_json(spec["hooks"])
+        if not isinstance(H.hooks_doc, dict):
+            problems.append(f"the hooks file {spec['hooks']} is not a JSON object")
+        else:
+            for hk in ("putin", "takeout"):
+                if hk not in (H.hooks_doc.get("hooks") or {}):
+                    problems.append(f"the hooks file has no hooks.{hk}")
+            for st_ in ("start", "launch", "end"):      # layer 1 exits 1 for a stage with no checks, by design
+                if not ((H.hooks_doc.get("checks") or {}).get(st_)):
+                    problems.append(f"the hooks file has no checks.{st_}: `check {st_}` verifies nothing and exits 1")
+    if spec["refs"] and not os.path.isfile(spec["refs"]):
+        problems.append(f"no refs file at {spec['refs']}")
+    why = guard_run_dir(os.path.join(os.path.abspath(run_root or default_run_root()), "x"))
+    if why:
+        problems.append(f"a run would refuse: {why}")
+    G, P, R = "<granted>", "<pid>", "<run>"
+    hooks, b = spec["hooks"], spec["bounds"]
+    plan = []
+
+    def add(phase, name, tool, args, bound, status="ready", note=None):
+        plan.append({"phase": phase, "step": name, "tool": tool, "args": args, "bound_s": bound,
+                     "status": status, "note": note})
+
+    def status_of(st):
+        if H.have(st["tool"]):
+            return "ready", None
+        if st["optional"]:
+            H.notes.append(f"{st['name']} ({st['tool']}) would be skipped: tool not on this branch")
+            return "skipped", "tool not on this branch"
+        problems.append(f"{st['tool']} ({st['kind']} step {st['name']}) is not in {H.tools_dir} and is not optional")
+        return "MISSING", "not optional"
+
+    def add_step(phase, st, pid, pre=(), note=None):
+        extra = list(pre) + (["--pid", P] if pid else []) + ["--run-dir", f"{R}\\{st['name']}"] + \
+                (["--granted", G] if st["granted"] else [])
+        status, why = status_of(st)
+        add(phase, st["name"], st["tool"], st["args"] + extra, step_bound(st, b), status,
+            "; ".join(x for x in (why, note) if x) or None)
+
+    hb = lambda n: (H.hook_bound(n) if H.hooks_doc else b["hook_run"])
+    add("0 pre-flight", "probe", LW, ["probe"], b["probe"])
+    add("0 pre-flight", "hook-show-putin", LW, ["hook", "show", hooks, "putin"], b["hook_show"])
+    add("0 pre-flight", "hook-show-takeout", LW, ["hook", "show", hooks, "takeout"], b["hook_show"])
+    add("0 pre-flight", "check-start", LW, ["check", hooks, "start", "--run-dir", f"{R}\\check-start"], b["check"])
+    rp = spec["repack"]
+    if rp:
+        status, why = status_of(rp)
+        for p in repack_missing_paths(spec) if status == "ready" else []:
+            problems.append(f"a repack pair's path does not exist: {p}")
+        for i, pair in enumerate(rp["pairs"], 1):
+            add("1 repack", f"repack-{i}", rp["tool"], ["repack", pair["folder"], "--run-dir", f"{R}\\repack", "--max-seconds",
+                                                        fmt_num(rp["max_seconds"])] + (["--force"] if rp["force"] else []),
+                rp["max_seconds"], status, why)
+            add("1 repack", f"compare-{i}", rp["tool"], ["compare", "<forge_out>", "--expected", pair["expected"],
+                                                         "--max-seconds", fmt_num(rp["compare_max_seconds"])],
+                rp["compare_max_seconds"], status, why)
+    add("2 put-in", "putin", LW, ["hook", "run", hooks, "putin", "--granted", G, "--run-dir", f"{R}\\putin"], hb("putin"))
+    add("2 put-in", "check-launch", LW, ["check", hooks, "launch", "--run-dir", f"{R}\\check-launch"], b["check"])
+    wargs = ["watch", "--label", spec["label"], "--launch", spec["launch"], "--until", spec["until"], "--granted", G,
+             "--kill-on-hang", "--takeout-after", "never", "--max-minutes", fmt_num(spec["watch_minutes"]),
+             "--run-dir", f"{R}\\watch"] + (["--refs", spec["refs"]] if spec["refs"] else [])
+    add("3 launch", "watch", LW, wargs, spec["watch_minutes"] * 60)
+    pr, dr = spec["in_world"].get("probe"), spec["in_world"].get("drive")
+    if pr:
+        add_step("4 in the world", pr, True,
+                 ["--ready-file", f"{R}\\{pr['name']}\\ready"] if pr["ready_file"] else (),
+                 f"starts first; the drive waits up to {fmt_num(pr['ready_timeout'])} s for its ready file"
+                 if pr["ready_file"] else "starts with the drive")
+    if dr:
+        add_step("4 in the world", dr, True, note="after the probe is ready, and the line asking for a click into GRB")
+    if spec["end"]:
+        add_step("5 end", spec["end"], True)
+    m = spec["end_wait_minutes"]
+    add("5 end", "watch-exit", LW, ["watch", "--label", spec["label"] + "-exit", "--pid", P, "--until", "exit",
+                                    "--kill-on-hang", "--granted", G, "--max-minutes", fmt_num(m), "--takeout-after",
+                                    "never", "--stall", fmt_num(EXIT_STALL_S), "--run-dir", f"{R}\\watch-exit"], m * 60,
+        note="only if the quit script is missing or fails (the maintainer quits)")
+    add("6 take-out", "probe-gate", LW, ["probe"], b["probe"], note="the take-out runs only if this shows no GRB")
+    add("6 take-out", "takeout", LW, ["hook", "run", hooks, "takeout", "--granted", G, "--run-dir", f"{R}\\takeout"], hb("takeout"))
+    add("6 take-out", "check-end", LW, ["check", hooks, "end", "--run-dir", f"{R}\\check-end"], b["check"])
+    if not has_lw:
+        for s in plan:
+            if s["tool"] == LW:
+                s["status"] = "MISSING"
+    res["steps"] = plan
+    # ---- the pins: hook show is read-only
+    if hooks_ok and has_lw:
+        for hk in ("putin", "takeout"):
+            r = H.call(f"hook-show-{hk}", LW, ["hook", "show", hooks, hk], b["hook_show"], "plan")
+            j = r["json"] or {}
+            res["pins"][hk] = {"exit": r["exit"], "match": j.get("match"), "pinned": j.get("pinned"),
+                               "sha256": j.get("sha256"), "error": r["error"]}
+            if not (r["exit"] == 0 and j.get("match") is True):
+                problems.append(f"the {hk} hook's pin does not match, or its block was not found ({r['error']})")
+    res["calls"] = [summary(r) for r in H.steps]
+    res["outcome"] = "ready" if not problems else "not-ready"
+    res["ok"] = not problems
+    if problems:
+        res["error"] = problems[0] + (f" (+{len(problems) - 1} more)" if len(problems) > 1 else "")
+    if not H.quiet:
+        w = sys.stderr.write
+        w(f"\nplan {spec['label']} (lane {spec.get('lane')}, machine {spec.get('machine')})\n")
+        if spec.get("about"):
+            w(f"  {spec['about']}\n")
+        for s in plan:
+            w(f"  {s['phase']:<30} {s['step']:<18} {s['status']:<8} {fmt_num(s['bound_s']):>6} s  "
+              f"{s['tool']} {' '.join(s['args'])}" + (f"   [{s['note']}]" if s["note"] else "") + "\n")
+        for hk, p in res["pins"].items():
+            w(f"  pin {hk:<8} {'MATCH' if p['match'] is True and p['exit'] == 0 else 'NO MATCH'}  now {p['sha256']}  pinned {p['pinned']}\n")
+        w("  problems: " + ("none" if not problems else "\n    - " + "\n    - ".join(problems)) + "\n")
+        for n in H.notes:
+            w(f"  note: {n}\n")
+    return res, (0 if not problems else 1)
+
+
+# =========================================================================== selftest
+
+FAKE_TOOL = r'''#!/usr/bin/env python3
+# A stand-in layer tool written by grb_harness.py --selftest. It prints contract JSON and exits
+# with the code the scenario chose. It touches no game, no install and no window.
+import json, os, sys, time
+
+TOOL = os.path.splitext(os.path.basename(__file__))[0]
+ARGV = sys.argv[1:]
+
+
+def flag(name):
+    if name in ARGV and ARGV.index(name) + 1 < len(ARGV):
+        return ARGV[ARGV.index(name) + 1]
+    return None
+
+
+def signature():
+    a = ARGV
+    if TOOL == "grb_launch_watch" and a:
+        if a[0] == "hook" and len(a) >= 4:
+            return "hook " + a[1] + " " + a[3]
+        if a[0] == "check" and len(a) >= 3:
+            return "check " + a[2]
+        if a[0] == "watch":
+            return "watch exit" if "--pid" in a else "watch launch"
+    if TOOL == "grb_drive" and flag("--script"):
+        return "run " + flag("--script")
+    return a[0] if a else "?"
+
+
+def main():
+    t0 = time.time_ns()
+    key = TOOL + " " + signature()
+    logdir = os.environ.get("GRB_HARNESS_FAKE_LOG")
+    n = 0
+    if logdir:
+        for f in os.listdir(logdir):
+            try:
+                with open(os.path.join(logdir, f), encoding="utf-8") as fh:
+                    n += json.load(fh).get("key") == key
+            except (OSError, ValueError):
+                pass
+        with open(os.path.join(logdir, "%020d_%d.json" % (t0, os.getpid())), "w", encoding="utf-8") as fh:
+            json.dump({"t": t0, "tool": TOOL, "key": key, "argv": ARGV}, fh)
+    b = json.loads(os.environ.get("GRB_HARNESS_FAKE", "{}")).get(key, {})
+    if isinstance(b, list):
+        b = b[min(n, len(b) - 1)] if b else {}
+    print("fake " + key + ": call " + str(n + 1), file=sys.stderr, flush=True)
+    rd = flag("--run-dir")
+    if rd:
+        os.makedirs(rd, exist_ok=True)
+    rf, ra = flag("--ready-file"), b.get("ready_after", 0)
+    if rf and ra is not None:
+        time.sleep(float(ra))
+        with open(rf, "w", encoding="utf-8") as fh:
+            fh.write(str(time.time_ns()))
+    time.sleep(float(b.get("sleep", 0)))
+    code = int(b.get("exit", 0))
+    if b.get("nojson"):
+        print("no JSON from this one")
+        sys.exit(code)
+    out = {"tool": TOOL, "cmd": ARGV[0] if ARGV else None, "contract": 1, "ok": code == 0,
+           "error": None if code == 0 else b.get("error", "fake failure"),
+           "pid": int(flag("--pid")) if flag("--pid") else None, "run_dir": rd, "granted": flag("--granted")}
+    out.update(b.get("json", {}))
+    print("progress on stdout {not json} that a reader must skip")
+    print(json.dumps(out), flush=True)
+    sys.exit(code)
+
+
+main()
+'''
+
+
+def _k(s):
+    return "grb_launch_watch " + s
+
+
+PRE = [_k("probe"), _k("hook show putin"), _k("hook show takeout"), _k("check start")]
+PUT = [_k("hook run putin"), _k("check launch")]
+OUT = [_k("probe"), _k("hook run takeout"), _k("check end")]
+WL, WX = _k("watch launch"), _k("watch exit")
+PROBE, DRIVE = "grb_memprobe kilt", "grb_drive run kilt-motion"
+INW = [PROBE, DRIVE]              # in order: the drive waits for the probe's ready file
+QUIT = "grb_drive run quit"
+REPACK, COMPARE = "atk_repack repack", "atk_repack compare"
+
+_CLEAN_PROBE = {"json": {"install": "X:/fake/Ghost Recon Breakpoint", "build": {"ok": True, "found": "ChangeList:fake"},
+                         "running": {"grb": [], "atk": []}}}
+HAPPY = {
+    _k("probe"): _CLEAN_PROBE,
+    _k("hook show putin"): {"json": {"hook": "putin", "sha256": "AB12", "pinned": "AB12", "match": True, "script": "# fake"}},
+    _k("hook show takeout"): {"json": {"hook": "takeout", "sha256": "CD34", "pinned": "CD34", "match": True, "script": "# fake"}},
+    _k("check start"): {"json": {"stage": "start", "results": [{"kind": "sha256", "about": "fake", "ok": True, "detail": "ok"}]}},
+    _k("check launch"): {"json": {"stage": "launch", "results": [{"kind": "sync", "about": "fake", "ok": True, "detail": "IN SYNC"}]}},
+    _k("check end"): {"json": {"stage": "end", "results": [{"kind": "sha256", "about": "fake", "ok": True, "detail": "ok"}]}},
+    _k("hook run putin"): {"json": {"hook": "putin", "sha256": "AB12", "exit_code": 0, "script": "# fake", "log": "putin.log"}},
+    _k("hook run takeout"): {"json": {"hook": "takeout", "sha256": "CD34", "exit_code": 0, "script": "# fake", "log": "takeout.log"}},
+    WL: {"json": {"outcome": "reached", "phase": "world?", "hang_rule": None, "exit_code": None, "killed": False,
+                  "alive": True, "report": None, "shots": 3, "pid": 4242}},
+    WX: {"json": {"outcome": "exited", "phase": "world?", "hang_rule": None, "exit_code": 0, "killed": False,
+                  "alive": False, "report": None, "shots": 1}},
+    PROBE: {"ready_after": 0.05, "json": {"locator": {"fake": True}, "rest": {"hem_drop_m": 0.5},
+                                          "stats": {"hem_drop_m": {"median": 0.15},
+                                                    "ratio_to_rest": {"median": 0.3, "mean": 0.31}}}},
+    DRIVE: {"json": {"steps": ["walk", "sprint", "turn"], "aborted": None, "abort_kind": None,
+                     "metric": {"verdict": "rides_up"}}},
+    QUIT: {"json": {"steps": ["quit"], "aborted": None, "exited": True}},
+    REPACK: {"json": {"forge_out": "X:/fake/staging/DataPC_patch_01.forge", "in_sync": True}},
+    COMPARE: {"json": {"equivalent": True}},
+}
+
+SELFTEST_SPEC = {
+    "contract": 1, "label": "x", "lane": "selftest", "machine": os.environ.get("COMPUTERNAME") or "selftest",
+    "hooks": "fake.hooks.json", "repack": None, "launch": "steam", "until": "world",
+    "in_world": {"probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "1", "--hz", "10"], "optional": True,
+                           "ready_file": True, "ready_timeout": 10},
+                 "drive": {"tool": "grb_drive.py", "args": ["run", "--script", "kilt-motion"], "optional": True, "bound": 60}},
+    "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"], "optional": True,
+            "bound": 120, "fallback": "maintainer"},
+    "end_wait_minutes": 10,
+    "verdict": {"source": "grb_memprobe.py", "path": "stats.ratio_to_rest.median",
+                "rules": [{"le": 0.5, "say": "rides-up"}, {"ge": 0.85, "say": "hangs-normally"}], "else": "unclear",
+                "cross_check": {"source": "grb_drive.py", "path": "metric.verdict",
+                                "map": {"hangs": "hangs-normally", "rides_up": "rides-up"}}},
+}
+
+
+def _match_calls(keys, expected):
+    """expected: strings in order, or a frozenset for calls that run side by side."""
+    i = 0
+    for e in expected:
+        if isinstance(e, frozenset):
+            got = frozenset(keys[i:i + len(e)])
+            if got != e:
+                return False
+            i += len(e)
+        else:
+            if i >= len(keys) or keys[i] != e:
+                return False
+            i += 1
+    return i == len(keys)
+
+
+def selftest():
+    tmp = tempfile.mkdtemp(prefix="grb_harness_selftest_")
+    checks, fails = [0], []
+
+    lock = threading.Lock()
+
+    def ok(cond, msg):
+        with lock:
+            checks[0] += 1
+            if not cond:
+                fails.append(msg)
+            sys.stderr.write(f"  {'ok  ' if cond else 'FAIL'} {msg}\n")
+            sys.stderr.flush()
+        return cond
+
+    full, lwonly, nomem = (os.path.join(tmp, d, "tools") for d in ("full", "lwonly", "nomem"))
+    for d, tools in ((full, ("grb_launch_watch", "grb_drive", "grb_memprobe", "atk_repack")),
+                     (lwonly, ("grb_launch_watch",)), (nomem, ("grb_launch_watch", "grb_drive"))):
+        os.makedirs(d)
+        for t in tools:
+            with open(os.path.join(d, t + ".py"), "w", encoding="utf-8") as f:
+                f.write(FAKE_TOOL)
+    specdir, runs = os.path.join(tmp, "spec"), os.path.join(tmp, "runs")
+    os.makedirs(specdir)
+    pairs = []
+    for name in ("DataPC_patch_01", "DataPC_TGT_WorldMap_Bootstrap_Split_patch_01"):
+        folder, forge = os.path.join(tmp, "unpack", name + ".forge"), os.path.join(tmp, "expected", name + ".forge")
+        os.makedirs(folder)
+        os.makedirs(os.path.dirname(forge), exist_ok=True)
+        open(forge, "wb").close()
+        pairs.append({"folder": folder, "expected": forge})
+    repack_spec = {"tool": "atk_repack.py", "optional": False, "force": True, "pairs": pairs}
+    hk = {"name": "fake", "machine": "selftest",
+          "hooks": {"putin": {"runbook": "x", "heading": "x", "block": 0, "timeout": 30, "sha256": "AB12"},
+                    "takeout": {"runbook": "x", "heading": "x", "block": 0, "timeout": 30, "sha256": "CD34"}},
+          "checks": {"start": [{"kind": "cmd"}], "launch": [{"kind": "cmd"}], "end": [{"kind": "cmd"}]}}
+    with open(os.path.join(specdir, "fake.hooks.json"), "w", encoding="utf-8") as f:
+        json.dump(hk, f)
+    G = "selftest grant, " + now_iso()
+
+    def scenario(name, over=None, edit=None, tools=None, granted=G, run_root=None, explode=None, cmd="run"):
+        beh = copy.deepcopy(HAPPY)
+        beh.update(over or {})
+        logdir = os.path.join(tmp, "calls", name)
+        os.makedirs(logdir)
+        spec = copy.deepcopy(SELFTEST_SPEC)
+        spec["label"] = name
+        if edit:
+            edit(spec)
+        sp = os.path.join(specdir, name + ".run.json")
+        with open(sp, "w", encoding="utf-8") as f:
+            json.dump(spec, f)
+        H = Harness(tools or full, grace=1.0, settle=0.0, quiet=True, explode_at=explode)
+        H.py_flags = ["-I", "-S"]
+        H.env_extra = {"GRB_HARNESS_FAKE": json.dumps(beh), "GRB_HARNESS_FAKE_LOG": logdir}   # per scenario, not os.environ
+        H.t_scenario = time.time()
+        if cmd == "plan":
+            res, code = cmd_plan(sp, run_root or runs, H=H)
+        else:
+            res, code = cmd_run(sp, granted, run_root or runs, H=H)
+        calls = []
+        for fn in sorted(os.listdir(logdir)):
+            with open(os.path.join(logdir, fn), encoding="utf-8") as f:
+                calls.append(json.load(f))
+        return res, code, calls, H
+
+    def expect(name, res, code, calls, H, want_code, want_calls, reports=True):
+        keys = [c["key"] for c in calls]
+        ok(code == want_code, f"{name}: exit {code} (want {want_code}) in {time.time() - H.t_scenario:.1f} s, {len(calls)} calls; "
+                              f"outcome {res.get('outcome')}, error {res.get('error')}")
+        ok(_match_calls(keys, want_calls), f"{name}: call order {keys}")
+        # the rule, on every scenario: once the put-in ran, the take-out and the end checks follow,
+        # unless the report says the test is still in; and never a take-out while it says so
+        if _k("hook run putin") in keys:
+            after = keys[keys.index(_k("hook run putin")) + 1:]
+            ok(res["outcome"] == "test-still-in" or after[-2:] == [_k("hook run takeout"), _k("check end")],
+               f"{name}: the put-in ran, so the take-out and end checks close the run (or test-still-in)")
+        if res.get("outcome") == "test-still-in":
+            ok(_k("hook run takeout") not in keys and res["install"] == "test-still-in",
+               f"{name}: test-still-in runs no take-out")
+        if reports:
+            rd = res.get("run_dir")
+            ok(bool(rd) and os.path.isfile(os.path.join(rd, "report.json")) and os.path.isfile(os.path.join(rd, "report.md")),
+               f"{name}: report.json and report.md in the run folder")
+            if rd and os.path.isfile(os.path.join(rd, "report.json")):
+                rj = read_json(os.path.join(rd, "report.json")) or {}
+                ok(len(rj.get("step_details", [])) == len(H.steps) and all("argv" in s for s in rj["step_details"]),
+                   f"{name}: report.json carries every step with its argv")
+        return keys
+
+    def argv_of(calls, key):
+        return next((c["argv"] for c in calls if c["key"] == key), [])
+
+    def rec(H, step):
+        return next((r for r in H.steps if r["step"] == step), {})
+
+    t0 = time.time()
+    try:
+        # ---- units
+        ok(last_json('noise {x\n{"a": {"b": 1}, "c": "}"}\n') == {"a": {"b": 1}, "c": "}"}, "last_json: nested, braces in strings, noise first")
+        ok(last_json('{"a": 1}\n{"b": 2}\n') == {"b": 2}, "last_json: the last of two objects")
+        ok(last_json("no json at all {") is None, "last_json: none")
+        ok(step_bound({"bound_seconds": None, "args": ["kilt", "--seconds", "40"], "kind": "in_world"}, DEFAULT_BOUNDS) == 40.0,
+           "bound: the step's own --seconds")
+        ok(step_bound({"bound_seconds": 60.0, "args": ["--seconds", "40"], "kind": "in_world"}, DEFAULT_BOUNDS) == 60.0,
+           "bound: bound_seconds wins")
+        ok(step_bound({"bound_seconds": None, "args": [], "kind": "end"}, DEFAULT_BOUNDS) == DEFAULT_BOUNDS["end"],
+           "bound: the default")
+        ok(step_bound({"bound_seconds": None, "args": ["kilt", "--seconds", "40"], "kind": "in_world", "role": "probe"},
+                      DEFAULT_BOUNDS) == 40.0 + PROBE_LOCATE_S, "bound: the probe's --seconds + 60 for the locate")
+        vspec = {"until": "world", "verdict": norm_verdict(copy.deepcopy(SELFTEST_SPEC["verdict"]))}
+
+        def vsteps(probe=None, cam=None, probe_ok=True):
+            out = []
+            if probe is not None:
+                out.append({"kind": "in_world", "tool": "grb_memprobe.py", "status": "ran", "ok": probe_ok,
+                            "json": {"stats": {"ratio_to_rest": {"median": probe}}}, "error": None if probe_ok else "x"})
+            if cam is not False:
+                out.append({"kind": "in_world", "tool": "grb_drive.py", "status": "ran", "ok": True,
+                            "json": {"metric": {"verdict": cam}}, "error": None})
+            return out
+
+        W = {"world": True, "launch_outcome": "reached"}
+        for probe, cam, want in ((0.3, "rides_up", "rides-up"), (0.9, "hangs", "hangs-normally"),
+                                 (0.7, None, "unclear"), (0.3, "hangs", "rides-up (cross-check disagrees: hangs-normally)"),
+                                 (None, "rides_up", "rides-up (camera only)"), (None, "unclear", "loaded, needs eyes"),
+                                 (None, "indeterminate", "loaded, needs eyes"), (0.9, "unclear", "hangs-normally"),
+                                 (None, False, "loaded, needs eyes")):
+            got = decide_verdict(vspec, W, vsteps(probe, cam))["verdict"]
+            ok(got == want, f"verdict: probe {probe}, camera {cam!r} -> {got!r} (want {want!r})")
+        got = decide_verdict(vspec, W, vsteps(0.3, "rides_up", probe_ok=False))["verdict"]
+        ok(got == "rides-up (camera only)", f"verdict: a probe that failed is no primary -> {got!r}")
+        got = decide_verdict(vspec, {"world": False, "launch_outcome": "hang"}, vsteps(0.3, "rides_up"))["verdict"]
+        ok(got == "hang", "verdict: the outcome comes first (launch hang)")
+        got = decide_verdict(vspec, {"world": True, "launch_outcome": "reached", "exit_outcome": "crash"}, vsteps(None, None))["verdict"]
+        ok(got == "crash", "verdict: no reading and a crash at the end -> crash")
+        ok(guard_run_dir(os.path.join(REPO, "x")) is not None, "guard: a run folder inside the repo is refused")
+
+        # ---- the scenarios: independent, so they run four at a time (each fake is a Python start)
+        blocks = []
+
+        def block(fn):
+            blocks.append(fn)
+            return fn
+
+        # ---- the brief's scenarios
+        @block
+        def _():
+            n = "happy"
+            res, code, calls, H = scenario(n)
+            expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            ok(res["outcome"] == "completed" and res["install"] == "restored" and res["verdict"] == "rides-up",
+               f"{n}: completed, restored, verdict {res['verdict']!r} (probe and camera agree)")
+            ok(res["verdict_primary"]["value"] == 0.3 and res["verdict_cross_check"]["mapped"] == "rides-up", f"{n}: the report shows both readings")
+            wl = argv_of(calls, WL)
+            ok(all(x in wl for x in ("--launch", "steam", "--until", "world", "--kill-on-hang", "--takeout-after", "never", G))
+               and wl[wl.index("--run-dir") + 1] == os.path.join(res["run_dir"], "watch"), f"{n}: the launch watch's argv")
+            mp, dr = argv_of(calls, "grb_memprobe kilt"), argv_of(calls, "grb_drive run kilt-motion")
+            ok(mp[mp.index("--pid") + 1] == "4242" and dr[dr.index("--pid") + 1] == "4242" and "--granted" in dr and "--granted" in mp,
+               f"{n}: the in-world tools get --pid 4242, --run-dir and --granted")
+            ok(argv_of(calls, _k("hook run putin"))[-4:] == ["--granted", G, "--run-dir", os.path.join(res["run_dir"], "putin")],
+               f"{n}: hook run putin gets --granted and --run-dir")
+            ok(FOCUS_LINE in H.said and not any("please quit" in s for s in H.said), f"{n}: the focus line, and no ask to quit")
+            ok(all(os.path.isfile(r["stderr_log"]) for r in H.steps if r["status"] == "ran"), f"{n}: every call's stderr is teed to <step>.stderr.log")
+            with open(os.path.join(res["run_dir"], "probe.stderr.log"), encoding="utf-8") as f:
+                ok("fake grb_launch_watch probe" in f.read(), f"{n}: the pre-flight probe's stderr reached its log")
+
+        @block
+        def _():
+            n = "hang-at-launch"
+            res, code, calls, H = scenario(n, {WL: {"exit": 1, "error": "hang", "json": {
+                "outcome": "hang", "phase": "splash", "hang_rule": "splash-timeout", "killed": True, "alive": False, "pid": 4242}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + OUT)
+            ok(res["verdict"] == "hang" and res["outcome"] == "hang" and res["install"] == "restored", f"{n}: verdict hang, restored")
+
+        @block
+        def _():
+            n = "putin-fails"
+            res, code, calls, H = scenario(n, {_k("hook run putin"): {"exit": 1, "error": "the block failed"}})
+            expect(n, res, code, calls, H, 1, PRE + [_k("hook run putin")] + OUT)
+            ok(res["outcome"] == "putin-failed" and res["takeout"]["ran"], f"{n}: putin-failed, take-out ran")
+
+        @block
+        def _():
+            n = "check-launch-fails"
+            res, code, calls, H = scenario(n, {_k("check launch"): {"exit": 1, "error": "NOT IN SYNC"}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + OUT)
+            ok(res["outcome"] == "launch-check-failed" and WL not in [c["key"] for c in calls], f"{n}: no watch")
+
+        @block
+        def _():
+            n = "still-alive-at-end"
+            res, code, calls, H = scenario(n, {QUIT: {"exit": 1, "error": "still_running", "json": {"aborted": "still_running"}},
+                                               WX: {"exit": 1, "error": "timeout", "json": {"outcome": "timeout", "phase": "world?",
+                                                                                            "alive": True}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT, WX])
+            ok(res["outcome"] == "test-still-in" and not res["takeout"]["ran"] and any("please quit" in s for s in H.said),
+               f"{n}: the maintainer was asked, then test-still-in, no take-out")
+
+        @block
+        def _():
+            n = "check-start-fails"
+            res, code, calls, H = scenario(n, {_k("check start"): {"exit": 1, "error": "not vanilla"}})
+            expect(n, res, code, calls, H, 1, PRE)
+            ok(res["outcome"] == "preflight-failed" and not res["putin_ran"], f"{n}: preflight-failed, no put-in")
+
+        @block
+        def _():
+            n = "pin-mismatch"
+            res, code, calls, H = scenario(n, {_k("hook show takeout"): {"exit": 5, "error": "pin mismatch", "json": {"match": False}}})
+            expect(n, res, code, calls, H, 5, [_k("probe"), _k("hook show putin"), _k("hook show takeout")])
+
+        @block
+        def _():
+            n = "no-granted"
+            res, code, calls, H = scenario(n, granted=None)
+            expect(n, res, code, calls, H, 5, [], reports=False)
+            ok(res["run_dir"] is None and not os.listdir(os.path.join(tmp, "calls", n)), f"{n}: no calls, no run folder")
+
+        @block
+        def _():
+            n = "bound-exceeded"
+            res, code, calls, H = scenario(n, {PROBE: {"sleep": 8}}, edit=lambda s: s["in_world"]["probe"].update(bound=0.5))
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            r = rec(H, "grb_memprobe")
+            ok(r.get("stopped_by_orchestrator") is True and r["seconds"] < 6 and r["kill"]["cmd"][:3] == ["taskkill", "/PID", str(r["kill"]["cmd"][2])]
+               and "/IM" not in r["kill"]["cmd"], f"{n}: stopped by PID after {r.get('seconds')} s, recorded")
+            ok(res["install"] == "restored" and res["verdict"] == "rides-up (camera only)", f"{n}: the run went on to the take-out; {res['verdict']!r}")
+
+        @block
+        def _():
+            n = "optional-missing"
+            res, code, calls, H = scenario(n, tools=lwonly)
+            expect(n, res, code, calls, H, 0, PRE + PUT + [WL, WX] + OUT)
+            ok(res["verdict"] == "loaded, needs eyes" and sum("tool not on this branch" in x for x in res["notes"]) == 3
+               and any("please quit" in s for s in H.said) and FOCUS_LINE not in H.said,
+               f"{n}: three skips noted, the maintainer asked to quit, verdict {res['verdict']!r}")
+
+        @block
+        def _():
+            n = "takeout-refused-grb-alive"
+            res, code, calls, H = scenario(n, {_k("probe"): [_CLEAN_PROBE, {"json": dict(_CLEAN_PROBE["json"], running={"grb": [4242], "atk": []})}]})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT, _k("probe")])
+            ok(res["outcome"] == "test-still-in" and res["verdict"] == "rides-up", f"{n}: test-still-in, the verdict still stands")
+
+        # ---- the coordinator's verdict cases (agree is the happy path)
+        @block
+        def _():
+            n = "verdict-disagree"
+            res, code, calls, H = scenario(n, {"grb_drive run kilt-motion": {"json": {"aborted": None, "metric": {"verdict": "hangs"}}}})
+            expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            ok(res["verdict"] == "rides-up (cross-check disagrees: hangs-normally)", f"{n}: {res['verdict']!r}")
+
+        @block
+        def _():
+            n = "verdict-camera-only"
+            res, code, calls, H = scenario(n, {PROBE: {"exit": 1, "error": "the kilt's cloth was not found", "ready_after": None}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            ok(res["verdict"] == "rides-up (camera only)", f"{n}: {res['verdict']!r}")
+            ok(res["in_world"]["probe_exited_before_ready"] is True and not res["probe_not_ready"],
+               f"{n}: the probe exited before its ready file, recorded; the drive still ran")
+
+        # ---- the coordinator's ready-file cases
+        @block
+        def _():
+            n = "probe-ready-delayed"
+            res, code, calls, H = scenario(n, {PROBE: dict(HAPPY[PROBE], ready_after=0.6)})
+            expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            iw = res["in_world"]
+            with open(iw["ready_file"], encoding="utf-8") as f:
+                ready_ns = int(f.read())
+            drive_ns = next(c["t"] for c in calls if c["key"] == DRIVE)
+            ok(iw["probe_ready"] is True and iw["ready_after_s"] >= 0.5 and drive_ns > ready_ns,
+               f"{n}: the drive started {(drive_ns - ready_ns) / 1e9:.2f} s after the ready file (ready at +{iw['ready_after_s']} s)")
+            mp = argv_of(calls, PROBE)
+            ok(mp[mp.index("--ready-file") + 1] == os.path.join(res["run_dir"], "grb_memprobe", "ready"),
+               f"{n}: the probe got --ready-file <its run-dir>\\ready")
+
+        @block
+        def _():
+            n = "probe-never-ready"
+            res, code, calls, H = scenario(n, {PROBE: dict(HAPPY[PROBE], ready_after=None, sleep=2.0)},
+                                           edit=lambda s: s["in_world"]["probe"].update(ready_timeout=0.5))
+            expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            iw = res["in_world"]
+            ok(res["probe_not_ready"] is True and iw["probe_exited_before_ready"] is False and 0.4 <= iw["drive_started_after_s"] < 2.0
+               and res["verdict"] == "rides-up", f"{n}: probe_not_ready, the drive started at +{iw['drive_started_after_s']} s anyway")
+
+        @block
+        def _():
+            n = "no-probe"
+            res, code, calls, H = scenario(n, tools=nomem)
+            expect(n, res, code, calls, H, 0, PRE + PUT + [WL, DRIVE, QUIT] + OUT)
+            ok(res["in_world"]["drive_started_after_s"] < 0.5 and res["verdict"] == "rides-up (camera only)",
+               f"{n}: the drive started at once; {res['verdict']!r}")
+
+        # ---- more paths
+        @block
+        def _():
+            n = "drive-aborts"
+            res, code, calls, H = scenario(n, {"grb_drive run kilt-motion": {"exit": 1, "error": "aborted",
+                                               "json": {"aborted": "focus lost", "abort_kind": "focus_lost"}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            ok(res["verdict"] == "rides-up" and res["install"] == "restored", f"{n}: a layer-2 abort fails its step, the run goes on")
+
+        @block
+        def _():
+            n = "crash-at-launch"
+            res, code, calls, H = scenario(n, {WL: {"exit": 1, "json": {"outcome": "crash", "phase": "boot", "alive": False, "pid": 4242}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + OUT)
+            ok(res["verdict"] == "crash", f"{n}: verdict crash")
+
+        @block
+        def _():
+            n = "launch-timeout-in-menu"
+            res, code, calls, H = scenario(n, {WL: {"exit": 1, "json": {"outcome": "timeout", "phase": "menu?", "alive": True, "pid": 4242}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL, QUIT] + OUT)
+            ok(res["outcome"] == "not-in-world" and res["verdict"] == "not-run", f"{n}: no in-world tools, quit, take-out")
+
+        @block
+        def _():
+            n = "launch-timeout-pid-exited"     # a hand-off timeout: the pid names an exited process
+            res, code, calls, H = scenario(n, {WL: {"exit": 1, "json": {"outcome": "timeout", "phase": "splash", "alive": False, "pid": 4242}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + OUT)
+            ok(res["outcome"] == "timeout" and res["quit_by"] is None, f"{n}: alive false wins over the pid: no quit, straight to the take-out")
+
+        @block
+        def _():
+            n = "quit-script-fails"
+            res, code, calls, H = scenario(n, {QUIT: {"exit": 1, "error": "quit_failed", "json": {"aborted": "quit_failed"}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT, WX] + OUT)
+            ok(res["outcome"] == "completed" and res["quit_by"] == "maintainer" and any("please quit" in s for s in H.said),
+               f"{n}: the maintainer quit; the failed step makes it exit 1")
+            wx, wl = argv_of(calls, WX), argv_of(calls, WL)
+            ok(wx[wx.index("--stall") + 1] == "600" and "--stall" not in wl and wx[wx.index("--pid") + 1] == "4242"
+               and wx[wx.index("--max-minutes") + 1] == "10", f"{n}: the exit watch gets --pid, --max-minutes 10 and --stall 600; the launch watch keeps its defaults")
+            ok(all(argv_of(calls, _k("check " + s))[-2:] == ["--run-dir", os.path.join(res["run_dir"], "check-" + s)]
+                   for s in ("start", "launch", "end")), f"{n}: the checks write under <run>\\check-<stage>")
+
+        @block
+        def _():
+            n = "maintainer-quit-fast"
+            res, code, calls, H = scenario(n, {QUIT: {"exit": 3, "error": "no window"},
+                                               WX: {"exit": 3, "error": "no process", "json": {"outcome": "no-process", "alive": False}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT, WX] + OUT)
+            ok(res["outcome"] == "completed" and rec(H, "watch-exit").get("benign"),
+               f"{n}: an exit watch that finds the game gone is benign (exit 1 is the quit script's)")
+
+        @block
+        def _():
+            n = "exit-watch-hang-not-killed"
+            res, code, calls, H = scenario(n, {QUIT: {"exit": 1},
+                                               WX: {"exit": 1, "json": {"outcome": "hang", "hang_rule": "not-responding", "killed": False, "alive": True}}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT, WX])
+            ok(res["outcome"] == "test-still-in", f"{n}: alive after the exit watch -> test-still-in, no gate, no take-out")
+
+        @block
+        def _():
+            n = "exception-at-end"
+            res, code, calls, H = scenario(n, explode="end")
+            expect(n, res, code, calls, H, 4, PRE + PUT + [WL] + INW + [_k("probe")])
+            ok(res["outcome"] == "test-still-in" and "alive" in (res["error"] or "") + " ".join(res["notes"]),
+               f"{n}: the gate refuses on the launch watch's alive even though probe saw no GRB")
+
+        @block
+        def _():
+            n = "watch-internal-error"
+            res, code, calls, H = scenario(n, {WL: {"exit": 4, "nojson": True}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + OUT)
+            ok(res["outcome"] == "watch-error", f"{n}: watch-error, then the take-out")
+
+        @block
+        def _():
+            n = "exception-mid-run"
+            res, code, calls, H = scenario(n, explode="watch")
+            expect(n, res, code, calls, H, 4, PRE + PUT + OUT)
+            ok(res["outcome"] == "harness-error" and res["takeout"]["ran"], f"{n}: exit 4, and the take-out still ran")
+
+        @block
+        def _():
+            n = "takeout-fails"
+            res, code, calls, H = scenario(n, {_k("hook run takeout"): {"exit": 1, "error": "copy failed"},
+                                               _k("check end"): {"exit": 1, "error": "hash mismatch"}})
+            expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            ok(res["install"] == "NOT restored" and any("FAILED" in s for s in H.said), f"{n}: NOT restored, said loudly")
+
+        @block
+        def _():
+            n = "repack"
+            res, code, calls, H = scenario(n, edit=lambda s: s.update(repack=copy.deepcopy(repack_spec)))
+            expect(n, res, code, calls, H, 0, PRE + [REPACK, COMPARE, REPACK, COMPARE] + PUT + [WL] + INW + [QUIT] + OUT)
+            rps = [c["argv"] for c in calls if c["key"] == REPACK]
+            cps = [c["argv"] for c in calls if c["key"] == COMPARE]
+            ok(rps[0][:2] == ["repack", pairs[0]["folder"]] and rps[1][1] == pairs[1]["folder"]
+               and rps[0][rps[0].index("--run-dir") + 1] == os.path.join(res["run_dir"], "repack") == rps[1][rps[1].index("--run-dir") + 1]
+               and rps[0][rps[0].index("--max-seconds") + 1] == "600" and "--force" in rps[0]
+               and not any(f in a for a in rps + cps for f in ("--pid", "--granted")),
+               f"{n}: repack <folder> --run-dir <run>\\repack (shared) --max-seconds 600 --force; no --pid, no --granted")
+            ok(cps[0][:4] == ["compare", "X:/fake/staging/DataPC_patch_01.forge", "--expected", pairs[0]["expected"]]
+               and cps[0][cps[0].index("--max-seconds") + 1] == "300" and len(res["staged"]) == 2,
+               f"{n}: compare <forge_out> --expected <forge> --max-seconds 300, one pair at a time")
+
+        @block
+        def _():
+            n = "repack-fails"
+            res, code, calls, H = scenario(n, {REPACK: {"exit": 1}},
+                                           edit=lambda s: s.update(repack=dict(copy.deepcopy(repack_spec), force=False)))
+            expect(n, res, code, calls, H, 1, PRE + [REPACK])
+            ok(res["outcome"] == "repack-failed" and not res["putin_ran"] and "--force" not in calls[-1]["argv"],
+               f"{n}: nothing put in, nothing to take out; no --force unless the spec says so")
+
+        @block
+        def _():
+            n = "repack-compare-fails"
+            res, code, calls, H = scenario(n, {COMPARE: {"exit": 1, "error": "not equivalent"}},
+                                           edit=lambda s: s.update(repack=copy.deepcopy(repack_spec)))
+            expect(n, res, code, calls, H, 1, PRE + [REPACK, COMPARE])
+            ok(res["outcome"] == "repack-failed" and not any(c["key"].startswith(_k("hook run")) for c in calls)
+               and res["staged"][0]["equivalent"] is False, f"{n}: the run stops before the put-in; no hook run in the call log")
+
+        @block
+        def _():
+            n = "repack-path-missing"
+            res, code, calls, H = scenario(n, edit=lambda s: s.update(repack={"tool": "atk_repack.py", "pairs": [
+                {"folder": os.path.join(tmp, "no-such-folder"), "expected": pairs[0]["expected"]}]}))
+            expect(n, res, code, calls, H, 5, [], reports=False)
+
+        @block
+        def _():
+            for n, probe in (("atk-running", {"running": {"grb": [], "atk": [999]}}),
+                             ("grb-running", {"running": {"grb": [4242], "atk": []}}),
+                             ("unknown-build", {"build": {"ok": False, "found": "ChangeList:9999999"}})):
+                res, code, calls, H = scenario(n, {_k("probe"): {"json": dict(_CLEAN_PROBE["json"], **probe)}})
+                expect(n, res, code, calls, H, 5, [_k("probe")])
+
+        @block
+        def _():
+            n = "missing-non-optional"
+            res, code, calls, H = scenario(n, tools=lwonly, edit=lambda s: s["in_world"]["probe"].update(optional=False))
+            expect(n, res, code, calls, H, 5, [], reports=False)
+
+        @block
+        def _():
+            n = "run-root-in-repo"
+            bad_root = os.path.join(REPO, "_grb_harness_selftest_must_not_exist")
+            res, code, calls, H = scenario(n, run_root=bad_root)
+            expect(n, res, code, calls, H, 5, [], reports=False)
+            ok(not os.path.exists(bad_root), f"{n}: nothing was created in the repo")
+
+        @block
+        def _():
+            n = "run-folder-in-install"
+            res, code, calls, H = scenario(n, {_k("probe"): {"json": dict(_CLEAN_PROBE["json"], install=runs)}})
+            expect(n, res, code, calls, H, 5, [_k("probe")], reports=False)
+            ok(res["run_dir"] is None, f"{n}: no run folder inside the install")
+
+        @block
+        def _():
+            n = "bad-spec"
+            res, code, calls, H = scenario(n, edit=lambda s: s["in_world"]["probe"]["args"].extend(["--pid", "1"]))
+            expect(n, res, code, calls, H, 2, [], reports=False)
+        @block
+        def _():
+            n = "bad-spec-flat-in-world"
+            res, code, calls, H = scenario(n, edit=lambda s: s.update(in_world=list(s["in_world"].values())))
+            expect(n, res, code, calls, H, 2, [], reports=False)
+            ok("in_world is an object" in (res["error"] or ""), f"{n}: says what the shape is now")
+
+        # ---- plan
+        @block
+        def _():
+            n = "plan-ready"
+            res, code, calls, H = scenario(n, cmd="plan")
+            ok(code == 0 and res["outcome"] == "ready" and res["pins"]["putin"]["match"] is True
+               and [c["key"] for c in calls] == [_k("hook show putin"), _k("hook show takeout")]
+               and all("--granted" not in c["argv"] for c in calls), f"{n}: exit {code}, only hook show ran")
+        @block
+        def _():
+            n = "plan-not-ready"
+            res, code, calls, H = scenario(n, {_k("hook show putin"): {"exit": 5, "json": {"match": False}}}, tools=lwonly, cmd="plan",
+                                           edit=lambda s: s["in_world"]["probe"].update(optional=False))
+            ok(code == 1 and len(res["problems"]) == 2 and any(s["status"] == "MISSING" for s in res["steps"]),
+               f"{n}: exit {code}, problems {res['problems']}")
+        @block
+        def _():
+            n = "plan-no-hooks"
+            res, code, calls, H = scenario(n, cmd="plan", edit=lambda s: s.update(hooks="nope.hooks.json"))
+            ok(code == 1 and not calls and "no hooks file" in res["problems"][0], f"{n}: exit {code}, no calls")
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [(b, pool.submit(b)) for b in blocks]
+        for b, f in futures:
+            try:
+                f.result()
+            except Exception as e:
+                ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
+        ok(len(blocks) == 40, f"all {len(blocks)} scenario blocks ran")
+    except Exception as e:
+        ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
+    secs = round(time.time() - t0, 1)
+    res = base_result("selftest")
+    res.update(ok=not fails, checks=checks[0], failed=len(fails), failures=fails, seconds=secs,
+               error=None if not fails else f"{len(fails)} of {checks[0]} checks failed")
+    if fails:
+        res["kept"] = tmp
+        sys.stderr.write(f"\nselftest: FAIL ({len(fails)} of {checks[0]}); kept {tmp}\n")
+    else:
+        shutil.rmtree(tmp, ignore_errors=True)
+        sys.stderr.write(f"\nselftest: PASS ({checks[0]} checks, {secs} s)\n")
+    return res, (0 if not fails else 1)
+
+
+# =========================================================================== main
+
+class UsageError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise UsageError(message)
+
+
+def parse(argv):
+    ap = _Parser(prog="grb_harness.py", description="Run one in-game GRB test end to end (meta/test-harness.md §11).",
+                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--tools-dir", help=argparse.SUPPRESS)
+    sub = ap.add_subparsers(dest="cmd", parser_class=_Parser)
+    p = sub.add_parser("plan")
+    p.add_argument("spec")
+    p.add_argument("--run-root")
+    p.add_argument("--tools-dir", help=argparse.SUPPRESS, default=argparse.SUPPRESS)
+    r = sub.add_parser("run")
+    r.add_argument("spec")
+    r.add_argument("--granted")
+    r.add_argument("--run-root")
+    r.add_argument("--tools-dir", help=argparse.SUPPRESS, default=argparse.SUPPRESS)
+    return ap.parse_args(argv)
+
+
+def emit(res):
+    sys.stdout.write(json.dumps(res, indent=1, ensure_ascii=False, default=str) + "\n")
+    sys.stdout.flush()
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    memory_cap(1536)
+    try:
+        a = parse(argv[1:])
+    except UsageError as e:
+        res = base_result(None)
+        res.update(outcome="usage", error=f"usage: {e}")
+        emit(res)
+        return 2
+    cmd = "selftest" if a.selftest else a.cmd
+    try:
+        if a.selftest:
+            res, code = selftest()
+        elif a.cmd == "plan":
+            res, code = cmd_plan(a.spec, a.run_root, H=Harness(a.tools_dir))
+        elif a.cmd == "run":
+            res, code = cmd_run(a.spec, a.granted, a.run_root, H=Harness(a.tools_dir))
+        else:
+            sys.stderr.write(__doc__)
+            res = base_result(None)
+            res.update(outcome="usage", error="usage: give plan SPEC, run SPEC --granted TEXT, or --selftest")
+            code = 2
+    except Exception as e:
+        traceback.print_exc(file=sys.stderr)
+        res = base_result(cmd)
+        res.update(outcome="internal-error", error=f"internal error: {type(e).__name__}: {e}")
+        code = 4
+    emit(res)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,33 @@
+{
+ "contract": 1,
+ "label": "S1a",
+ "lane": "2A",
+ "machine": "SylDesk",
+ "about": "Lane 2A, STEP 1, test S1a. It asks whether a kilt cloth with reversed gravity makes the hem ride up or float (rides up = the modified cloth took effect) or hang normally. A hang at the splash or during the load is itself an answer, and the verdict says so before any probe value.",
+ "hooks": "lane2a-s1.hooks.json",
+ "refs": null,
+ "repack": null,
+ "launch": "steam",
+ "until": "world",
+ "watch_minutes": 30,
+ "in_world": {
+  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"], "optional": true,
+            "ready_file": true, "ready_timeout": 45,
+            "note": "Layer 3. Locating the kilt took 12-22 s live before sampling starts, so the drive waits for the ready file. Bound: --seconds + 60."},
+  "drive": {"tool": "grb_drive.py", "args": ["run", "--script", "kilt-motion"], "optional": true, "bound": 60,
+            "note": "Layer 2. Starts after the probe is ready and the line asking the maintainer to click into the GRB window; it waits up to 10 s for focus."}
+ },
+ "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"], "optional": true, "bound": 120,
+         "fallback": "maintainer",
+         "note": "Layer 2's quit script; exit 0 means the game exited. Otherwise the maintainer is asked to quit and layer 1 watches for the exit."},
+ "end_wait_minutes": 10,
+ "verdict": {
+  "source": "grb_memprobe.py",
+  "path": "stats.ratio_to_rest.median",
+  "rules": [{"le": 0.3, "say": "rides-up"}, {"ge": 0.6, "say": "hangs-normally"}],
+  "else": "unclear",
+  "note": "Placeholder thresholds until a vanilla kilt-motion run calibrates them. Layer 3 measured vanilla at 0.59-0.92 walking, 0.76-0.95 idle and about 0.2 crouching, so a crouch in the motion would read below the rides-up line.",
+  "cross_check": {"source": "grb_drive.py", "path": "metric.verdict",
+                  "map": {"hangs": "hangs-normally", "rides_up": "rides-up"}}
+ }
+}
