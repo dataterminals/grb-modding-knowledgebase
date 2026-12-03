@@ -9105,5 +9105,14 @@ then got it back. What took it wasn't logged.
 **Not run.** The keyboard cursor test; the maintainer skipped it.
 
 **Next (untested).** A fake activation message (`WM_ACTIVATEAPP`/`WM_ACTIVATE`) to GRB's window,
-to see whether it keeps reading the pad from behind. It needs its own granted window. No drive-path
-code until a route works.
+to see whether it keeps reading the pad from behind. It needs its own granted window.
+
+**Later the same day.** In front the pad works, so layer 1 asked for it as an option for S1a.
+`grb_drive.py` gained `run --script kilt-motion --input pad`
+([`notes-harness-input.md`](notes-harness-input.md) §1.9).
+- The phases and the JSON are the same as the keyboard version's.
+- The guard ignores only our own pad's slot.
+- Neutral follows every hold, and the pad is unplugged before the command returns.
+- **Verified offline** (selftest).
+- **Not yet run against GRB.**
+- **Sprint on the stick click is inferred.**

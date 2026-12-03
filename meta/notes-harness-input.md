@@ -41,6 +41,7 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 | Command | What it is for | Needs |
 | --- | --- | --- |
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7) | GRB in front |
+| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Not yet run live end to end** | GRB in front; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
@@ -322,7 +323,65 @@ another monitor). The maintainer skipped it.
 **For the harness.** The pad gives no input without focus.
 - **The next idea** (untested, a new experiment for a granted window): post a fake activation
   (`WM_ACTIVATEAPP`/`WM_ACTIVATE`) to GRB's window, so that it keeps reading XInput from behind.
-- **Until a route works,** nothing goes into `grb_drive.py`'s drive path.
+- **In front, it works,** so layer 1 asked for it as an option: §1.9.
+
+### 1.9 `run --script kilt-motion --input pad`
+
+Layer 1 drafted a pad version of S1a (`tools/harness/s1a-pad.run.json` on `test-harness`). It is an
+option, not the default, and its drive step is this command.
+
+- **The sequence** is `KILT_MOTION_PAD`:
+  - The phases are `stand`, `walk`, `stop`, `sprint`, `settle`, `turn` and `settle2`, the same names
+    as the keyboard version. Layer 1 judges the still phases among them.
+  - `walk` holds the left stick full forward for 2 s.
+  - `sprint` holds the stick forward with `LS` (the stick click) held.
+  - `turn` holds the right stick at 20000, 0.8 s each way.
+- **New `pad:` tokens.** `pad:ls=0,32767:2000` holds the left stick forward for 2 s, then sends
+  neutral.
+  - The parts, joined by `+`: the sticks `ls=X,Y` and `rs=X,Y`; the triggers `lt=N` and `rt=N`; and
+    the buttons by name.
+  - **Refused (exit 2):** `GUIDE`, which opens Steam's overlay or the Game Bar, and out-of-range
+    values.
+  - **No mixing.** A sequence is either keys and mouse or pad, never both (exit 2).
+- **The order of a run:**
+  1. Arm the guard.
+  2. Wait for GRB in front, then quiet (unchanged).
+  3. Plug the pad, which settles to a verified neutral.
+  4. Put its XInput slot in the guard's `own_pads`.
+  5. Run the sequence.
+  6. Unplug.
+- **Every report is checked.** Each deflection is checked like a key-down: halt, guard, deadline and
+  GRB in front. So a focus loss stops the run with `focus_lost`, and the phases reached so far stay
+  in the JSON.
+- **Back to neutral.** Neutral follows every hold, and any abort ends at neutral. The unplug comes
+  last, and the driver unplugs on a kill too.
+- **The guard still trips** on the keyboard, the mouse and any other pad. It skips only our own slot.
+- **The motion check skips the bottom fifth of the picture.** That strip holds GRB's "Input device
+  connected." toast and the "Controller Connected" box.
+- **The JSON adds:**
+  - `input` (`keys` or `pad`);
+  - `pad_index` and `pad_unplugged`;
+  - a `pad` step with `index` and `plug_ms`.
+- **Errors.**
+  - An unknown `--input` value, or `--input pad` with another script, is exit 2 before anything is
+    written.
+  - No ViGEm bus, or a pad that won't plug, is exit 4 `pad_unavailable`, with nothing sent.
+
+> **Verified (offline, selftest):**
+> - the token grammar and its refusals, and the keys/pad split;
+> - the phase names match the keyboard sequence;
+> - the guard ignores our own slot moving and trips on another pad's;
+> - with a stand-in pad, every report is followed by neutral, and a deadline abort mid-hold ends at
+>   neutral.
+>
+> Also verified from the command line: an unknown `--input` value, and `--input pad` with `quit`,
+> both exit 2 with nothing written.
+
+> **Not yet verified:**
+> - **The whole command against GRB.** The selftest's own window doesn't pop while GRB runs, and a
+>   real pad plugged now would land on a live GRB outside a granted window.
+> - **Sprint on the stick click** (inferred from common controller layouts, not checked in GRB).
+> - **Whether the bottom-fifth crop** keeps the foliage problem in check.
 
 ## 2. Capture
 

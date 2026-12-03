@@ -14,6 +14,7 @@ and presses keys, nothing else.
         --during "#stand wait:2000 #sprint LSHIFT+W:3000 #settle wait:3000"
     python tools/grb_drive.py send --granted G ESC wait:800 "W:1500"        # GRB must be in front
     python tools/grb_drive.py run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]
+    python tools/grb_drive.py run --script kilt-motion --input pad --pid P --run-dir D --granted G
     python tools/grb_drive.py run --script quit --pid P --run-dir D --granted G [--wait-exit 90]
     python tools/grb_drive.py run --script path.json --refs refs.json --pid P --run-dir D --granted G
     python tools/grb_drive.py ref add NAME --refs refs.json [--region fx,fy,fw,fh ...]
@@ -38,7 +39,8 @@ human text goes to stderr. Exit codes:
 `abort_kind` in the JSON names the case: real_input, focus_lost, unknown_screen, did_not_arrive,
 not_in_front, not_quiet, no_granted, no_capture, capture_failed, still_running, quit_failed,
 indeterminate, guard_failed, guard_lost, deadline, window_hung, unreleased, halted, stop_screen,
-no_window, usage.
+no_window, usage, pad_unavailable (exit 4: no ViGEm bus, or the pad didn't plug; nothing sent),
+pad_failed (exit 4: the bus refused a report mid-run).
 
 Shared flags, before or after the command: --pid P (only that process; GRB is never picked by
 name then), --run-dir D (every file goes under D), --granted "<who said yes, when>" (required to
@@ -57,6 +59,13 @@ Named scripts for `run`:
                  --interval-ms (100) under D/motion with phases; with --baseline, the hem verdict
                  (calibrate that baseline on kilt-motion frames too, so the sizes match). Needs
                  GRB in front. Worst case ~33 s: 10 s focus wait, 17.5 s motion, ~5 s saving.
+                 --input pad: the same phases from a virtual Xbox 360 pad (tools/grb_drive_pad.py,
+                 needs the ViGEmBus driver): plugged once GRB is in front and the keyboard and mouse
+                 are quiet, a verified-neutral report first, unplugged before the command returns (the
+                 driver unplugs it on a kill too). GRB reads a pad only while it is in front (live
+                 2026-12-03), so the focus checks stay. The guard leaves our own pad's XInput slot alone
+                 and still trips on the keyboard, the mouse and any other pad. The motion check skips
+                 the bottom fifth of the picture, where the pad's connect toasts appear.
     quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
                  the process to exit. No focus or keys needed (--confirm-key adds one press).
 
@@ -83,6 +92,10 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
     click:fx,fy  move the pointer to a fraction of the client area (absolute), then left-click
     vk:ESC       a virtual-key-only tap (no scan code), for the A/B question
     #name        phase mark (frames.json labels each frame with the phase it fell in)
+    pad:ls=0,32767:2000   (--input pad only) the left stick full forward for 2 s, then neutral;
+                 parts joined by +: ls=X,Y rs=X,Y (-32768..32767, +Y forward), lt=N rt=N (0..255),
+                 buttons A B X Y LB RB LS RS START BACK UP DOWN LEFT RIGHT (never GUIDE).
+                 A sequence is either keys and mouse or pad, never both (exit 2).
 
 Home, PrintScreen and the Windows keys are not in the table: Home toggles ReShade's
 overlay on SylDesk, and the overlay swallows input.
@@ -686,12 +699,19 @@ def dik(name):
     return sc | (0x80 if ext else 0)
 
 
-def seq(tokens):
-    """parse_seq for the CLI: a bad token is a usage error (exit 2), caught before any key is sent."""
+def seq(tokens, input="keys"):
+    """parse_seq for the CLI: a bad token is a usage error (exit 2), caught before any key is sent.
+    input="keys" refuses pad: tokens; input="pad" (run --input pad) refuses keyboard and mouse ones."""
     try:
-        return parse_seq(tokens)
+        ops = parse_seq(tokens)
     except ValueError as e:
         raise Abort(EXIT_USAGE, str(e), kind="usage")
+    wrong = sorted({o[0] for o in ops if o[0] not in ("phase", "wait") and (o[0] == "pad") != (input == "pad")})
+    if wrong:
+        why = ("with --input pad a sequence takes only pad:, wait: and #phase tokens" if input == "pad"
+               else "pad: tokens need `run --script kilt-motion --input pad`")
+        raise Abort(EXIT_USAGE, f"{why} (found {', '.join(wrong)})", kind="usage")
+    return ops
 
 
 def parse_seq(tokens):
@@ -715,6 +735,8 @@ def parse_seq(tokens):
             ops.append(("aclick", fx, fy))
         elif low.startswith("wheel:"):
             ops.append(("wheel", int(tok[6:])))
+        elif low.startswith("pad:"):                    # the virtual pad (run --input pad)
+            ops.append(("pad",) + _pad_token(tok))
         elif low.startswith("vk:"):                     # virtual-key-only event, for the A/B recon
             name, _, ms = tok[3:].partition(":")
             name = ALIASES.get(name.upper(), name.upper())
@@ -737,6 +759,44 @@ def _hold_ms(ms, tok):
     if not 0 <= v <= MAX_HOLD_MS:
         raise ValueError(f"hold of {v} ms in {tok!r} is outside 0..{MAX_HOLD_MS} ms")
     return v
+
+
+# GUIDE is left out on purpose: it opens Steam's overlay or the Xbox Game Bar, never anything in GRB
+PAD_BUTTONS = ("A", "B", "X", "Y", "LB", "RB", "LS", "RS", "START", "BACK", "UP", "DOWN", "LEFT", "RIGHT")
+
+
+def _pad_token(tok):
+    """pad:PARTS[:MS] -> (report, ms). PARTS joined by +: ls=X,Y and rs=X,Y (sticks, -32768..32767,
+    +Y is up/forward), lt=N and rt=N (triggers, 0..255), or a button name. The report is held for MS
+    (a tap if none), then the pad goes back to neutral."""
+    body = tok[4:]
+    parts, sep, ms = body.rpartition(":")
+    if not sep:
+        parts, ms = body, ""
+    rep = {}
+    for p in parts.split("+"):
+        name, eq, val = p.partition("=")
+        name = name.strip().lower()
+        if eq and name in ("ls", "rs", "lt", "rt"):
+            try:
+                vals = [int(v) for v in val.split(",")]
+            except ValueError:
+                vals = []
+            stick = name in ("ls", "rs")
+            lo, hi, want = (-32768, 32767, 2) if stick else (0, 255, 1)
+            if len(vals) != want or not all(lo <= v <= hi for v in vals):
+                raise ValueError(f"{p!r} in {tok!r}: " + ("a stick is ls=X,Y or rs=X,Y, each -32768..32767" if stick
+                                                          else "a trigger is lt=N or rt=N, 0..255"))
+            keys = (name[0] + "x", name[0] + "y") if stick else (name,)
+            if any(k in rep for k in keys):
+                raise ValueError(f"{name} given twice in {tok!r}")
+            rep.update(zip(keys, vals))
+        elif not eq and name.upper() in PAD_BUTTONS and name.upper() not in rep.get("buttons", ()):
+            rep.setdefault("buttons", []).append(name.upper())
+        else:
+            raise ValueError(f"unknown pad part {p!r} in {tok!r} (sticks ls=X,Y rs=X,Y, triggers lt=N rt=N, "
+                             f"buttons {' '.join(PAD_BUTTONS)}; GUIDE is not sent)")
+    return rep, _hold_ms(ms, tok)
 
 
 def _xinput():
@@ -786,6 +846,7 @@ class Guard:
         self._xi = None
         self._pad_next = 0.0
         self._pad_skip, self._pad_base = {}, {}
+        self.own_pads = set()                 # XInput slots of our own virtual pad (--input pad): not a takeover
 
     def start(self):
         self._t = threading.Thread(target=self._run, daemon=True)
@@ -878,7 +939,8 @@ class Guard:
 
     def pad_moved(self):
         """A connected XInput pad changed from how it was at arming (a button, a trigger, a stick
-        beyond its dead zone). Polled at most every 0.1 s; an empty slot is skipped for 3 s."""
+        beyond its dead zone). Polled at most every 0.1 s; an empty slot is skipped for 3 s, and so
+        is our own virtual pad's slot (own_pads), always."""
         now = time.perf_counter()
         if now < self._pad_next:
             return False
@@ -888,7 +950,7 @@ class Guard:
         if not self._xi:
             return False
         for i in range(4):
-            if self._pad_skip.get(i, 0.0) > now:
+            if i in self.own_pads or self._pad_skip.get(i, 0.0) > now:
                 continue
             st = XINPUT_STATE()
             if self._xi(i, ctypes.byref(st)):                         # ERROR_DEVICE_NOT_CONNECTED
@@ -1042,6 +1104,7 @@ class Keys:
         self.hwnd, self.guard, self.dry = hwnd, guard, dry
         self.held, self.unreleased = [], []
         self.sent = 0
+        self.pad, self.pad_out, self.pad_reports = None, False, 0   # run --input pad: a grb_drive_pad.Pad
         self._kb_times, self._ms_times = [], []                       # send times, for the guard heartbeat
         self.log = []
         self.t0 = time.perf_counter()
@@ -1176,6 +1239,30 @@ class Keys:
         time.sleep(0.06)
         self.button("l", False)
 
+    def pad_send(self, report, check=True):
+        """One report to the virtual pad (sticks, triggers, buttons). A deflection is never sent
+        unchecked (halt, guard, deadline, GRB in front: GRB reads a pad only while in front), and is
+        marked before it goes, so release_all() always brings the pad back to neutral. A neutral
+        report goes out unchecked when check=False, like a key-up."""
+        live = any(report.values())
+        with self.lock:
+            if live or check:
+                self.check()
+            if live:
+                self.pad_out = True
+            if self.dry:
+                return
+            if self.pad is None:
+                raise Abort(EXIT_USAGE, "pad: tokens need `run --script kilt-motion --input pad` (no virtual pad "
+                            "is plugged)", kind="usage")
+            try:
+                self.pad.send(**report)
+            except Exception as e:  # noqa: BLE001 - grb_drive_pad.PadError: the bus refused
+                raise Abort(EXIT_INTERNAL, f"the virtual pad refused a report: {e}", kind="pad_failed")
+            self.pad_reports += 1
+            if not live:
+                self.pad_out = False
+
     def sleep(self, ms):
         end = time.perf_counter() + ms / 1000.0
         while True:
@@ -1210,6 +1297,14 @@ class Keys:
                 todo = failed
             self.held, self.unreleased = [], failed
             _persist_held()
+            if self.pad is not None and self.pad_out and not self.dry:
+                for _attempt in range(3):            # a stick left over is undone by the unplug too, at the latest
+                    try:
+                        self.pad.send()
+                        self.pad_out = False
+                        break
+                    except Exception:  # noqa: BLE001
+                        time.sleep(0.05)
             return list(failed)
 
     def note(self, what, **kw):
@@ -1261,6 +1356,13 @@ class Keys:
                 elif kind == "wheel":
                     self.note("wheel", clicks=op[1])
                     self.mouse(0, 0, 0x0800, 120 * op[1])
+                elif kind == "pad":
+                    rep, ms = op[1], op[2]
+                    self.note("pad", ms=ms, **rep)
+                    self.pad_send(rep)
+                    self.sleep(ms)
+                    self.pad_send({}, check=False)
+                    time.sleep(0.03)
         finally:
             self.release_all()
 
@@ -2626,7 +2728,7 @@ def mask_png(path, f, base, gain=(1.0, 1.0, 1.0)):
 # --------------------------------------------------------------------------- burst capture
 
 def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None, scale=1, guard=None,
-          deadline_s=None, input_log=None):
+          deadline_s=None, input_log=None, pad=None):
     """Capture n frames on a fixed clock; optionally drive input on a side thread meanwhile.
 
     The input thread is the only one that presses, and it lets go itself before it ends. If the
@@ -2637,7 +2739,8 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
     The input log opens with an `anchor` (time.time() read beside t0, so log and frame times map to
     wall-clock epoch seconds) and closes with an `end` mark when the sequence finishes or aborts;
     phase_spans() turns it into wall-clock phases. Pass a list as `input_log` to keep the log even
-    when the capture loop raises."""
+    when the capture loop raises. `pad`: a plugged grb_drive_pad.Pad for the sequence's pad: tokens
+    (the caller plugs it, puts its slot in guard.own_pads, and closes it)."""
     frames, err = [], {}
     keys = th = None
     if ops:
@@ -2647,6 +2750,7 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
                 guard.stop()
                 raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
         keys = Keys(target["hwnd"], guard, dry, deadline_s)
+        keys.pad = pad
         if input_log is not None:
             keys.log = input_log
 
@@ -2998,12 +3102,12 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
             yield it
         while True:
             yield items[-1]
-    seq = feed([title, title, menu, menu, blank])
+    screens = feed([title, title, menu, menu, blank])        # not `seq`: that name is the CLI parser
     fake_keys = Keys(None, None, dry=True)
     path = {"steps": [{"id": "open", "expect": ["title"], "send": "ESC", "until": ["menu"], "timeout_s": 0.1},
                       {"id": "next", "expect": ["menu"], "send": "ENTER", "until": ["title"], "timeout_s": 0.05}]}
     try:
-        run_path(path, refs, lambda: next(seq), fake_keys, poll_s=0.0)
+        run_path(path, refs, lambda: next(screens), fake_keys, poll_s=0.0)
         ok("runner stops on an unrecognised screen", False)
     except Abort as e:
         ok("runner stops on an unrecognised screen", e.code == EXIT_NEG and e.kind == "did_not_arrive"
@@ -3041,6 +3145,88 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        m_yes and m_yes["moved"] and m_no and not m_no["moved"]
        and motion_check(still, ["walk"] * 6) is None and motion_check(still[:2], ["stand", "walk"]) is None,
        moved=m_yes, idle=m_no)
+
+    # --input pad, logic only: no bus, no window (the pad itself: grb_drive_pad.py --selftest)
+    pops = parse_seq(["#a pad:ls=0,32767:2000 pad:ls=0,32767+LS:30 pad:rs=-20000,5+lt=255+A wait:10"])
+    ok("pad tokens: sticks, triggers, buttons, holds",
+       pops[1] == ("pad", {"lx": 0, "ly": 32767}, 2000)
+       and pops[2] == ("pad", {"lx": 0, "ly": 32767, "buttons": ["LS"]}, 30)
+       and pops[3] == ("pad", {"rx": -20000, "ry": 5, "lt": 255, "buttons": ["A"]}, TAP_MS),
+       ops=[list(o) for o in pops])
+    taken = []
+    for tok in ("pad:GUIDE", "pad:ls=40000,0:10", "pad:ls=1:10", "pad:lt=256", "pad:FOO:10", "pad:ls=0,1+ls=0,2",
+                "pad:A+A", "pad::10", "pad:A:999999"):
+        try:
+            parse_seq([tok])
+            taken.append(tok)
+        except ValueError:
+            pass
+    ok("pad tokens: GUIDE, out-of-range values, bad parts and repeats are refused", not taken, accepted=taken)
+    mixed = []
+    for toks, mode in ((["pad:A"], "keys"), (["W:100"], "pad"), (["mouse:5,0"], "pad"), (["vk:ESC"], "pad")):
+        try:
+            seq(toks, mode)
+            mixed.append(toks)
+        except Abort as e:
+            if e.code != EXIT_USAGE:
+                mixed.append(toks)
+
+    def _phases(s):
+        return [o[1] for o in parse_seq([s]) if o[0] == "phase"]
+    ok("pad route: keys and pad tokens don't mix (exit 2); KILT_MOTION_PAD keeps kilt-motion's phase names",
+       not mixed and seq([KILT_MOTION_PAD], "pad") and seq([KILT_MOTION], "keys")
+       and _phases(KILT_MOTION_PAD) == _phases(KILT_MOTION)
+       == ["stand", "walk", "stop", "sprint", "settle", "turn", "settle2"],
+       mixed=mixed, pad_phases=_phases(KILT_MOTION_PAD))
+
+    class _XI:                                     # a stand-in XInputGetState: slots 0 and 1 connected
+        def __init__(self):
+            self.push = set()
+
+        def __call__(self, i, pst):
+            if i > 1:
+                return 1167                        # ERROR_DEVICE_NOT_CONNECTED
+            pst._obj.Gamepad.sThumbLY = 30000 if i in self.push else 0
+            return 0
+
+    def _guard_sees(push):
+        gx, xi = Guard(), _XI()
+        gx._xi, xi.push = xi, set()
+        gx.own_pads.add(0)
+        gx.pad_moved()                             # the arming baseline: both pads at rest
+        xi.push, gx._pad_next = set(push), 0.0
+        return gx.pad_moved()
+    ok("guard: our own pad's slot moving is not a takeover; another pad moving is",
+       _guard_sees({0}) is False and _guard_sees({1}) is True and _guard_sees({0, 1}) is True)
+
+    class _Pad:                                    # stands in for grb_drive_pad.Pad: records the reports
+        def __init__(self):
+            self.sent = []
+
+        def send(self, **kw):
+            self.sent.append(kw)
+    kp = Keys(None, None, dry=False)               # no hwnd: no focus check; pad ops only, so no SendInput
+    kp.pad = _Pad()
+    kp.run(parse_seq(["pad:ls=0,32767:20 wait:5 pad:rs=100,0+A:10"]))
+    kd = Keys(None, None, dry=False, deadline_s=0.05)
+    kd.pad = _Pad()
+    try:
+        kd.run(parse_seq(["pad:ls=0,32767:2000"]))
+        dl = None
+    except Abort as e:
+        dl = e.kind
+    kn = Keys(None, None, dry=False)
+    try:
+        kn.run(parse_seq(["pad:A"]))
+        nopad = None
+    except Abort as e:
+        nopad = e.code
+    ok("pad route: each report is followed by neutral; an abort mid-hold still ends at neutral; no pad -> exit 2",
+       kp.pad.sent == [{"lx": 0, "ly": 32767}, {}, {"rx": 100, "ry": 0, "buttons": ["A"]}, {}] and not kp.pad_out
+       and dl == "deadline" and kd.pad.sent == [{"lx": 0, "ly": 32767}, {}] and not kd.pad_out
+       and nopad == EXIT_USAGE
+       and len(_motion_sample_pad(Frame(10, 10, bytes(400)))) == len(motion_sample(Frame(10, 8, bytes(320)))),
+       sent=kp.pad.sent, abort=dl, abort_sent=kd.pad.sent)
 
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
@@ -3259,6 +3445,12 @@ def selftest_child(mode):
 # the hem metric's position statistics use the still ones (stand, stop, settle, settle2) only.
 KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3000 #settle wait:3500 "
                "#turn mouse:500,0 wait:1200 mouse:-500,0 #settle2 wait:2000")
+# The same motion and phase names from the virtual pad (--input pad). Live 2026-12-03 (notes §1.8): the
+# left stick full forward walked, the right stick at 20000 for 0.8 s each way turned and came back.
+# Sprint as the left stick held forward with LS (the stick click) held: inferred, not yet seen live.
+KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 #sprint pad:ls=0,32767+LS:3000 "
+                   "#settle wait:3500 #turn pad:rs=20000,0:800 pad:rs=-20000,0:800 #settle2 wait:2000")
+INPUTS = ("keys", "pad")
 MOVING_PHASES = MOVING
 
 CTX = {"pid": None, "run_dir": None, "granted": None}
@@ -3509,16 +3701,58 @@ def _shot(rd, name, f):
     return p
 
 
+def _pad_module():
+    """tools/grb_drive_pad.py, loaded only for --input pad (importing it opens nothing)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import grb_drive_pad
+    return grb_drive_pad
+
+
+def _plug_pad(guard, steps, out):
+    """Plug the virtual pad for --input pad: after the guard is armed and GRB is in front, before the
+    sequence. Its slot goes into guard.own_pads, or our own reports would trip the guard as a pad in
+    someone's hands. No bus, or a pad that won't plug: exit 4 pad_unavailable, nothing sent."""
+    gp = _pad_module()
+    t0 = time.perf_counter()
+    pad = None
+    try:
+        pad = gp.Pad()
+        idx = pad.plug()
+    except gp.PadError as e:
+        if pad:
+            pad.close()
+        raise Abort(EXIT_INTERNAL, f"no virtual pad: {e.reason}", kind="pad_unavailable", pad_error=e.kind)
+    guard.own_pads.add(idx)
+    out["pad_index"] = idx
+    _step(steps, "pad", True, None, index=idx, plug_ms=round((time.perf_counter() - t0) * 1000))
+    return pad
+
+
+def _motion_sample_pad(f):
+    """motion_sample without the bottom fifth: a pad run brings GRB's "Input device connected." toast
+    (bottom centre) and a "Controller Connected" overlay box (bottom right), live 2026-12-03."""
+    return motion_sample(f.crop(0, 0, f.w, f.h * 4 // 5))
+
+
 def script_kilt_motion(a, t, rd, steps, out):
     """From 'world loaded': stand, walk, stop, sprint, settle, swing the camera, settle; frames + metric.
 
     out["phases"]: the sequence's phases in wall-clock epoch seconds (phase_spans), for the
-    orchestrator to line up with layer 3's samples; on an abort, the phases up to the abort."""
+    orchestrator to line up with layer 3's samples; on an abort, the phases up to the abort.
+    --input pad drives the same phases from a virtual Xbox 360 pad (KILT_MOTION_PAD), plugged after
+    GRB is in front and unplugged before this returns; GRB reads it only while it is in front."""
     out["phases"] = []
+    out["input"] = a.input
+    pad_mode = a.input == "pad"
+    ops = seq([a.sequence or (KILT_MOTION_PAD if pad_mode else KILT_MOTION)], a.input)   # before anything is armed
     ilog = []
     guard = _arm(t, a)
-    g = None
+    g = pad = None
     try:
+        if pad_mode:
+            pad = _plug_pad(guard, steps, out)
         g, tried = open_grabber(a.method, t)
         f0 = g.grab()
         ok0 = not f0.blank()
@@ -3526,17 +3760,19 @@ def script_kilt_motion(a, t, rd, steps, out):
               fallbacks_tried=tried)
         if not ok0:
             raise Abort(EXIT_NEG, "the first frame is blank: capture can't see the game", kind="no_capture")
-        ops = seq([a.sequence or KILT_MOTION])
         n = max(2, (ops_ms(ops) + 800) // a.interval_ms)
         mdir = os.path.join(rd, "motion")
         os.makedirs(mdir, exist_ok=True)
         log(f"kilt-motion: {n} frames every {a.interval_ms} ms while the sequence runs (~{ops_ms(ops) / 1000:.1f} s)")
         frames, ilog, err, real = burst(g, n, a.interval_ms, ops, t, False, mdir, a.scale, guard,
-                                        _deadline(a), input_log=ilog)
+                                        _deadline(a), input_log=ilog, pad=pad)
     finally:
         if g:
             g.close()
         guard.stop()
+        if pad:
+            pad.close()                            # neutral, then unplug (the driver unplugs on a kill too)
+            out["pad_unplugged"] = pad.serial is None
         out["phases"] = phase_spans(ilog)          # also when burst raised: the log list is ours
     recs = _save_frames(frames, mdir, ilog)
     with open(os.path.join(mdir, "frames.json"), "w", encoding="utf-8") as fh:
@@ -3552,7 +3788,8 @@ def script_kilt_motion(a, t, rd, steps, out):
         raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
     if a.min_motion > 0:
         # sent is not moved: GRB ignored injected keys in 4 of 6 live runs (notes §5); judge only a run that moved
-        samples = [motion_sample(f if f.data else png_read(os.path.join(mdir, r["file"])))
+        sample = _motion_sample_pad if pad_mode else motion_sample
+        samples = [sample(f if f.data else png_read(os.path.join(mdir, r["file"])))
                    for f, r in zip(frames, recs)]
         mc = motion_check(samples, [r["phase"] for r in recs], a.min_motion)
         if mc is None:
@@ -3695,6 +3932,8 @@ def cmd_run(a):
     if a.script not in SCRIPTS and not os.path.isfile(a.script):
         raise Abort(EXIT_USAGE, f"unknown script {a.script!r}: one of {sorted(SCRIPTS)} or a path JSON file",
                     kind="usage")
+    if a.input != "keys" and a.script != "kilt-motion":
+        raise Abort(EXIT_USAGE, f"--input {a.input} is for --script kilt-motion only", kind="usage")
     t = _target(a)
     rd = _run_dir(a)
     steps, aborted, metric, code = [], None, None, EXIT_OK
@@ -3871,6 +4110,9 @@ def build_parser():
     p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
     p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion: frame interval (default 100)")
     p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
+    p.add_argument("--input", default="keys", choices=INPUTS,
+                   help="kilt-motion: keys (SendInput, the default) or pad (a virtual Xbox 360 pad on the ViGEm "
+                        "bus, tools/grb_drive_pad.py; GRB must still be in front)")
     p.add_argument("--min-motion", type=float, default=MOTION_MIN,
                    help=f"kilt-motion: exit 1 did_not_arrive unless walk/sprint/turn change the picture this many "
                         f"times more than standing does (default {MOTION_MIN:g}; 0 = no check)")
