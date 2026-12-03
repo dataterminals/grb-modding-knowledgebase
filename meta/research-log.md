@@ -9536,6 +9536,30 @@ Evidence:
   4 bytes per LOD.
 - **Not run on GRB.** The vanilla window and the next S1 launch each need their own grant.
 
+**Vanilla window (live, the same day).** This was one read-only `asset --instance` run on a fresh
+vanilla launch on SylDesk (pid 49816), with a female operator in the kilt. It ran under a 768 MB
+cap and took 51 s.
+- **VERIFIED:** the decompressed package is resident on a fresh launch, one framed copy per LOD in
+  use:
+  - female LOD0: 139,529 B, 0 bytes differ from vanilla;
+  - female LOD1: 57,138 B, 0 bytes differ.
+
+  All 8 gravity sign bytes read `c1`. The male LODs are not resident.
+- **VERIFIED:** the reference (the base forge) is byte-identical offline to both vanilla
+  patch-forge copies, per LOD. The build gate passed again (CL 7793716).
+- **VERIFIED:** each kilt cloth-instance object holds a gravity vector inline at `obj+0x180`: (0, 0,
+  −10), sign byte `c1` at `obj+0x18B`. This holds for both female LOD0 (V 262) and LOD1 (V 120).
+  - The object also carries per-LOD cloth data: `obj+0xBC` equals each LOD's own §4357 +26 value
+    (1.0082 for LOD0, 1.0161 for LOD1).
+  - No gravity-like triple was found one pointer deep.
+- **INFERRED:** `obj+0x180` is the gravity the solver steps with. In vanilla, a copy of the asset
+  and an engine default of −10 look the same.
+- **Consequence:** the next S1 launch can decide between the three readings from two bytes, the
+  package's sign bytes and `obj+0x18B`:
+  - package `c1`: S1 wasn't loaded;
+  - package `41`, instance `c1`: S1's gravity is ignored;
+  - package `41`, instance `41`: gravity is applied, but held by constraints.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1

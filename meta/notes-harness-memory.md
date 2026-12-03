@@ -434,18 +434,64 @@ Output follows contract v1:
 >   - the sign-byte offsets from the body name match the table above, for all four LODs;
 >   - S1 vs vanilla is the same 4 bytes per LOD.
 >
-> **Not yet checked:** any run on GRB. Two runs are needed, each in its own window granted
-> through the hub:
-> - a vanilla run, to see whether the package is still resident on a fresh launch, and to take a
->   first instance dump;
-> - then the next S1 launch.
+> **Run on GRB:** once, on vanilla (next section). The S1 run still needs its own window.
 
-> **Inferred / not yet checked:**
-> - That the raw package is still resident on a fresh launch. Only launch 1 ran the anchors pass.
-> - Where the *solver's* own gravity lives, if anywhere: in the cloth-instance object or one
->   pointer from it. The raw package is the loaded asset, not the solver state. If S1 reads `41`
->   and the hem still hangs, the solver's copy separates "ignored" from "applied but held by
->   constraints".
+### First run: vanilla, a fresh launch (2026-12-03)
+
+The run was on SylDesk: `GRB.exe`, pid 49816, the vanilla install (S1 removed), with the
+maintainer in the world wearing the kilt, female operator. It was one read-only
+`asset --instance` run under a 768 MB cap, in a window granted through the hub. It took 51 s, of
+which the search was 48 s: 4.8 GB read of 10.1 GB private read-write memory, non-resident pages
+skipped.
+The run file is `live-2026-12-03\V1-asset\layer3\memprobe_asset.json` in the session notes
+folder.
+
+> **Verified (live):** on a fresh launch the decompressed cloth package is still resident as raw
+> bytes, one framed copy per LOD that is in use.
+>
+> | LOD | Package at | Bytes read | Differ from vanilla | Gravity sign bytes |
+> | --- | --- | ---: | ---: | --- |
+> | female LOD0 | `0x2D2277B2200` | 139,529 / 139,529 | 0 | `c1` ×4 |
+> | female LOD1 | `0x2D1D75055D0` | 57,138 / 57,138 | 0 | `c1` ×4 |
+> | male LOD0, LOD1 | not resident (the operator is female) | | | |
+>
+> - The reference was the base-forge vanilla kilt. Offline, it is byte-identical to the vanilla
+>   copies in `DataPC_patch_01` and `Bootstrap_Split_patch_01` for all four LODs, so a 0-byte
+>   diff can't hide which forge was read.
+> - The build gate passed again: ChangeList 7793716, with the vtable at GRB.exe+0x4B28850.
+
+> **Verified (live): the cloth-instance object holds its own gravity, inline at `+0x180`.** Two
+> kilt instances were dumped:
+>
+> | Instance | Object | Gravity at `obj+0x180` | `obj+0xBC` |
+> | --- | --- | --- | --- |
+> | female LOD0 (V = 262) | `0x2D183011D30` | (0, 0, −10), `c1` at `obj+0x18B` | 1.0082 |
+> | female LOD1 (V = 120) | `0x2D2289C45A0` | (0, 0, −10), `c1` at `obj+0x18B` | 1.0161 |
+>
+> - `obj+0xBC` is each LOD's own §4357 value at payload +26: 1.0082 for LOD0, 1.0161 for LOD1.
+>   So the object carries per-LOD values from its cloth data.
+> - Other §4357 constants sit nearby: 0.5, 0.01, 1000, 1.1 and π.
+> - The gravity copy is in the object, at a different address from the raw package. None of the
+>   11 pointers followed (6 + 5) held a gravity-like triple.
+>
+> **Inferred, not verified:**
+> - That `obj+0x180` is the gravity the solver steps with. In vanilla, every gravity the asset
+>   holds is −10, so this run can't tell a copy of §4357/§4398 from an engine default of −10.
+>
+> **The next S1 launch separates the readings.** Run `asset --instance`, then read two bytes:
+> the package's sign bytes, and the instance's `obj+0x18B`.
+> - **Package `c1`:** our copy wasn't loaded.
+> - **Package `41`, instance `c1`:** the authored gravity is ignored; the instance takes −10 from
+>   elsewhere.
+> - **Package `41`, instance `41`, hem still hangs:** gravity is applied, but held by constraints
+>   or overridden later in the step.
+
+> **Settled by the vanilla run (above):**
+> - The raw package is still resident on a fresh launch.
+> - The instance holds a gravity vector inline at `obj+0x180`.
+>
+> **Still open:**
+> - Whether the solver steps with `obj+0x180`. The S1 launch decides.
 
 ## What's left
 
@@ -459,6 +505,6 @@ Output follows contract v1:
       instances list (`cloth_instances` in the JSON) already shows every simulated cloth's V and
       buffers.
 - [ ] The Vulkan exe (`GRB_vulkan.exe`) has no RVA. L2 and L3 still apply there.
-- [ ] **Which data loaded** (see the section above). The `asset` command is built and selftested
-      offline. Still to do: run it once on vanilla, to check the package is resident on a fresh
-      launch and to look for the solver's gravity (`--instance`), then in the next S1 launch.
+- [ ] **Which data loaded** (see the section above). The vanilla run is done: the package is
+      resident, 0 bytes differ, and the instance holds (0, 0, −10) at `obj+0x180`. Still to do:
+      `asset --instance` in the next S1 launch, reading the package's sign bytes and `obj+0x18B`.
