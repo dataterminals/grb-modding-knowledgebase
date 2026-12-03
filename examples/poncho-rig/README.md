@@ -61,8 +61,9 @@ python <repo>\tools\atk_bridge.py 1881031560047_-_Tpri_Top_SamFisher_LOD0.data -
 - **Physics.** ATK's reader and writer give the same result on the final file, and on a
   physics-only variant (no `--append`). `reflex3.py` reads 46 records with 0 errors. The first
   21,381 B are samFisher's blob exactly, and the 24 new records are the physics-only body exactly.
-- **Placeholder.** 482 vertices, every one weighted, at most two influences. `rebind_check --spec`
-  passes: **24 of 24** chain bones present and painted. ATK's importer resolves all 31 bone names
+- **Placeholder.** 482 vertices in Blender, every one weighted, at most two influences. The GLB
+  holds 514, because glTF splits vertices at seams (482 unique positions), so `rebind_check`
+  reports 514. `rebind_check --spec` passes: **24 of 24** chain bones present and painted. ATK's importer resolves all 31 bone names
   to the CRC32 hashes the skeleton carries, and would write the donor top's exact vertex format
   (stride 48, `MATCHES DONOR True`). It drops the bone table from 87 to 31. Whether GRB minds a
   shorter bone table is untested.
@@ -70,6 +71,14 @@ python <repo>\tools\atk_bridge.py 1881031560047_-_Tpri_Top_SamFisher_LOD0.data -
   character frame: x = left, y = back, z = height above the ground, in metres. The samFisher
   top's `LocalExtent` is x −0.53…+0.54, y −0.14…+0.20, z 1.04…1.67. The placeholder lands at
   x ±0.55, y −0.26…+0.29, z 0.97…1.56.
+
+## Which `rebind_check` scope to use (2026-12-03)
+
+Check a new chain with **`--spec`**. Adding `--donor <the vanilla samFisher top>` gives FAIL on
+seven bones, and that FAIL is expected. The seven are samFisher's own type-24 back units, the
+bones that deform the vanilla top's back (26 % of its LOD0 skin weight). The placeholder replaces
+that top, so it has nothing to paint there, and painting it would blur R2's readout. Details in the
+[2026-12-03 research-log entry](../../meta/research-log.md#lane2b-preflight-2026-12-03).
 
 ## Where the built files are
 
@@ -91,3 +100,12 @@ repo.
 The order, the forge, the backup and what to look for are in
 [`meta/next-session.md`](../../meta/next-session.md), lane 2B step 2: **Hill first, then R1 (rig
 only), then R2 (rig + placeholder)**. None of them has been run.
+
+**Prefetch (2026-12-03).** Every file here goes into `DataPC_Resources_patch_01` as a new entry, and
+ATK repacks that forge's prefetch table (145) unchanged, so none of them gets a record.
+- The two skeletons need none: Ubisoft's record for every skeleton is empty.
+- The R2 mesh's base record lists 11 textures, and Ubisoft gives every mesh override in that patch a
+  record. A step that copies it in with [`prefetch_write.py`](../../tools/prefetch_write.py) is
+  proposed and not yet staged.
+
+The [research-log entry](../../meta/research-log.md#lane2b-preflight-2026-12-03) has the reads.

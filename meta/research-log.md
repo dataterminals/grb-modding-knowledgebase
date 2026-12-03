@@ -8361,3 +8361,266 @@ repacked or launched. Write-up: [`toolkit-census.md`](toolkit-census.md) (what w
 ### Files
 `meta/toolkit-census.md`, `meta/toolkit-design.md`, and this entry. Nothing in `tools/`, `docs/` or
 `next-session.md` was edited. The decompile stays in the session's scratch folder.
+
+---
+
+<a id="lane2b-preflight-2026-12-03"></a>
+## Entry — 2026-12-03 — Lane 2B pre-flight: the seven unnamed bones are samFisher's back units, and R2's mesh wants a prefetch record
+
+**Trigger:** an FTC card from the hub to settle two open questions before lane 2B's keyboard tests
+(Hill → R1 → R2):
+1. Which `rebind_check` scope fits the placeholder poncho. `--spec` passes it; `--donor` fails it
+   on seven bones with no names.
+2. Whether 2B's three entries need records in the Resources patch's `PrefetchingFileInfos` (145).
+
+SylDesk. Most of both questions was read offline:
+- the staged files in `D:\GRB_Backups\2026-11-29_poncho-rig\`;
+- lane 2A's copies in `D:\GRB_Backups\2026-11-30_lane2a\`: the vanilla `DataPC_patch_01` backup
+  and the live `DataPC.forge` 145 table, copied out of the install on 2026-11-30;
+- the July `DataPC.forge` copy (`D:\GRB_KnownGood_ForgeBackup_2026-07-02\`), for its index.
+
+Then one read-only install window from the hub, for three reads: the two Resources forges' indexes
+and 145 tables, and a `rig_census.py` run on samFisher's rigs. Nothing under `Extracted\` was read.
+
+The Oodle DLL was an earlier session's copy of the install's `oo2core_7_win64.dll` (SHA-256
+`abc990aa…db7bdef`), held in this session's scratch folder. Nothing was written to the install,
+repacked or launched, and no staged test file was changed. The scratch scripts ran under a 1.5 GB
+Job Object cap (1.8 GB in the window).
+
+### VERIFIED — the seven are samFisher's type-24 back units
+
+R3 of the [first 2026-12-01 entry](#entry--2026-12-01--the-reader-audits-code-follow-ups-tool-fixes-a-link-checker-an-export-default-that-was-right-and-colours-blender-stopped-exporting)
+reproduces on the staged files: `rebind_check --skeleton R1_rig\… --mesh placeholder_poncho.glb
+--donor R2_mesh\donor_…Tpri_Top_SamFisher_LOD0.data --oodle …` gives **FAIL**. The tool's exact
+finding is "7 bones the donor uses are **absent from the GLB's skin**": the placeholder's
+31-joint table (`Spine2` plus the 30 poncho bones) holds none of them.
+
+Matched against vanilla `Addon_body_samFisher` (`reflex3.py`'s parser, with `parse_bones` from
+`reflex3_write.py`), each of the seven is a type-24 record head. They are the seven units the
+[2026-11-29 (second) entry](#entry--2026-11-29-second--samfisher-is-a-deformation-rig-and-the-poncho-rig-is-generated-into-it)
+described without hashes. Listed bottom to top:
+
+| bone (dec / hex) | parent = the unit's driver | driver under | depth | driver height | driver's type-19 blend | type-24 target (`LookAt` sibling) |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| `806876648` / `3017F5E8` | `5deb52a9` | `Spine` | 3 | 0.128 m | `Hips` 0.60 + `Spine` 0.32 + `Spine1` 0.08 | `096f58a8` |
+| `2837357650` / `A91EA452` | `c4e20313` | `Spine` | 3 | 0.166 m | `Hips` 0.33 + `Spine` 0.45 + `Spine1` 0.22 | `90660912` |
+| `3726218436` / `DE1994C4` | `b3e53385` | `Spine` | 3 | 0.207 m | `Hips` 0.31 + `Spine` 0.07 + `Spine1` 0.54 + `Spine2` 0.07 | `e7613984` |
+| `1081934183` / `407D0167` | `2d81a626` | `Spine1` | 4 | 0.251 m | `Hips` 0.06 + `Spine` 0.32 + `Spine1` 0.47 + `Spine2` 0.15 | `7905ac27` |
+| `930755057` / `377A31F1` | `5a8696b0` | `Spine1` | 4 | 0.298 m | `Spine` 0.19 + `Spine1` 0.51 + `Spine2` 0.30 | `0e029cb1` |
+| `2926796875` / `AE73604B` | `c38fc70a` | `Spine1` | 4 | 0.355 m | `Spine` 0.02 + `Spine1` 0.47 + `Spine2` 0.52 | `970bcd0b` |
+| `3648278749` / `D97450DD` | `b488f79c` | `Spine2` | 5 | 0.413 m | `Spine1` 0.12 + `Spine2` 0.88 | `e00cfd9d` |
+
+Notes on the table:
+- **Depth** counts from `Reference` = 0. In this add-on rig `Spine` hangs off `Reference`, beside
+  `Hips`, not under it.
+- **Driver height** is the driver's global z in the rig's frame, above `Hips`. The x of every driver
+  is −0.125 to −0.192 m, behind the body.
+- **Each unit, checked byte by byte:**
+  - the type-24 bone and the `LookAt` bone are zero-offset siblings under the driver;
+  - both records give the driver as their `ParentBoneID`;
+  - the type-24 record's one target is the `LookAt` sibling;
+  - all seven type-24 records delimit themselves exactly, and the seven `LookAt` records are found
+    by scan;
+  - each vec4 is (0, 0, 0, 0), and each trailing `u32` is 2.
+- **R1 keeps them as they were:** all seven are among R1's 62 bones, and the records on them are
+  still type 24 only.
+
+**Why `--donor` lands on exactly these seven.** `rebind_check` counts every record head of any type
+as "driven": 46 in R1 (types 7, 19, 21 and 24). Under `--donor` it keeps the heads the vanilla top weights.
+On samFisher those are the seven type-24 bones and nothing else, because:
+- the drivers and the `LookAt` helpers carry 0 weight;
+- `49cb4d4c`, which the top does weight, heads no record.
+
+**Where their weight lands on the vanilla top** (LOD0 through ATK's reader; `Position` × `Scale`
+2.0, in the character frame `W`, where x = left, y = back and z = height):
+
+| bone | entries | weight sum | vertices with ≥ 0.5 | x, p10–p90 | y, p10–p90 | z, p10–p90 |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| `3017F5E8` | 416 | 263.7 | 241 | −0.03…+0.03 | +0.11…+0.13 | 1.13…1.17 |
+| `A91EA452` | 592 | 295.4 | 271 | −0.03…+0.03 | +0.12…+0.14 | 1.17…1.21 |
+| `DE1994C4` | 425 | 267.3 | 259 | −0.03…+0.03 | +0.14…+0.16 | 1.21…1.26 |
+| `407D0167` | 651 | 398.2 | 376 | −0.03…+0.04 | +0.15…+0.17 | 1.26…1.31 |
+| `377A31F1` | 458 | 195.1 | 172 | −0.02…+0.02 | +0.17…+0.19 | 1.32…1.37 |
+| `AE73604B` | 1,071 | 781.7 | 785 | −0.03…+0.45 | −0.04…+0.19 | 1.14…1.42 |
+| `D97450DD` | 1,492 | 911.7 | 939 | −0.46…+0.39 | −0.06…+0.18 | 1.13…1.48 |
+
+In total:
+- **5,105 of the top's 37,901 weight entries (13.5 %)**, the census's figure;
+- **3,113 of its 11,978 units of weight (26.0 %)**, since each vertex's weights sum to 1;
+- spread over 3,572 vertices (29.8 %). 3,099 of those take at least half their weight from the
+  seven, and 2,594 of the 3,099 lie behind the body's mid-plane (y > 0).
+
+The bottom five each paint a band about 4 cm tall of one narrow strip down the centre of the back,
+stacked in the order of their drivers. The top two paint broad upper-back zones. The rest of the
+weight on those vertices sits mostly on `49cb4d4c` (187) and on `bdba5c10` (177), a bone in no rig
+this run read.
+
+### VERIFIED — vanilla already leaves them unweighted (install read, `rig_census.py --grep samFisher`)
+
+One read-only window from the hub. The census read `TEAMMATE_Template` and `PLAYER_Template` and
+the LOD0 meshes in every row that assigns samFisher's rigs (8.1 s, under a 1.8 GB cap).
+`Addon_body_samFisher` is assigned in **9 rows** of 5 tables (`TP_Top_SamFisherIcon`,
+`…_ForHeavyVest`, `TP_Top_4thEchelon`, `…_NoBackBone`, `TP_Top_Echelon`), and those rows hold **14**
+LOD0 meshes. Weight on its 22 record-head bones:
+
+| mesh (LOD0) | vertices | entries on the record heads |
+| --- | ---: | ---: |
+| `Tpri_Top_SamFisher_LOD0` | 11,978 | 5,105 |
+| `TP_Top_4thEchelon_Backbone_LOD0` | 3,946 | 2,393 |
+| `FTP_Top_4thEchelon_Backbone_LOD0` | 3,946 | 2,393 |
+| `TP_Top_4thEchelon_NoBackbone_LOD0`, `FTP_…` | 8,039 / 8,042 | 0 |
+| `TP_Top_Echelon_LOD0`, `FTP_…` | 14,714 / 14,730 | 0 |
+| the samFisher and 4th Echelon tac vests, the watches, `Tpri_Top_Backlight_SamFisher_LOD0` (7 meshes) | 828–6,111 | 0 |
+
+So **11 of the 14 meshes this rig rides over leave every one of its driven bones at 0**, among them
+two whole tops, and vanilla ships them that way. The placeholder under samFisher's rig is in the
+same position as `TP_Top_Echelon_LOD0`. On the 4th Echelon tops, what the units drive is a
+**separate mesh named `…_Backbone`**, which the `NoBackBone` variant leaves out. The samFisher top's
+LOD0 lists a `Tpri_Top_SamFisher_Spine_*` texture set in its prefetch record (below).
+`addon_collar_samFisher` gives the same picture: 3 of its 14 meshes weight its 11 type-20 heads.
+
+### INFERRED — what the seven are for
+
+- **A back-deformation layer for a spine piece**: the "backbone" a 4th Echelon top carries as its
+  own mesh, and the samFisher top carries in its LOD0 (the centre strip above, textured by the
+  `…_Spine_*` set), plus the upper back. It is not a garment physics a new mesh could inherit.
+  Which bones of the seven the `Backbone` meshes weight was not broken down; the census counts
+  record heads.
+- **Unweighted, they are harmless in game.** Their 22 records keep running in R1 and R2 and move no
+  LOD0 vertex. LOD1–4 are still the vanilla top and still use them. The configuration is vanilla
+  (verified above); that the game treats it the same under a top we wrote is the inference.
+
+### The scope call
+
+**A new chain is checked with `--spec`.** `--donor` answers a different question: did a rebind keep
+the vanilla garment's own weights? Here that garment is the samFisher top, and its own weights are
+the seven back units. The placeholder replaces the top, so the donor FAIL only says that the top's
+back deformation is gone at LOD0. **The placeholder should not be painted onto the seven:** R2 has
+to show whether the 24 generated type-21 records run, and motion from the type-24 units would then
+be mixed into the panels'. A real poncho could later paint its yoke onto them, for the top's back
+deformation under it. That is a design option, not a gate. Lane 2B step 2 in
+[`next-session.md`](next-session.md) and the [poncho-rig README](../examples/poncho-rig/README.md)
+now say so.
+
+A small reconciliation: the README's "482 vertices" is the Blender count. The GLB holds **514**
+vertices on 482 unique positions, because glTF splits vertices at seams. That is why `rebind_check`
+reports 514.
+
+### VERIFIED — prefetch (145): what Ubisoft's tables give a skeleton
+
+- **The live `DataPC.forge` table** (lane 2A's 2026-11-30 copy, 581,208 B):
+  - 50 LZO1X blocks and 48,705 records, closing exactly.
+  - Its ID set equals the July `DataPC.forge` copy's index minus the sidecars 16 and 145: no record
+    missing and none extra. So the base's entry set has not changed since that copy, and the copy's
+    index can name the records.
+- **Every one of `DataPC.forge`'s 1,054 Skeleton entries has an empty record** (`u16 0 | u16 0`,
+  4 B, no items). That includes `BP_wStraps_Hill_MEDIUMVEST` (`1950483585608`), the Hill file's ID,
+  and `Addon_body_samFisher` (`1934180672076`), R1's.
+- **Vanilla `DataPC_patch_01`** (lane 2A's `live_backup`, SHA-256 `754F960E…8D75`, the vanilla hash):
+  - 2,409 entries and 2,407 records; every entry but the two sidecars has one.
+  - Its **2 Skeleton overrides carry empty records in the patch's own table.**
+  - Of its 2,328 entries that override `DataPC.forge` entries, 2,246 carry a record byte-identical
+    to the base's, and 82 carry a different one. 79 entries are new to the family.
+- **`Tpri_Tops_SamFisher`** (LODSelector `1881031560046`, in `DataPC.forge`) has a 5-item record.
+  It lists `1881031560047`, the `Tpri_Top_SamFisher_LOD0` that R2 replaces, and `1881031560355`
+  to `…358`, which the Resources index (below) names `Tpri_Top_SamFisher_LOD1` to `LOD4`.
+- **Neither `DataPC.forge` nor `DataPC_patch_01` holds `1881031560047`.** The R2 mesh lives in a
+  Resources forge.
+
+### VERIFIED — the Resources forges (install read, the same window)
+
+Indexes and 145 tables only, no payloads, under a 1.8 GB cap.
+- **`DataPC_Resources_patch_01.forge`**, still SHA-256 `8C295AFD…13BF` (vanilla):
+  - 1,437 entries: 1,323 Mesh, 86 TextureMap, 26 CompiledMip and the 2 sidecars.
+  - Its 145 is 13,443 B in 2 blocks, with 1,435 records that close exactly. **Every entry has a
+    record**, and every record belongs to an entry.
+  - **It holds none of 2B's three IDs**, and no Skeleton at all.
+  - 1,379 of its entries override `DataPC_Resources.forge`: 1,303 meshes, 66 textures and 10 mips.
+    1,362 of those carry a record byte-identical to the base's, 17 a different one, and none lacks
+    one. 56 entries are new to the family.
+  - Its mesh records list TextureMaps almost entirely: 7,888 of 8,351 items. The other 463 are
+    IDs that neither Resources forge holds.
+- **`DataPC_Resources.forge`** (23.6 GB, 2025-09-30): 123,571 entries. Its 145 is 835,276 B in 80
+  blocks, with 123,569 records that close exactly and none missing.
+  - **`Tpri_Top_SamFisher_LOD0` (`1881031560047`) is here and only here.**
+  - Its record is 125 B, with **11 items**, every one tailed `01 00 00`:
+    - the top's `Mask1`, `Diffuse` and `Normal` maps;
+    - `LIB_CAMO_Splinter_DiffuseMap`;
+    - `Tpri_Top_SamFisher_Decals_DiffuseMap_PC`;
+    - the `Tpri_Top_SamFisher_Spine_` `Mask1`, `Diffuse` and `Normal` maps;
+    - `0x14F43A3F3AF`, in neither Resources forge (other top meshes list it too);
+    - `LIB_Cloth_Bandages_DiffuseMap` and `…_NormalMap`.
+  - LOD1–4 (`1881031560355`–`358`) carry the same 11 items.
+
+### What this means for each 2B entry
+
+| test | entry put in the Resources patch | in vanilla Resources patch? | the record Ubisoft's tables give it | a step? |
+| --- | --- | --- | --- | --- |
+| Hill | `BP_wStraps_Hill_MEDIUMVEST` (`1950483585608`), from base `DataPC.forge` | no: a **new** entry, overriding across families | **empty** (base; every skeleton) | none needed *(inferred)* |
+| R1 | `Addon_body_samFisher` (`1934180672076`), from base `DataPC.forge` | no: **new**, across families | **empty** (base; every skeleton) | none needed *(inferred)* |
+| R2 | R1's file + `Tpri_Top_SamFisher_LOD0` (`1881031560047`), from base `DataPC_Resources.forge` | no: **new**, overriding its own family's base | **11 textures** | **add the record** *(recommended)* |
+
+- **Hill and R1.** An ATK repack keeps the stale 145, so the two skeletons get no record. The
+  record Ubisoft writes for any skeleton is empty, in the base and in `DataPC_patch_01`'s own
+  skeleton overrides alike. So the patch lacks only an empty list. *Inferred:* the game loads a
+  missing record as it loads an empty one. The cell crash
+  ([2026-10-10 (fourth)](#entry--2026-10-10-fourth--a-wildlands-statue-renders-in-breakpoints-world-a-cell-override-needs-its-own-prefetch-record))
+  was a cell with a 5,099 B base record. SylG5's modded forges booted with 1,490 entries missing from
+  the Resources patch's own table (2026-10-04), and *Sling Positions*' skeleton overrides loaded
+  there. Both of those points are SylG5's, and neither was re-checked here.
+- **R2.** This is the shape that needs a record: a new patch entry whose base record is not empty.
+  It is the same shape as lane 2A's kilt cloths, and Ubisoft gives every one of its 1,303 mesh
+  overrides in this forge a record. **Without one, R2 changes two things at once:** the mesh, and a
+  missing 11-texture record. A hang would then not say which of them failed. *Inferred, and
+  untested either way:* the same textures are also listed by LOD1–4 and fetched with them, so a
+  missing LOD0 record may well be harmless. The staged put-in has no prefetch step, so adding one is
+  a proposal (below), not a change made here.
+
+### Proposals, not made (in the hand-over note)
+
+- **R2: add the mesh's record before the test (recommended).** Copy `1881031560047`'s record from
+  `DataPC_Resources.forge` into the Resources patch's 145 with
+  [`prefetch_write.py`](../tools/prefetch_write.py), as lane 2A does for its cloths: 1,435 → 1,436
+  records. R2's put-in copies that PrefetchInfo into the unpack folder, and its take-out puts the
+  vanilla one back. Our 145 writer has loaded in game before (W2b, W3).
+- **Hill and R1: their empty records (optional).** This would match Ubisoft's pattern exactly at no
+  cost beyond the same copy step. If the maintainer keeps these two without records, a Hill hang
+  has one more suspect besides the blob, the missing record, and re-running Hill with the empty
+  record tells the two apart.
+- Building either needs one more read of `DataPC_Resources.forge`'s 145 (or the record rebuilt from
+  the 11 items above). A copy of the vanilla patch's 145 (SHA-256 `F43465CA…CFF3`) is in this
+  session's scratch folder, which a reboot can clear.
+
+### Files
+
+- Edited:
+  - lane 2B step 2 in [`next-session.md`](next-session.md): the "two checks" paragraph, settled,
+    and a prefetch note on R2;
+  - [`examples/poncho-rig/README.md`](../examples/poncho-rig/README.md): the scope section, a
+    prefetch note and the vertex count;
+  - Template 8 in [`reflex3-chain-templates.md`](../reference/reflex3-chain-templates.md): the
+    seven hashes.
+- Nothing in `tools/`, the staging folder or the install was changed. The scratch scripts
+  (`seven.py`, `seven_where.py`, `pfi_2b.py`) stay in the session's scratch folder.
+
+### Not verified / open
+
+- Anything in game. Whether a missing 145 record loads like an empty one is still inferred, for
+  skeletons and for meshes.
+- Which of the seven the `…_Backbone` meshes weight, and the bone `bdba5c10`.
+- **The 3-byte tail of a prefetch item.** The 2026-10-10 (fourth) entry read a mesh record's `01 00
+  00` as a MaterialTemplate and `02 00 00` as a TextureMap, on MaungaNui's world meshes. Here all
+  11 items of the samFisher top's record are TextureMap entries by the forge index, and every one
+  is tailed `01 00 00`, as are the Resources patch's mesh records shown above. So that reading does
+  not hold for gear meshes, and the tail's meaning stays open, as `prefetch_inspect.py` says.
+- **Tool follow-ups, not made** (`tools/` was off this card's limits). `rebind_check` could:
+  - print each flagged bone's record type and parent, so a FAIL like this one explains itself;
+  - with `--spec` and `--donor` both given, report bones that only the donor uses as INFO. Its FAIL
+    text, "the rig you transferred from is not the rig this skeleton drives", misleads for a new
+    chain.
+
+### Method note
+
+**Ask the bone's neighbours before its name.** No dictionary had these seven hashes, and none
+needed to. Their parents, the records that name them, and where their weight lands on the top
+answered the question that mattered: what they do and whether a new chain owes them anything.

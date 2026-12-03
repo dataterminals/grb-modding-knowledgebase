@@ -140,6 +140,11 @@ line, from 13 cm to 41 cm above `Hips` (the body rig's +x is forward, so the dri
 | aim helper (child, zero offset) | **type 7** `LookAt` | aims the unit | 0 |
 | moving bone (child, zero offset) | **type 24**, target = the aim helper | a ball joint with its cone limit switched **off** | **5,105** over the seven |
 
+The seven type-24 bones, bottom to top, are `3017F5E8`, `A91EA452`, `DE1994C4` (drivers under
+`Spine`), `407D0167`, `377A31F1`, `AE73604B` (under `Spine1`) and `D97450DD` (under `Spine2`). No
+name dictionary has them. They are the seven bones `rebind_check --donor` flags on a new mesh for
+this top; see the [2026-12-03 research-log entry](../meta/research-log.md#lane2b-preflight-2026-12-03).
+
 An eighth driver at 48 cm, under `Spine2` and blended `Spine2` 0.8 + `LeftShoulder` 0.1 + `RightShoulder` 0.1,
 carries no physics of its own, but its zero-offset child `49cb4d4c` holds **2,052** weight entries —
 a follow-only bone the census counts nowhere, because no record names it. A ninth driver at 56 cm
