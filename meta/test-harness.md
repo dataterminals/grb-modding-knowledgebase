@@ -309,8 +309,8 @@ changes:
 - **A pre-flight pad probe** (`grb_drive_pad.py probe`, which opens the ViGEm bus and plugs
   nothing) runs before `check start`. A machine without the bus stops there, before anything is put
   in. Without it, the drive would exit 4 `pad_unavailable` only once GRB had loaded.
-- **`s1a-pad` can't run on this branch alone.** Its pre-flight tool comes with layer 2's branch, so
-  `plan` reports it missing until the merge.
+- Since the four branches merged, `plan` shows every one of `s1a-pad`'s 15 steps ready, the pad
+  probe included.
 
 ### 3.8 Verified by the selftest vs untested
 

@@ -9112,9 +9112,9 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   `tools/harness/*.run.json`. On its first run that caught `s1a.run.json` with two warnings: its
   cross-check and segments read `grb_drive.py`, which no in-world step of a no-drive spec runs.
   Both moved to the pad option.
-- `plan` on `s1a.run.json`: both pins **MATCH**, no problems. On `s1a-pad.run.json`: both pins
-  MATCH, and one problem, as intended: its pre-flight tool `grb_drive_pad.py` arrives with layer
-  2's branch.
+- `plan` on `s1a.run.json` and `s1a-pad.run.json`, once the four harness branches had merged:
+  both pins **MATCH**, no problems, every step ready (13 and 15 steps). Before the merge,
+  `s1a-pad` reported its pre-flight tool `grb_drive_pad.py` missing, as it should.
 - `grb_harness.py plan tools/harness/s1a.run.json` (read-only `hook show` only): both pins **MATCH**
   against the real runbooks, no problems. Layers 2 and 3 are noted as skipped until their branches
   merge.
