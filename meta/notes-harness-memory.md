@@ -273,8 +273,24 @@ numbers above are the record.
 > **Verified (live):**
 > - The spawn-idle reading is reproducible across launches. It was 0.756–0.760 at noon and 0.758
 >   in the second launch.
-> - Two standing stances exist, 0.76 and 0.97. The hem sits at the same height in both; the waist
->   is 12 cm higher in the second.
+> - Two standing stances showed in this run, 0.76 and 0.97. The hem sits at the same height in
+>   both; the waist is 12 cm higher in the second.
+
+### Harness part C (second launch, later): a third standing stance
+
+Layer 2 tried to drive kilt-motion with injected keys while this probe sampled at the known
+address (`--addr`). Two runs, C1 and C1b, went ahead before layer 2 cancelled part C: GRB ignored
+the keys, so the operator stood still both times. Layer 2 diagnosed that; the C1 run also didn't
+have GRB in front. Both samples are therefore standing samples. Each was 40 s, 399 of 400 valid,
+with the ready file 0.15–0.22 s after the cue:
+
+| Run | ratio_to_rest median (p10–p90) | waist Z (m) | hem Z (m) | hem spread per 2 s |
+| --- | --- | ---: | ---: | --- |
+| C1 | 0.862 (0.860–0.864) | 0.996 | 0.490 | ≤ 1.8 mm |
+| C1b | 0.862 (0.860–0.864) | 0.995–0.998, a slow idle rock | 0.490 | 0.4–1.2 mm |
+
+> **Verified (live):** a third standing stance, with the waist at 0.996 m. Vanilla standing has now
+> read 0.76, 0.86 and 0.97. The hem stayed at about 0.49 m in every one.
 
 ### First look (first launch)
 
@@ -287,7 +303,7 @@ numbers above are the record.
 > **Take-away for the thresholds** (they sit in the harness's run spec, not here):
 > - A vanilla crouch reads ~0.30, so crouching doesn't belong in a kilt-motion script, or it gets
 >   its own threshold.
-> - Vanilla standing never read below 0.75, in either stance.
+> - Vanilla standing never read below 0.75, in any of the three stances seen.
 > - A STEP 1 hem that rides up should push the *standing* median toward 0 or below. That's the
 >   cleanest test.
 > - Use medians or p10/p90, never min/max alone (the single-frame spikes).

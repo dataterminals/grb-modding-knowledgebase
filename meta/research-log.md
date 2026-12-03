@@ -9029,3 +9029,11 @@ Files: `tools/grb_memprobe.py` (the fixes, `--ready-file`, `--allow-static`, `--
 the build gate), `meta/notes-harness-memory.md` (the second launch, the calibration table,
 *Reading safely*), `docs/15-runtime-and-photo-mode.md` (the build-from-memory fact and the
 guard-page rule).
+
+**Later the same day: harness part C.** Layer 2's two kilt-motion attempts (C1, C1b) were sampled
+by this probe at the known address. The ready file came 0.15 s and 0.22 s after each cue.
+- GRB ignored the injected keys (layer 2's diagnosis), so both are standing samples.
+- **VERIFIED:** a third vanilla standing stance. The ratio was 0.862 (p10–p90 0.860–0.864), with
+  the waist at 0.996 m and the hem at 0.49 m.
+- Vanilla standing has read 0.76, 0.86 and 0.97, never below 0.75.
+- The scripted motion baseline is still open; it waits on layer 2's input path.
