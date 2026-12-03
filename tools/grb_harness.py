@@ -131,9 +131,12 @@ GUARDS
   - Tools run with CREATE_NO_WINDOW and stdin closed, so no console window takes the game's
     focus. Caveat: taskkill /T stops the tool's whole process tree, and a game that layer 1
     started with --launch exe would be in it. S1a launches through Steam.
-  - The run folder is %LOCALAPPDATA%\\grb_harness\\runs\\<YYYYmmdd-HHMMSS>_<label>\\, or one
+  - The run folder is %USERPROFILE%\\grb_harness\\runs\\<YYYYmmdd-HHMMSS>_<label>\\, or one
     under --run-root. It is refused inside this repo, inside any git checkout, inside a Steam
-    library, and inside the install that probe reports. Each layer writes under
+    library, and inside the install that probe reports. It is also refused if cmd.exe can't see
+    the harness.log just written in it: the Microsoft Store build of Python hides new files under
+    %LOCALAPPDATA% and %APPDATA% from every other process, so PowerShell couldn't run the put-in
+    from there (S1a's first run, 2026-12-03). That check runs after the probe, before anything else. Each layer writes under
     <run>\\<step>\\; each call's stderr is teed live to <run>\\<step>.stderr.log.
   - report.json and report.md write C:\\Users\\<user> for the profile path; the stdout JSON
     keeps real paths, as §10.1 asks.
@@ -161,7 +164,7 @@ IS_WIN = os.name == "nt"
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 try:
-    from grb_launch_watch import memory_cap, scrub
+    from grb_launch_watch import memory_cap, scrub, child_sees, packaged_python
     LAYER1_IMPORT_ERROR = None
 except Exception as _e:      # layer 1 mid-edit or broken: keep the contract and pseudonymity, say so
     LAYER1_IMPORT_ERROR = f"{type(_e).__name__}: {_e}"
@@ -180,6 +183,12 @@ except Exception as _e:      # layer 1 mid-edit or broken: keep the contract and
         if user and len(user) >= 3:
             text = re.sub(r"(?i)(\\Users\\|/Users/)" + re.escape(user) + r"\b", r"\1<user>", text)
         return text
+
+    def child_sees(path):            # can't tell without layer 1: a run isn't refused for it
+        return None
+
+    def packaged_python():
+        return any("\\windowsapps\\" in os.path.normcase(p or "") for p in (sys.executable, sys.prefix))
 
 TOOL = "grb_harness"
 CONTRACT = 1
@@ -253,7 +262,36 @@ def git_checkout_of(path):
 
 
 def default_run_root():
-    return os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "grb_harness", "runs")
+    """%USERPROFILE%\\grb_harness\\runs. Not %LOCALAPPDATA%: under the Microsoft Store build of
+    Python, new files there are hidden from PowerShell, so the put-in hook couldn't run (S1a's
+    first run, 2026-12-03)."""
+    home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    if not home or home == "~":
+        home = tempfile.gettempdir()
+    return os.path.join(home, "grb_harness", "runs")
+
+
+def under_appdata(path):
+    """The AppData folder `path` is under (%LOCALAPPDATA% or %APPDATA%), or None. %TEMP% sits under
+    %LOCALAPPDATA% but is not redirected for Store Python (verified on SylDesk, 2026-12-03), so a
+    path there is None. A heads-up for `plan` only: the run's real guard is child_sees."""
+    for t in {os.environ.get("TEMP"), os.environ.get("TMP"), tempfile.gettempdir()}:
+        if t and is_under(path, t):
+            return None
+    for var in ("LOCALAPPDATA", "APPDATA"):
+        d = os.environ.get(var)
+        if d and is_under(path, d):
+            return var
+    return None
+
+
+def invisible_why(run_dir):
+    who = ("this Python is the Microsoft Store build, which hides new files under %LOCALAPPDATA% and "
+           "%APPDATA% from every other process" if packaged_python() else
+           "another process can't see what this one wrote there")
+    return (f"refused: cmd.exe can't see the harness.log just written in the run folder {run_dir}: {who}. "
+            f"PowerShell couldn't run the put-in from there, and nobody could open the logs. Give --run-root "
+            f"outside AppData (the default, %USERPROFILE%\\grb_harness\\runs, works); nothing was put in")
 
 
 def run_dir_path(run_root, label):
@@ -623,6 +661,7 @@ class Harness:
         self.bounds = dict(DEFAULT_BOUNDS)
         self.hooks_doc = None
         self.run_dir = None
+        self.child_sees = child_sees                         # selftest: a stand-in that answers False
         self.steps, self.notes, self.said = [], [], []
         self.live, self.threads = {}, []
         self._lock = threading.Lock()
@@ -1289,7 +1328,7 @@ def cmd_run(spec_path, granted, run_root=None, H=None):
                 "verdict_why": None, "probe_value": None, "verdict_primary": None, "verdict_cross_check": None,
                 "derived": None,
                 "watch_outcome": None, "exit_outcome": None, "quit_by": None, "staged": None,
-                "in_world": None, "probe_not_ready": False, "putin_ran": False,
+                "in_world": None, "probe_not_ready": False, "putin_ran": False, "run_dir_visible": None,
                 "takeout": {"ran": False, "ok": None, "end_checks_ok": None}, "install": "untouched",
                 "steps": [], "notes": H.notes, "report": None, "started": now_iso(), "seconds": None})
     if LAYER1_IMPORT_ERROR:
@@ -1357,6 +1396,10 @@ def cmd_run(spec_path, granted, run_root=None, H=None):
     H.set_run_dir(run_dir)
     res["run_dir"] = run_dir
     H.say(f"run folder: {run_dir}")
+    seen = H.child_sees(os.path.join(run_dir, "harness.log"))
+    res["run_dir_visible"] = seen
+    if seen is False:          # None (can't tell) passes
+        return done(5, "refused", invisible_why(run_dir))
     if not pr["ok"]:
         return done(5, "refused", f"refused: probe did not answer cleanly ({pr['error']}); the guards can't be checked")
     running = pj.get("running") if isinstance(pj.get("running"), dict) else {}
@@ -1588,9 +1631,14 @@ def cmd_plan(spec_path, run_root=None, H=None):
                     problems.append(f"the hooks file has no checks.{st_}: `check {st_}` verifies nothing and exits 1")
     if spec["refs"] and not os.path.isfile(spec["refs"]):
         problems.append(f"no refs file at {spec['refs']}")
-    why = guard_run_dir(os.path.join(os.path.abspath(run_root or default_run_root()), "x"))
+    root = os.path.abspath(run_root or default_run_root())
+    why = guard_run_dir(os.path.join(root, "x"))
     if why:
         problems.append(f"a run would refuse: {why}")
+    if packaged_python() and under_appdata(root):
+        problems.append(f"a run would likely refuse: the run root {root} is under %{under_appdata(root)}%, and this "
+                        f"Python is the Microsoft Store build, which hides new files there from PowerShell; "
+                        f"give --run-root outside AppData")
     G, P, R = "<granted>", "<pid>", "<run>"
     hooks, b = spec["hooks"], spec["bounds"]
     plan = []
@@ -1940,7 +1988,7 @@ def selftest():
     happy = copy.deepcopy(HAPPY)
     happy.update(kilt_over(*kilt_fixture(0.1, 0.4), cam="rides_up"))
 
-    def scenario(name, over=None, edit=None, tools=None, granted=G, run_root=None, explode=None, cmd="run"):
+    def scenario(name, over=None, edit=None, tools=None, granted=G, run_root=None, explode=None, cmd="run", sees=None):
         beh = copy.deepcopy(happy)
         beh.update(over or {})
         logdir = os.path.join(tmp, "calls", name)
@@ -1955,6 +2003,8 @@ def selftest():
         H = Harness(tools or full, grace=1.0, settle=0.0, quiet=True, explode_at=explode)
         H.py_flags = ["-I", "-S"]
         H.env_extra = {"GRB_HARNESS_FAKE": json.dumps(beh), "GRB_HARNESS_FAKE_LOG": logdir}   # per scenario, not os.environ
+        if sees is not None:                                 # else the real check: cmd.exe on the run folder
+            H.child_sees = lambda p: sees
         H.t_scenario = time.time()
         if cmd == "plan":
             res, code = cmd_plan(sp, run_root or runs, H=H)
@@ -2040,6 +2090,12 @@ def selftest():
         got = decide_verdict(vspec, {"world": True, "launch_outcome": "reached", "exit_outcome": "crash"}, vsteps(None, None))["verdict"]
         ok(got == "crash", "verdict: no reading and a crash at the end -> crash")
         ok(guard_run_dir(os.path.join(REPO, "x")) is not None, "guard: a run folder inside the repo is refused")
+        _la = os.environ.get("LOCALAPPDATA")
+        ok(under_appdata(default_run_root()) is None
+           and (not _la or under_appdata(os.path.join(_la, "x")) == "LOCALAPPDATA")
+           and under_appdata(os.path.join(tempfile.gettempdir(), "x")) is None,
+           f"run root: the default is outside AppData ({scrub(default_run_root())}); %LOCALAPPDATA% is "
+           f"recognised, %TEMP% under it is not (it isn't redirected)")
 
         # ---- the standing median, unit by unit (the scenarios below take it end to end)
         udir = os.path.join(tmp, "units")
@@ -2503,6 +2559,22 @@ def selftest():
 
         @block
         def _():
+            n = "run-folder-invisible"           # S1a's first run: Store Python, the run root in %LOCALAPPDATA%
+            res, code, calls, H = scenario(n, sees=False)
+            expect(n, res, code, calls, H, 5, [_k("probe")])
+            ok(res["run_dir_visible"] is False and "--run-root" in (res["error"] or "") and not res["putin_ran"]
+               and res["install"] == "untouched",
+               f"{n}: refused after the probe, before any hook, naming --run-root ({res['error']})")
+
+        @block
+        def _():
+            n = "run-folder-visible"
+            res, code, calls, H = scenario(n, {_k("probe"): {"exit": 3, "json": {"ok": False}}})
+            ok(res["run_dir_visible"] is (True if IS_WIN else None),
+               f"{n}: the real check sees a run folder in %TEMP% ({res['run_dir_visible']})")
+
+        @block
+        def _():
             n = "bad-spec"
             res, code, calls, H = scenario(n, edit=lambda s: s["in_world"]["probe"]["args"].extend(["--pid", "1"]))
             expect(n, res, code, calls, H, 2, [], reports=False)
@@ -2717,6 +2789,19 @@ def selftest():
                f"{n}: exit {code}, problems {res['problems']}")
         @block
         def _():
+            n = "plan-appdata-root"
+            la = os.environ.get("LOCALAPPDATA")
+            if not la:
+                ok(True, f"{n}: no %LOCALAPPDATA% here; skipped")
+                return
+            root = os.path.join(la, "grb_harness_selftest_never_created")
+            res, code, calls, H = scenario(n, cmd="plan", run_root=root)
+            hit = [p for p in res["problems"] if "Microsoft Store" in p]
+            ok(bool(hit) == packaged_python() and not os.path.exists(root),
+               f"{n}: a run root in %LOCALAPPDATA% is a problem exactly when this Python is the Store build "
+               f"({packaged_python()}); nothing created")
+        @block
+        def _():
             n = "plan-no-hooks"
             res, code, calls, H = scenario(n, cmd="plan", edit=lambda s: s.update(hooks="nope.hooks.json"))
             ok(code == 1 and not calls and "no hooks file" in res["problems"][0], f"{n}: exit {code}, no calls")
@@ -2729,7 +2814,7 @@ def selftest():
                 f.result()
             except Exception as e:
                 ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
-        ok(len(blocks) == 53, f"all {len(blocks)} scenario blocks ran")
+        ok(len(blocks) == 56, f"all {len(blocks)} scenario blocks ran")
     except Exception as e:
         ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
     secs = round(time.time() - t0, 1)

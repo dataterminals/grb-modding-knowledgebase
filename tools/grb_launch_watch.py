@@ -24,6 +24,12 @@ PHASES (furthest one reached is the outcome's headline)
   "menu?" and "world?" mean "settled at the read volume where the menu / the world sat on
   SylDesk in 2026-10": I/O alone can't tell the menu from the 34 % boot stall (568 MB vs 611 MB).
   Give --refs (labelled screenshots from an earlier run, see `ref add`) and the "?" goes away.
+  The world never stops reading: it streams. Past --world-min-mb, "loading" turns "world?" when
+  reads fall under --world-settle-mb per --settle-secs (25 MB per 20 s; S1a on 2026-12-03 read
+  9-12 MB per 20 s standing in the world, against ~1700 MB per 20 s during the load; inferred
+  from that one run). Under --world-min-mb only --settle-mb counts ("loading-settled?").
+  The JSON's world_signal says what made it "world?": settle, stream, load-timeout (below),
+  attached (a --pid past the world threshold) or ref.
 
 HANG RULES (each one is a reason in the report; only --kill-on-hang acts on them)
   splash-timeout   no engine window N s after the process started (vanilla: ~8 s)
@@ -31,7 +37,10 @@ HANG RULES (each one is a reason in the report; only --kill-on-hang acts on them
   frozen           the picture has not changed and nothing was read for N s (not while minimized)
   stall-on-ref     settled on a screen that matches a "loading" reference for N s
   boot-timeout     never settled N s after the process started
-  load-timeout     reads resumed after the menu (a save load) and never settled within N s
+  load-timeout     reads resumed after the menu (a save load) and never settled within N s, and
+                   the read total is still under --world-min-mb. Past it, a window that answers
+                   is taken as "world?" (world_signal load-timeout) and never killed; a hung one
+                   is left to not-responding. (S1a's watch killed GRB in the world at +301 s.)
 
 USAGE
   python grb_launch_watch.py --selftest [--no-windows]
@@ -41,6 +50,7 @@ USAGE
         [--until menu|world|exit] [--refs refs.json] [--run-root DIR | --run-dir DIR] [--install DIR]
         [--splash-timeout 90] [--boot-timeout 300] [--load-timeout 300] [--hung 60] [--stall 120]
         [--interval 2] [--shot-every 10] [--max-minutes 30]
+        [--settle-secs 20] [--settle-mb 2] [--world-min-mb 1536] [--world-settle-mb 25]
   python grb_launch_watch.py hook show HOOKS.json putin|takeout   # extract, check the pin; runs nothing
   python grb_launch_watch.py hook pin  HOOKS.json putin|takeout   # the hash to pin after reviewing
   python grb_launch_watch.py hook run  HOOKS.json putin|takeout --granted TEXT [--run-dir DIR]
@@ -72,8 +82,13 @@ HOOKS FILE (schema 2)
   launches.
 
 SAFETY
-  - Run folders go to %LOCALAPPDATA%\\grb_harness\\runs\\ by default and are refused inside the
+  - Run folders go to %USERPROFILE%\\grb_harness\\runs\\ by default and are refused inside the
     install or the repo. Reports write C:\\Users\\<user> for the profile path.
+  - A run folder is refused (exit 5, before any launch or hook) if cmd.exe can't see a file this
+    tool just wrote in it. The Microsoft Store build of Python hides new files under %LOCALAPPDATA%
+    and %APPDATA% from every other process, so PowerShell couldn't run a hook from there (S1a's
+    first run, 2026-12-03: "-File … does not exist", exit 0xFFFD0000). %TEMP% and %USERPROFILE%
+    are not redirected.
   - The take-out hook is extracted at run time from the lane's own runbook (README or
     next-session.md), never retyped here. It is pinned by SHA-256 and refuses to run if the
     runbook block changed since it was reviewed. The pin is checked BEFORE a launch, so a run
@@ -211,6 +226,71 @@ def scrub_obj(o):
     if isinstance(o, (list, tuple)):
         return [scrub_obj(v) for v in o]
     return o
+
+
+# =========================================================================== run folders other processes can see
+
+def packaged_python():
+    """True for the Microsoft Store build of Python (an MSIX package under WindowsApps)."""
+    return any("\\windowsapps\\" in os.path.normcase(p or "") for p in (sys.executable, sys.prefix))
+
+
+def child_sees(path):
+    """True if a non-Python process (cmd.exe; PowerShell for a path with a %) sees `path`, False if
+    it doesn't, None if that can't be told. The Microsoft Store build of Python is an MSIX package:
+    new files and folders it creates under %LOCALAPPDATA% or %APPDATA% go to the package's private
+    LocalCache, so Python sees them and powershell.exe -File, cmd and Explorer don't (S1a's first
+    run, 2026-12-03). %TEMP% and %USERPROFILE% are not redirected."""
+    if not IS_WIN:
+        return None
+    path = os.path.abspath(path)
+    try:
+        if "%" in path:              # cmd would expand %NAME%; PowerShell's -LiteralPath takes it as is
+            lit = path.replace("'", "''")
+            argv = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    f"if (Test-Path -LiteralPath '{lit}') {{ exit 0 }} else {{ exit 7 }}"]
+            p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=60)
+        else:
+            # one command-line string: a list would be re-quoted by list2cmdline, and cmd would
+            # then look for a path with backslash-quotes in it (always "not there")
+            comspec = os.environ.get("COMSPEC") or os.path.join(os.environ.get("SystemRoot", "C:\\Windows"),
+                                                                "System32", "cmd.exe")
+            p = subprocess.run(f'"{comspec}" /d /v:off /c if exist "{path}" (exit 0) else (exit 7)',
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {0: True, 7: False}.get(p.returncode)
+
+
+def invisible_why(path):
+    """The refusal for a folder other processes can't see."""
+    who = ("this Python is the Microsoft Store build, which hides new files under %LOCALAPPDATA% and "
+           "%APPDATA% from every other process" if packaged_python() else
+           "another process can't see what this one wrote there")
+    return (f"refused: the run folder {scrub(path)} exists for Python but not for cmd.exe: {who}. PowerShell "
+            f"couldn't run a hook from it, and nobody could open its logs. Give --run-root or --run-dir "
+            f"outside AppData (the default, %USERPROFILE%\\grb_harness\\runs, works)")
+
+
+def ensure_run_dir(run_dir):
+    """Create the run folder, then check that a process other than Python sees a file in it.
+    Refused (nothing done yet) if not; None from child_sees (can't tell) lets it pass."""
+    os.makedirs(run_dir, exist_ok=True)
+    probe = os.path.join(run_dir, ".visible")
+    with open(probe, "w", encoding="utf-8") as f:
+        f.write("a non-Python process must see this file\n")
+    try:
+        seen = child_sees(probe)
+    finally:
+        try:
+            os.remove(probe)
+        except OSError:
+            pass
+    if seen is False:
+        raise Refused(invisible_why(run_dir), run_dir_visible=False)
+    return seen
 
 
 def mb(n):
@@ -1024,6 +1104,7 @@ class Watch:
         self.capture_failed = 0
         self.settle_read = None
         self.loading_since = None
+        self.world_by = None            # what put the watch in the world: settle, stream, load-timeout, attached, ref
         self.last_shot_t = -1e9
         self.ended = None               # (outcome, reason)
         self.refs = json.load(open(a.refs, encoding="utf-8"))["refs"] if a.refs else []
@@ -1257,6 +1338,7 @@ class Watch:
                         # already read past the world threshold: it has loaded a world, so the
                         # start-up and load rules don't apply to it
                         self.settle_read = read_total
+                        self.world_by = "attached"
                         self.set_phase(t, "world?", f"attached to a running game, {mb(read_total)} MB "
                                                     f"read: past the world threshold")
                 if self.phase in ("starting", "splash") and has_splash and not has_engine:
@@ -1270,13 +1352,32 @@ class Watch:
                         and read_total - self.settle_read > a.resume_bytes:
                     self.loading_since = now
                     self.set_phase(t, "loading", f"reads resumed past {mb(self.settle_read)} MB")
-                elif self.phase == "loading" and prog is not None and prog < a.settle_bytes \
-                        and now - self.loading_since >= a.settle_secs:
+                elif self.phase == "loading" and prog is not None and now - self.loading_since >= a.settle_secs \
+                        and (prog < a.settle_bytes
+                             or (read_total >= a.world_min_read and prog < a.world_settle_bytes)):
                     self.settle_read = read_total
-                    if read_total >= a.world_min_read:
+                    if read_total >= a.world_min_read and prog < a.settle_bytes:
+                        self.world_by = "settle"
                         self.set_phase(t, "world?", f"reads settled at {mb(read_total)} MB")
+                    elif read_total >= a.world_min_read:
+                        # the open world never stops streaming (S1a, 2026-12-03: 9-12 MB per 20 s while
+                        # the maintainer stood in the world, against ~1700 MB per 20 s during the load)
+                        self.world_by = "stream"
+                        self.set_phase(t, "world?", f"reads eased to {mb(prog)} MB per {a.settle_secs:g} s at "
+                                                    f"{mb(read_total)} MB, past the world threshold "
+                                                    f"(an open world streams)")
                     else:
                         self.set_phase(t, "loading-settled?", f"settled at {mb(read_total)} MB, under the world threshold")
+                elif self.phase == "loading" and now - self.loading_since > a.load_timeout \
+                        and read_total >= a.world_min_read and not hung:
+                    # past the world threshold and the window answers: a world streaming harder than
+                    # world_settle_bytes, not a hang. Never killed; a hung window is not-responding's to judge
+                    self.settle_read = read_total
+                    self.world_by = "load-timeout"
+                    self.set_phase(t, "world?", f"still reading {mb(prog or 0)} MB per {a.settle_secs:g} s after "
+                                                f"{now - self.loading_since:.0f} s of loading, at {mb(read_total)} MB: "
+                                                f"past the world threshold and the window answers, so taken "
+                                                f"as the world, unconfirmed")
                 # ---- picture
                 change, stats, frame, cap_state = None, None, None, None
                 if mw and not mw["iconic"] and not hung:
@@ -1288,10 +1389,13 @@ class Watch:
                             self.last_change_t = now
                         self.prev_samples = stats["samples"]
                         self.last_frame = (frame, stats)
-                        if self.refs and self.phase in ("menu?", "menu", "world?", "world", "loading-settled?"):
+                        if self.refs and self.phase in ("menu?", "menu", "loading", "world?", "world",
+                                                        "loading-settled?"):
                             self.last_ref = match_ref(self.refs, stats["dhash"], a.ref_bits)
                             lab = self.last_ref[0]
                             if lab in ("menu", "world") and self.phase != lab:
+                                if lab == "world":
+                                    self.world_by = "ref"
                                 self.set_phase(t, lab, f"matches reference '{lab}' at {self.last_ref[1]} bits")
                 # ---- hang rules
                 reason = None
@@ -1314,8 +1418,12 @@ class Watch:
                     reason = ("boot-timeout", f"not settled {start_age:.0f} s after the process "
                               f"{'was attached' if getattr(tp, 'late', False) else 'started'} "
                               f"(read {mb(read_total)} MB)")
-                elif self.phase == "loading" and now - self.loading_since > a.load_timeout:
-                    reason = ("load-timeout", f"loading for {now - self.loading_since:.0f} s (read {mb(read_total)} MB)")
+                elif self.phase == "loading" and now - self.loading_since > a.load_timeout \
+                        and read_total < a.world_min_read:
+                    # past the world threshold a long load is taken as the world above (or, hung,
+                    # left to not-responding): S1a's watch killed GRB in the world at +301 s of "loading"
+                    reason = ("load-timeout", f"loading for {now - self.loading_since:.0f} s (read {mb(read_total)} MB, "
+                                              f"under the world threshold)")
                 # ---- record
                 rec = {"t": round(t, 1), "pid": tp.pid, "phase": self.phase, "cpu": cpu,
                        "ws_mb": mb(m["ws"]), "read_mb": mb(m["read"]), "write_mb": mb(m["write"]),
@@ -1398,7 +1506,7 @@ def write_report(run_dir, a, w, extra):
     for p in w.procs.values():          # pick up exits that happened after the watch (a kill)
         p.alive()
     rep = {"label": a.label, "granted": a.granted, "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(w.start)),
-           "outcome": out, "reason": kind, "furthest_phase": furthest, "bucket": bucket,
+           "outcome": out, "reason": kind, "furthest_phase": furthest, "bucket": bucket, "world_signal": w.world_by,
            "phase_at_s": w.phase_at, "events": w.events, "last_sample": last,
            "processes": [{"pid": p.pid, "exe": p.exe, "exit_code": p.exit_code,
                           "lived_s": None if not p.exited_at else round(p.exited_at - (p.created or p.first_seen), 1)}
@@ -1407,14 +1515,16 @@ def write_report(run_dir, a, w, extra):
            "shots": [s["name"] for s in w.shots], "capture_method": w.capture_method,
            "thresholds": {k: getattr(a, k) for k in ("interval", "splash_timeout", "boot_timeout", "load_timeout",
                                                     "hung", "stall", "settle_secs", "settle_bytes", "resume_bytes",
-                                                    "boot_min_read", "world_min_read", "frozen_change", "max_seconds")},
+                                                    "boot_min_read", "world_min_read", "world_settle_bytes",
+                                                    "frozen_change", "max_seconds")},
            "argv": scrub(" ".join(sys.argv))}
     rep.update(extra)
     with open(os.path.join(run_dir, "report.json"), "w", encoding="utf-8") as f:
         f.write(json.dumps(scrub_obj(rep), indent=1, default=str))
     L = [f"# GRB launch watch — {a.label}", "",
          f"**OUTCOME: {out}** — {kind}", "",
-         f"- furthest phase: **{furthest}** (bucket: {bucket})",
+         f"- furthest phase: **{furthest}** (bucket: {bucket})"
+         + (f"; world by: {w.world_by}" if w.world_by else ""),
          f"- started {rep['started']}; granted: {a.granted or '(attach only, no grant needed)'}",
          f"- last sample: {json.dumps(last)}"]
     if extra.get("kill"):
@@ -1444,7 +1554,12 @@ def write_report(run_dir, a, w, extra):
 # =========================================================================== commands
 
 def default_run_root():
-    return os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "grb_harness", "runs")
+    """%USERPROFILE%\\grb_harness\\runs. Not %LOCALAPPDATA%: under the Microsoft Store build of
+    Python, new files there are hidden from PowerShell and Explorer (see child_sees)."""
+    home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    if not home or home == "~":
+        home = tempfile.gettempdir()
+    return os.path.join(home, "grb_harness", "runs")
 
 
 def guard_run_dir(path, install):
@@ -1531,7 +1646,7 @@ def cmd_watch(a, log=say, ctx=None):
                 if a.strict_build:
                     raise Refused("refused: " + msg)
                 notes.append(msg)
-    os.makedirs(run_dir, exist_ok=True)
+    ensure_run_dir(run_dir)                           # Refused if PowerShell couldn't see it
     ctx["run_dir"] = run_dir
     extra = {"hooks": [], "checks": [], "notes": notes}
     flog = open(os.path.join(run_dir, "watch.log"), "w", encoding="utf-8")
@@ -1620,6 +1735,7 @@ def watch_fields(a, w, extra, run_dir):
     kill = extra.get("kill")
     outcome, reason = w.ended
     return {"outcome": outcome, "reason": reason, "phase": w.furthest, "phase_now": w.phase,
+            "world_signal": w.world_by,
             "hang_rule": w.hang_kind if outcome == "hang" else None,
             "exit_code": None if last is None else last.exit_code,
             "killed": bool(kill and kill.get("gone_after_s") is not None), "alive": alive,
@@ -1744,7 +1860,7 @@ def cmd_hook(a, out):
         raise Refused(f"refused: AnvilToolkit.exe is running (pid {atk}; a forge may be mid-repack)")
     run_dir = make_run_dir(a, f"hook-{a.name}", a.install or find_install())
     out["run_dir"] = run_dir
-    os.makedirs(run_dir, exist_ok=True)
+    ensure_run_dir(run_dir)                           # Refused before the hook if PowerShell couldn't see it
     res = run_hook(spec, a.name, run_dir)
     out.update({"sha256": res["sha256"], "pinned": pin, "exit_code": res["exit"], "script": res["script"],
                 "log": res["log"], "seconds": res["seconds"], "timed_out": res["timed_out"], "note": res["note"]})
@@ -1764,7 +1880,7 @@ def cmd_check(a, out):
     if getattr(a, "run_dir", None):
         run_dir = make_run_dir(a, f"check-{a.stage}", a.install or find_install())
         out["run_dir"] = run_dir
-        os.makedirs(run_dir, exist_ok=True)
+        ensure_run_dir(run_dir)
         flog = open(os.path.join(run_dir, f"check_{a.stage}.log"), "w", encoding="utf-8")
 
     def log(s):
@@ -1811,6 +1927,7 @@ def cli_watch(a, out):
     """watch: the contract's JSON and exit code around cmd_watch."""
     a.settle_bytes, a.resume_bytes = a.settle_mb << 20, a.resume_mb << 20
     a.boot_min_read, a.world_min_read = a.boot_min_mb << 20, a.world_min_mb << 20
+    a.world_settle_bytes = a.world_settle_mb << 20
     a.exe_names, a.descendants_of, a.launch_cmd, a.evidence = list(GAME_NAMES), None, None, None
     a.ubisoft_dir = ubisoft_dir()
     a.max_seconds = a.max_minutes * 60
@@ -1840,7 +1957,8 @@ def cli_selftest(a, out):
 
 # =========================================================================== the stand-in game (selftest)
 
-FAKE_SLOTS = ("menu", "world", "splash-hang", "not-responding", "frozen", "crash", "handoff")
+FAKE_SLOTS = ("menu", "world", "splash-hang", "not-responding", "frozen", "crash", "handoff", "stream",
+              "stream-heavy")
 
 
 def fake_game(scenario, life=60.0):
@@ -1990,6 +2108,13 @@ def fake_game(scenario, life=60.0):
         if scenario == "world":
             pump(3.0)
             read_mb(40, 1.5)
+        if scenario in ("stream", "stream-heavy"):          # an open world: the load, then reads never stop
+            pump(3.0)
+            read_mb(40, 1.5)
+            gap = 1.0 if scenario == "stream" else 0.2      # 4 MB a gap: ~8 or ~40 MB per 2 s
+            while time.time() < t_end:
+                read_mb(4, gap)
+            return
         pump(life)
     finally:
         try:
@@ -2013,7 +2138,8 @@ def _ns(**kw):
                 splash_timeout=90.0, boot_timeout=300.0, load_timeout=300.0, hung=60.0, stall=120.0,
                 interval=2.0, shot_every=10.0, max_minutes=30.0, max_seconds=None, settle_secs=20.0,
                 settle_bytes=2 << 20, resume_bytes=50 << 20, boot_min_read=200 << 20,
-                world_min_read=1536 << 20, frozen_change=0.002, ref_bits=28, handoff_grace=45.0,
+                world_min_read=1536 << 20, world_settle_bytes=25 << 20, frozen_change=0.002, ref_bits=28,
+                handoff_grace=45.0,
                 launch_timeout=120.0, exe_names=list(GAME_NAMES), descendants_of=None, capture="auto",
                 attach_only_new=False, strict_build=False, check_launch=False, launch_cmd=None,
                 ubisoft_dir=None, evidence=[])
@@ -2408,6 +2534,35 @@ def selftest(no_windows=False):
         except Refused as e:
             ok("--granted" in str(e), "a launch without --granted is refused")
 
+        say("run folders other processes can see (S1a's first run: Store Python hid the put-in from PowerShell)")
+        dr = default_run_root()
+        la = os.environ.get("LOCALAPPDATA")
+        ok(not (la and is_under(dr, la)) and dr.endswith(os.path.join("grb_harness", "runs")),
+           f"the default run root is outside %LOCALAPPDATA% ({scrub(dr)})")
+        vis = os.path.join(tmp, "visible_check")
+        vis_seen = ensure_run_dir(vis)
+        ok(vis_seen is (True if IS_WIN else None) and not os.path.exists(os.path.join(vis, ".visible")),
+           f"ensure_run_dir: cmd.exe sees a file written in %TEMP% ({vis_seen}); its probe file is removed")
+        if IS_WIN:
+            ok(child_sees(os.path.join(tmp, "no such file here")) is False, "child_sees: a missing file is False")
+            pct = os.path.join(tmp, "100%_done")
+            os.makedirs(pct, exist_ok=True)
+            ok(child_sees(pct) is True, "child_sees: a path with % goes to PowerShell's -LiteralPath and is seen")
+        real_cs = globals()["child_sees"]
+        try:
+            globals()["child_sees"] = lambda p: False
+            try:
+                ensure_run_dir(os.path.join(tmp, "hidden_check"))
+                ok(False, "ensure_run_dir refuses a folder cmd.exe can't see")
+            except Refused as e:
+                ok("--run-root" in str(e) and e.code == EXIT_REFUSED and e.fields.get("run_dir_visible") is False,
+                   "ensure_run_dir refuses a folder cmd.exe can't see (exit 5, names --run-root)")
+            globals()["child_sees"] = lambda p: None
+            ok(ensure_run_dir(os.path.join(tmp, "unknown_check")) is None, "ensure_run_dir: can't tell -> passes")
+        finally:
+            globals()["child_sees"] = real_cs
+        ok(isinstance(packaged_python(), bool), f"packaged_python answers ({packaged_python()})")
+
         say("hooks schema 2 and the JSON contract (no windows, no capture)")
         _selftest_contract(ok, cli, child, tmp, md, rb, spec, hooks_json)
         shapes("contract checks")
@@ -2422,23 +2577,29 @@ def selftest(no_windows=False):
             "they never take focus; capture is PrintWindow only)")
         fast = dict(interval=0.4, splash_timeout=4.0, boot_timeout=25.0, load_timeout=20.0, hung=2.0, stall=3.0,
                     settle_secs=2.0, settle_bytes=1 << 20, resume_bytes=10 << 20, boot_min_read=20 << 20,
-                    world_min_read=60 << 20, shot_every=3.0, max_seconds=30.0, handoff_grace=4.0,
+                    world_min_read=60 << 20, world_settle_bytes=16 << 20, shot_every=3.0, max_seconds=30.0,
+                    handoff_grace=4.0,
                     launch_timeout=6.0, exe_names=[own_image()], run_root=tmp, capture="printwindow")
 
-        def scen(name, **kw):
+        def scen(name, game=None, **kw):
             args = _ns(**{**fast, **kw})
             args.launch = "cmd"
-            args.launch_cmd = [sys.executable, me, "_fakegame", name, "40"]
+            args.launch_cmd = [sys.executable, me, "_fakegame", game or name, "40"]
             args.label = f"st-{name}"
             out = []
             rep, rd, fields = cmd_watch(args, log=lambda s: out.append(s))
             return name, rep, rd, out, fields
 
         os.environ["GRBH_MARK"] = mark
-        jobs = [("menu", dict(until="menu")), ("world", dict(until="world")),
+        jobs = [("menu", dict(until="menu")),
+                ("world", dict(until="world", world_settle_bytes=1 << 20)),   # the old rule: settle only
                 ("splash-hang", dict(kill_on_hang=True, hooks=hooks_json)),
                 ("not-responding", dict(kill_on_hang=True)), ("frozen", dict(kill_on_hang=True)),
-                ("crash", dict()), ("handoff", dict(until="menu"))]
+                ("crash", dict()), ("handoff", dict(until="menu")),
+                # S1a, 2026-12-03: the open world streams, so reads never "settle" after a load
+                ("world-stream", dict(game="stream", until="world")),
+                ("world-heavy", dict(game="stream-heavy", until="world", load_timeout=6.0, kill_on_hang=True)),
+                ("load-hang", dict(game="stream", world_min_read=400 << 20, load_timeout=6.0, kill_on_hang=True))]
         results = {}
         threads = []
 
@@ -2476,6 +2637,24 @@ def selftest(no_windows=False):
         ok(any(x > 1 for x in lumas), f"menu: PrintWindow renders the off-screen stand-in (not black; luma {lumas[:4]})")
         ok(r["world"]["outcome"] == "reached" and r["world"]["furthest_phase"] == "world?",
            f"world: menu? -> loading -> world? ({show('world')})")
+        ok(r["world"].get("world_signal") == "settle" and jf["world"].get("world_signal") == "settle",
+           f"world: with --world-settle-mb at --settle-mb (the old rule), reads that settle give world_signal "
+           f"settle ({r['world'].get('world_signal')})")
+        ws = r["world-stream"]
+        ok(ws["outcome"] == "reached" and ws["furthest_phase"] == "world?" and ws.get("world_signal") == "stream",
+           f"world-stream: a world that keeps reading ~8 MB per 2 s (over --settle-mb, under --world-settle-mb) "
+           f"is world? by stream ({show('world-stream')}; by {ws.get('world_signal')})")
+        hv, hvf = r["world-heavy"], jf["world-heavy"]
+        ok(hv["outcome"] == "reached" and hv.get("world_signal") == "load-timeout" and not hv.get("kill")
+           and hvf.get("killed") is False and hvf.get("alive") is True,
+           f"world-heavy: loading past --load-timeout and past the world threshold, the window answering: world?, "
+           f"never killed even with --kill-on-hang ({show('world-heavy')}; killed {hvf.get('killed')}, "
+           f"alive {hvf.get('alive')})")
+        lh, lhf = r["load-hang"], jf["load-hang"]
+        ok(lh["outcome"] == "hang" and str(lh.get("reason", "")).startswith("load-timeout")
+           and lhf.get("hang_rule") == "load-timeout" and bool(lh.get("kill")) and lh["kill"]["gone_after_s"] is not None,
+           f"load-hang: the same reads under the world threshold are still a load-timeout hang, killed "
+           f"({show('load-hang')})")
         sh = r["splash-hang"]
         ok(sh["outcome"] == "hang" and sh["reason"].startswith("splash-timeout"), f"splash hang ({show('splash-hang')})")
         ok(bool(sh.get("kill")) and sh["kill"]["gone_after_s"] is not None, "splash hang: killed by pid, process gone")
@@ -2628,7 +2807,8 @@ def parse(argv):
                           ("max-minutes", 30.0), ("settle-secs", 20.0), ("handoff-grace", 45.0),
                           ("launch-timeout", 120.0), ("frozen-change", 0.002)):
         w.add_argument("--" + name, type=float, default=default)
-    for name, default in (("settle-mb", 2), ("resume-mb", 50), ("boot-min-mb", 200), ("world-min-mb", 1536)):
+    for name, default in (("settle-mb", 2), ("resume-mb", 50), ("boot-min-mb", 200), ("world-min-mb", 1536),
+                          ("world-settle-mb", 25)):
         w.add_argument("--" + name, type=int, default=default)
     h = sub.add_parser("hook")
     h.add_argument("action", choices=("show", "pin", "run"))

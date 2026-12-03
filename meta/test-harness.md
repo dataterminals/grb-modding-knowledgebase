@@ -151,11 +151,26 @@ has the full usage. Its commands and JSON keys, as the orchestrator calls them, 
 | `boot` | the engine window appears | vanilla: ~8 s after the splash (ReShade log) |
 | `menu?` | ≥ `--boot-min-mb` read, then < `--settle-mb` read over `--settle-secs` | 200 MB, 2 MB, 20 s |
 | `loading` | reads resume `--resume-mb` past the settle point: a save load | 50 MB |
-| `world?` | settled again with ≥ `--world-min-mb` read in total | 1,536 MB (menu ~0.57 GB, world 3.96 GB) |
+| `world?` | ≥ `--world-min-mb` read in total, then reads under `--world-settle-mb` over `--settle-secs` (an open world streams), or settled under `--settle-mb` | 1,536 MB (menu ~0.57 GB, world 3.96 GB); 25 MB per 20 s |
 | `loading-settled?` | settled again **under** that threshold: a load stall, or a quick return to the menu | — |
 
 A phase ending in `?` is a read-volume guess. A reference match turns `menu?` into `menu` and
-`world?` into `world` ([§3.4](#34-references-how-menu-loses-its-question-mark)).
+`world?` into `world` ([§3.4](#34-references-how-menu-loses-its-question-mark)). Since S1a, a
+reference is also checked during `loading`, so a `world` match ends a load.
+
+**The world streams.** Before S1a, `world?` needed reads to settle under 2 MB per 20 s, as the menu
+does. In the open world they never settle.
+- **Verified (S1a, 2026-12-03, the watch's `samples.jsonl`):** the load read about 85 MB/s
+  (678.8 → 3,240.7 MB in 30 s). Afterwards, while the maintainer stood in the world, every 20-s
+  window from +130 s on read **9.2–12.0 MB** (111 windows). `world?` never fired.
+- **Verified (an offline replay of those samples):** under the new edge, `world?` comes at +113.6 s,
+  52 s into the load, with 17.4 MB read in the last 20 s. The watch had killed GRB at +362.8 s.
+- **Inferred, from that one run:** 25 MB per 20 s sits about twice above the world standing still,
+  and far under a load. A world read while driving or flying may stream harder; then
+  `load-timeout` takes it as the world instead ([§3.3](#33-hang-rules)).
+
+The watch's JSON says what made it `world?`: `world_signal` is `settle`, `stream`, `load-timeout`,
+`attached` (a `--pid` already past the world threshold) or `ref`.
 
 ### 3.3 Hang rules
 
@@ -168,7 +183,13 @@ Each rule is a reason in the report. **Only `--kill-on-hang` acts on one.**
 | `frozen` | from `boot` on, the picture hasn't changed **and** less than 2 MB was read for N s (never while minimized) | 120 s | a deadlock that still answers messages |
 | `stall-on-ref` | settled on a screen that matches a **`loading`** reference for N s | 120 s | the 34 % boot stall, once a reference exists |
 | `boot-timeout` | never settled N s after the process started | 300 s | a boot that crawls |
-| `load-timeout` | `loading` for N s without settling | 300 s | a save load that crawls |
+| `load-timeout` | `loading` for N s without settling, **with less than `--world-min-mb` read** | 300 s | a save load that crawls |
+
+**Past the world threshold, `load-timeout` never kills.** S1a's watch killed GRB in the world at
++301 s of "loading", with `--kill-on-hang`, and its report said `hang`. Now a load that runs past
+N s with `--world-min-mb` read and a window that answers is taken as `world?`
+(`world_signal: load-timeout`, unconfirmed). A window that doesn't answer is left to
+`not-responding`.
 
 A process that exits on its own is a **`crash`** if any of these hold:
 - the exit code isn't 0;
@@ -247,8 +268,16 @@ names three things:
 - **The kill is `taskkill /F /T /IM GRB.exe`** (or `GRB_vulkan.exe`) for the game. Anything else is
   killed only by PID; the selftest's stand-ins are `python3.13.exe`, like many other sessions'
   processes.
-- **Run folders** default to `%LOCALAPPDATA%\grb_harness\runs\`. They are refused inside the install
+- **Run folders** default to `%USERPROFILE%\grb_harness\runs\`. They are refused inside the install
   or the repo. Reports write `C:\Users\<user>`.
+- **A run folder must be visible to other processes.** SylDesk's `python.exe` is the Microsoft Store
+  build. New files it creates under `%LOCALAPPDATA%` or `%APPDATA%` go to its package's private
+  `LocalCache`: Python sees them, and PowerShell, cmd and Explorer don't. S1a's first run lost its
+  put-in that way. Each tool writes a file into its new run folder and asks `cmd.exe` whether it is
+  there; if not, it refuses with exit 5 before any launch or hook.
+  - **Verified (SylDesk, 2026-12-03):** files Python created under `%LOCALAPPDATA%` and `%APPDATA%`
+    were invisible to cmd and PowerShell. Under `%TEMP%` (which sits inside `%LOCALAPPDATA%`) and
+    `%USERPROFILE%` they were visible.
 - **The watcher caps its own memory** with a Job Object (1.5 GB per process, breakaway allowed).
   `--launch exe` starts the game outside that job or refuses. A capped game would die at 1.5 GB.
 - **It never presses PrintScreen:** ReShade would save into the install folder.
@@ -318,6 +347,22 @@ changes:
 
 ### 3.8 Verified by the selftest vs untested
 
+> **Updated after S1a's first runs (2026-12-03):** layer 1's `--selftest --no-windows` has **67
+> checks**, and the full `--selftest` **95**, all passing. The orchestrator's has **354**.
+> - New in layer 1: the default run root is outside `%LOCALAPPDATA%`; `cmd.exe` sees a file
+>   written in `%TEMP%`; a path with `%` goes through PowerShell's `-LiteralPath`; a folder cmd
+>   can't see is refused with exit 5.
+> - Three new stand-ins keep reading after their load, as the open world does:
+>   - `world-stream`: about 8 MB per 2 s becomes `world?` by `stream`;
+>   - `world-heavy`: about 40 MB per 2 s, past `--load-timeout`, becomes `world?` by `load-timeout`
+>     and is never killed, even with `--kill-on-hang`;
+>   - `load-hang`: the same reads under the world threshold are still a `load-timeout` hang, killed.
+> - The old `world` stand-in runs with `--world-settle-mb` at `--settle-mb`, so the settle path
+>   keeps its own check.
+> - New in the orchestrator: a run folder cmd can't see is refused after the probe, before any
+>   hook. The real check sees a folder in `%TEMP%`. `plan` flags a run root under `%LOCALAPPDATA%`
+>   on Store Python.
+>
 > **Updated later on 2026-12-03, after the contract work:**
 > - **`--selftest --no-windows`: 60 checks, all pass.** They cover the units, every command's JSON
 >   and exit codes, schema-2 hooks with an outside prelude, pin refusals and `check start`. Nothing
@@ -520,7 +565,7 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 | **Take-out after a hang** | automatic (pinned hook) · the hub by hand | automatic. After a normal quit, the hub runs it (`--takeout-after hang`, the default) |
 | **Window mode** | keep `WindowMode=0`, 1584×861 · borderless · exclusive fullscreen | keep windowed. Capture needs it, and the last launch already ran that way |
 | **ReShade during tests** | keep (it has been in the process since 2025) · disable (moving `dxgi.dll` is an install write) | keep it, and note it in reports |
-| **Where run folders live** | `%LOCALAPPDATA%\grb_harness\runs\` · `D:\GRB_Backups\harness-runs\` | either. `D:` keeps them next to the staging |
+| **Where run folders live** | `%USERPROFILE%\grb_harness\runs\` (the default) · `D:\GRB_Backups\harness-runs\` (`--run-root`) | either. `D:` keeps them next to the staging. **Not `%LOCALAPPDATA%`**, the old default: under Store Python, PowerShell can't see new files there (S1a's first run) |
 | **Layers 2–4** | — | **decided 2026-12-03:** each has its own session ([§10](#10-who-builds-what-and-the-interface-contract-v1-pinned-2026-12-03)). Layer 4 is a headless ATK repack on copies |
 | **The verdict's thresholds** | placeholders · calibrated | calibrate on a vanilla run first: layer 3's hem number with the kilt worn, unmodded |
 | **Ending a normal run** | layer 2 quits the game · the maintainer quits · the harness kills it | layer 2's `WM_CLOSE` quit, which worked live (3 s, no dialog), with the maintainer as the fallback. The harness kills only on a hang |
@@ -620,8 +665,8 @@ first sketches; where a notes page disagrees, the notes page wins.
 | `hook show HOOKS putin\|takeout` | `hook`, `sha256` (computed now), `pinned`, `match`, `script` (the text), `runbook`, `prelude_runbook` | 0 match; 5 mismatch or a block not found |
 | `hook pin HOOKS putin\|takeout` | the same, without `script`. It **prints** the new hash and never writes it into the file, so a person reviews it between `show` and `pin` | 0; 5 a block not found |
 | `check HOOKS start\|launch\|end` | `stage`, `results`: `[{kind, about, ok, detail}]` | 0 all pass; 1 any fails, **or the stage has no checks**, so an unverified install never counts as a start state |
-| `hook run HOOKS putin\|takeout --granted G` | `hook`, `sha256`, `exit_code`, `script`, `log` | 0 the block ran clean; 1 it failed; 5 a pin mismatch, or GRB or ATK running |
-| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase`, `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
+| `hook run HOOKS putin\|takeout --granted G` | `hook`, `sha256`, `exit_code`, `script`, `log` | 0 the block ran clean; 1 it failed; 5 a pin mismatch, GRB or ATK running, or a run folder `cmd.exe` can't see (then also `run_dir_visible: false`) |
+| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase`, `world_signal` (`settle`, `stream`, `load-timeout`, `attached`, `ref`, or null), `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
 | `watch --pid P --until exit --kill-on-hang --granted G --max-minutes M` | the same, and `alive`. The orchestrator reads `alive`, not `pid`, to know whether the game is up | 0 the game exited cleanly; 1 hang (killed if asked), crash, or still running at `M`; 3 no such pid |
 
 **With `--pid`, the watcher kills by PID,** never by image name. **A late attach doesn't time the
@@ -941,9 +986,14 @@ when a test needs it:
 > end checks. The one exception is a game that is still alive, and then the report says the test is
 > still in.
 
-**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (346
+**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (354
 checks on fake tools). [`tools/harness/s1a.run.json`](../tools/harness/s1a.run.json) is the first run
 spec. The tool's docstring lists every spec key. Choices the sequence above left open:
+- **The run folder** is `%USERPROFILE%\grb_harness\runs\<stamp>_<label>\` unless `--run-root` says
+  otherwise. Right after the probe, the orchestrator asks `cmd.exe` whether it sees the
+  `harness.log` it just wrote there. If not, the run is refused (exit 5, `run_dir_visible: false`)
+  before any hook. S1a's first run, with the old `%LOCALAPPDATA%` default on Store Python, failed at
+  the put-in instead ([§3.6](#36-guards)).
 - **The take-out gate:** the take-out runs only when the last watch's `alive` is not true **and** a
   fresh `probe` lists no `GRB.exe`.
 - **A launch watch that times out with the game alive** skips the in-world tools and goes to the end
