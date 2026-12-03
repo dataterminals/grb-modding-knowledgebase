@@ -26,6 +26,10 @@ For a forum post, the **thread ID equals its opening message ID** — the link f
 | Dirt-capable modded clothes — [intro](https://discord.com/channels/1302392670181916722/1314963943357415475/1314963943357415475), [steps](https://discord.com/channels/1302392670181916722/1314964081773514782/1314964081773514782), [dynamic patches](https://discord.com/channels/1302392670181916722/1317088361084620850/1317088361084620850) (three threads) | jur3uk | 2024-12-07/13 | [`../docs/16-gear-colour-camo-and-dirt.md`](../docs/16-gear-colour-camo-and-dirt.md) *2026-11-30* |
 | [Removing dirt from modded clothing](https://discord.com/channels/1302392670181916722/1494826615329394799/1494826615329394799) | Shadadi_ (via FlawlyBoy) | 2026-04-17 | [`../docs/16-gear-colour-camo-and-dirt.md`](../docs/16-gear-colour-camo-and-dirt.md) *2026-11-30* |
 | [Slings: edit the skeleton line in backpack BuildTables](https://discord.com/channels/1302392670181916722/1536268485506637976/1536268485506637976) | MercerBlack™ | 2026-08-10 | [`skeleton-reflex3-physics.md`](skeleton-reflex3-physics.md#field-precedent-a-released-mod-that-re-points-rigs-this-way) *2026-11-30* |
+| [Weapon stat hex edits ("96 45")](https://discord.com/channels/1302392670181916722/1343727167598759976/1343727167598759976) — pinned | White IVORson | 2025-02-24 | [`weapon-stats.md`](weapon-stats.md). All 705 messages read (through 2026-10-23), with the posted files diffed against vanilla. *2026-12-03* |
+| [M110 trigger swap via WeaponDBEntry `F8` entries](https://discord.com/channels/1302392670181916722/1302752877529534575/1302752877529534575) — the earliest DB tutorial in the forum | Duke of Shao | 2024-11-03 | [`weapon-stats.md`](weapon-stats.md#trigger-ids-fire-modes). Offsets still exact; his `7C` label is wrong. 33 messages. *2026-12-03* |
+| [Hex primer; decoding weapon DB files](https://discord.com/channels/1302392670181916722/1302753691023052832/1302753691023052832) | Duke of Shao | 2024-11-03 | [`weapon-stats.md`](weapon-stats.md#reading-the-offsets). 6 messages; the letter table has slips. *2026-12-03* |
+| [DB files converted to XML (zip)](https://discord.com/channels/1302392670181916722/1423456750438191154/1423456750438191154) | Tenebrae | 2025-10-02 | [`weapon-stats.md`](weapon-stats.md#how-we-know-the-names-check-7). The field names, resolved through ATK's hash list; lane 1's check 7. *2026-12-03* |
 
 Non-forum sources absorbed alongside these:
 
@@ -49,8 +53,6 @@ Swept 2026-11-30 by search (the bridge cannot list forum threads; see *How to ad
 
 | Thread | Author | Date | Topic | Cat. |
 | --- | --- | --- | --- | --- |
-| `1302752877529534575` | Duke of Shao | 2024-11-03 | M110 trigger swap via WeaponDBEntry `F8` entries — the earliest DB tutorial in the forum | DB hex |
-| `1302753691023052832` | Duke of Shao | 2024-11-03 | Hex primer; decoding weapon DB files | DB hex |
 | `1303172013942112256` | YourMomsChestHair | 2024-11-04 | Custom camo, 15 image steps | camo |
 | `1305533670979014686` | The Dark Messiah | 2024-11-11 | Weapon sound swap via DBEntry IDs | sound |
 | `1311467900112207965` | 🌨️ | 2024-11-27 | Unlock Everything + pre-patch DBContainer merge | install |
@@ -59,7 +61,6 @@ Swept 2026-11-30 by search (the bridge cannot list forum threads; see *How to ad
 | `1320512655383068692` | Deef | 2024-12-22 | Video guide + corrections, tracer files | video |
 | *opener not found* | ViruS | ~2024-12-22 | Blender mesh edit / ATK Blender preset (replies exist) | meshes |
 | `1327790154563457076` | CommanderVeers7789 | 2025-01-11 | Custom patch (`CP_Patch` diffuse / normal / UI) | textures |
-| `1343727167598759976` | White IVORson | 2025-02-24 | Weapon stat hex edits ("96 45"), videos; pinned, 50+ replies | DB hex |
 | `1344680966966349884` | BossGamer | 2025-02-27 | Windows optimisation for lag | install |
 | `1346789135293218816` | Deef | 2025-03-05 | Tracer/smoke mod fix after a Windows 11 update | install |
 | `1354013452871667756` | MercerBlack™ | 2025-03-25 | (joke post) | — |
@@ -89,7 +90,6 @@ Swept 2026-11-30 by search (the bridge cannot list forum threads; see *How to ad
 | `1418245642966405120` | Seven | 2025-09-18 | Fix missing arms after a BuildTable edit | BuildTable |
 | `1419480576418648135` | 𝕸𝕬𝕿 | 2025-09-21 | Custom UI icon in 7 steps | UI |
 | `1420171963858419903` | Bethuel | 2025-09-23 | TeamSpeak radio effect (off-topic) | — |
-| **`1423456750438191154`** | **Tenebrae** | 2025-10-02 | **DB files converted to XML (zip)** — a lead for the AI-database work (lane 4 in `meta/next-session.md`) | DB |
 | `1431356475288326235` | ED.GRT | 2025-10-24 | UI icon tutorial (multi-part) | UI |
 | `1443565807891124379` | ajaxf50 | 2025-11-27 | Q: identify tops BuildTable names | question |
 | `1443826461537603724` | Cosmo_Zaza1 | 2025-11-27 | Q: *Fear The Radio* reinforcements | question |
@@ -130,7 +130,7 @@ Other known-but-unabsorbed material:
 | **Various Tweaks** ([Nexus 537](https://www.nexusmods.com/ghostreconbreakpoint/mods/537)) | A large gameplay-mod package (item wheel, class tools, NPC triggers, camera). Its "Item wheel swap" component is the working context for [`hex-item-swaps.md`](hex-item-swaps.md). Worth a case study. |
 | `#help-with-mods` and `#mod-creation-help` forums | Not swept. The model-choice thread shows they hold tutorial-grade answers. An inventory pass like the one above is the next cheap win. |
 
-**Suggested next picks**, by payoff: Tenebrae's DB-as-XML zip (lane 4); Duke of Shao's two DB threads (the earliest DB decoding, check them against [`hex-item-swaps.md`](hex-item-swaps.md)); Shadow Slayer, KrautFritz hair and Seven's missing arms (BuildTables); SamiPuma's camo secondary colour (extends docs/16); Fulc's "Is Hideable" flag (meshes).
+**Suggested next picks**, by payoff: Shadow Slayer, KrautFritz hair and Seven's missing arms (BuildTables); SamiPuma's camo secondary colour (extends docs/16); Fulc's "Is Hideable" flag (meshes).
 
 ## How to add a thread
 
