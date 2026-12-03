@@ -19,7 +19,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | …`WM_KEYDOWN`? | Yes, with the scan code and the extended bit in `lParam` | **verified offline** | selftest |
 | Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
 | Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
-| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4, then in 3 of 3 full `kilt-motion --input pad` runs in daylight. In the background, nothing moved and GRB showed no toast. LS held with the stick did **not** sprint | **verified** (live) | §1.8, §1.12 |
+| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4, then in 3 of 3 full `kilt-motion --input pad` runs in daylight. In the background, nothing moved and GRB showed no toast. LS held with the stick did **not** sprint; a click while already moving is built (§1.13) but untested live | **verified** (live) | §1.8, §1.12, §1.13 |
 | …from the background, if told it's active (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted, then `WM_NCACTIVATE`/`WM_SETFOCUS` too)? | **Partly.** GRB shows its "Input device connected." toast, but the character doesn't move (3 runs of 3). The cursor was never clipped | **verified** (live) | §1.10 |
 | Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0). Live in daylight: 3 of 3 pad runs `moved` (3.92–9.51) | **verified** offline on the live frames, then live; pitch dark untested | §1.11, §1.12 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
@@ -42,7 +42,7 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | Command | What it is for | Needs |
 | --- | --- | --- |
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7; since §1.11 median-based and brightness-free) | GRB in front |
-| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live 4 times.** A1 (§1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21). D1–D3 (§1.12), in daylight: exit 0 `moved`, turn filmed, but the sprint phase didn't sprint | GRB in front; ViGEmBus |
+| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live 4 times.** A1 (§1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21). D1–D3 (§1.12), in daylight: exit 0 `moved`, turn filmed, but the sprint phase didn't sprint. Since §1.13 the sprint clicks `LS` while moving, in a chain (untested live) | GRB in front; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
@@ -339,10 +339,12 @@ option, not the default, and its drive step is this command.
   - The phases are `stand`, `walk`, `stop`, `sprint`, `settle`, `turn` and `settle2`, the same names
     as the keyboard version. Layer 1 judges the still phases among them.
   - `walk` holds the left stick full forward for 2 s.
-  - `sprint` holds the stick forward with `LS` (the stick click) held.
+  - `sprint` was, until §1.13, the stick forward with `LS` (the stick click) held, both from a
+    standstill. That didn't sprint (§1.12). Since §1.13 it is a chain: the stick forward, `LS`
+    clicked 0.6 s into the move, the stick kept forward to 3 s.
   - `turn` holds the right stick at 20000, 0.8 s each way.
 - **New `pad:` tokens.** `pad:ls=0,32767:2000` holds the left stick forward for 2 s, then sends
-  neutral.
+  neutral. Since §1.13, segments joined by `/` form a chain with no neutral between them.
   - The parts, joined by `+`: the sticks `ls=X,Y` and `rs=X,Y`; the triggers `lt=N` and `rt=N`; and
     the buttons by name.
   - **Refused (exit 2):** `GUIDE`, which opens Steam's overlay or the Game Bar, and out-of-range
@@ -663,9 +665,44 @@ recorded run. The scoring used scratch scripts that are not in the repo.
 >   and LS in the same report, from a standstill, and holds both for 3 s.
 > - **What a fix needs.** "Stick held, then a click" can't be written today: each `pad:` token ends in
 >   a neutral report, which would stop the operator between tokens. That needs a way to chain
->   reports without the neutral gap, then a live window to check it.
+>   reports without the neutral gap, then a live window to check it. The chain is built in §1.13.
 > - **For the hem calibration:** a crouch changes how the kilt hangs. The calibration run should
 >   start with the operator standing, which today the maintainer has to set before "ready".
+
+### 1.13 Pad chains, and a sprint that clicks while moving (offline, 2026-12-03, evening)
+
+§1.12 showed that `LS` held with the stick, from a standstill, doesn't sprint. To try a click while
+the operator is already moving, the tool needed a way to hold the stick across several reports.
+
+- **A chain** is one `pad:` token with segments joined by `/`. Each segment is written like a single
+  token (`parts:ms`):
+  ```
+  pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250
+  ```
+  - The segments go out one after another, with **no neutral report between them**, so a stick held
+    through all of them never lets go. Only the chain's end sends neutral.
+  - Each segment's report goes through the same checks as a single token: halt, guard, deadline and
+    focus. An abort mid-chain still ends at neutral, and the pad is unplugged as before.
+  - The input log has one `pad` line per segment, marked `seg: "2/3"`.
+  - **Refused (exit 2):** an empty segment (`pad:A:10/`, `pad:/A`, `pad:A//B`), `GUIDE` in any
+    segment, and a chain longer than 60 s in all.
+- **The new sprint** in `KILT_MOTION_PAD` is the chain above: the stick forward for 0.6 s, then `LS`
+  pressed for 150 ms with the stick still forward, then the stick alone to 3 s. The click falls after
+  the 0.41–0.48 s it took the operator to start moving in §1.12. The sprint phase still lasts 3 s,
+  and the whole sequence is still 17.3 s of frames.
+- **A fallback** if the click doesn't sprint, for a live window through `--sequence`: hold `LS`
+  after moving, `pad:ls=0,32767:600/ls=0,32767+LS:2400`.
+
+> **Verified (selftest, offline):** a chain sends exactly stick, stick + `LS`, stick, neutral. A
+> deadline abort mid-chain ends at neutral, with no neutral before it. All five bad chains above are
+> refused. The sprint's shape is checked: a chain, 600 ms of stick first, a click of at most 300 ms,
+> 3000 ms in all. Single `pad:` tokens parse and send as before. 23 checks passed and 1 skipped,
+> six runs in a row.
+
+> **Inferred, not verified:** that GRB sprints on this click. It needs a live window: daylight, open
+> ground, the operator **standing** before "ready" (a crouch may block the sprint, §1.12). The
+> minimap speed method of §1.12 then tells a sprint from a walk. If neither the click nor the hold
+> sprints standing up, GRB may use a different control on this pad layout.
 
 ## 2. Capture
 

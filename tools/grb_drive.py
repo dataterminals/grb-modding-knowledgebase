@@ -65,7 +65,9 @@ Named scripts for `run`:
                  driver unplugs it on a kill too). GRB reads a pad only while it is in front (live
                  2026-12-03), so the focus checks stay. The guard leaves our own pad's XInput slot alone
                  and still trips on the keyboard, the mouse and any other pad. The motion check skips
-                 the bottom fifth of the picture, where the pad's connect toasts appear.
+                 the bottom fifth of the picture, where the pad's connect toasts appear. Its sprint is
+                 a chain: the stick forward, LS clicked 0.6 s into the move, the stick kept forward
+                 (LS held from a standstill didn't sprint, live 2026-12-03; the click is untested).
                  Before a run is trusted, its frames must show motion, or it exits 1 did_not_arrive:
                  the median walk/sprint/turn frame must differ from the stand phase --min-motion (2)
                  times more than the median stand frame does, on a coarse brightness-free fingerprint
@@ -102,6 +104,9 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
     pad:ls=0,32767:2000   (--input pad only) the left stick full forward for 2 s, then neutral;
                  parts joined by +: ls=X,Y rs=X,Y (-32768..32767, +Y forward), lt=N rt=N (0..255),
                  buttons A B X Y LB RB LS RS START BACK UP DOWN LEFT RIGHT (never GUIDE).
+    pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250   a chain: segments joined by /, with no
+                 neutral report between them (the stick never lets go), neutral only at its end;
+                 here: move, click LS while moving, keep moving.
                  A sequence is either keys and mouse or pad, never both (exit 2).
 
 Home, PrintScreen and the Windows keys are not in the table: Home toggles ReShade's
@@ -744,7 +749,7 @@ def parse_seq(tokens):
         elif low.startswith("wheel:"):
             ops.append(("wheel", int(tok[6:])))
         elif low.startswith("pad:"):                    # the virtual pad (run --input pad)
-            ops.append(("pad",) + _pad_token(tok))
+            ops.append(_pad_op(tok))
         elif low.startswith("vk:"):                     # virtual-key-only event, for the A/B recon
             name, _, ms = tok[3:].partition(":")
             name = ALIASES.get(name.upper(), name.upper())
@@ -805,6 +810,26 @@ def _pad_token(tok):
             raise ValueError(f"unknown pad part {p!r} in {tok!r} (sticks ls=X,Y rs=X,Y, triggers lt=N rt=N, "
                              f"buttons {' '.join(PAD_BUTTONS)}; GUIDE is not sent)")
     return rep, _hold_ms(ms, tok)
+
+
+def _pad_op(tok):
+    """pad:SEG[/SEG...] -> ("pad", report, ms) for one segment, or ("pad", [(report, ms), ...], total ms)
+    for a chain. A chain's segments follow each other with no neutral report between them, so a stick
+    held through all of them never lets go; only the chain's end goes back to neutral. That is how a
+    button is clicked while already moving (GRB didn't sprint on LS pressed from a standstill)."""
+    segs = tok[4:].split("/")
+    if len(segs) == 1:
+        return ("pad",) + _pad_token(tok)
+    if not all(segs):
+        raise ValueError(f"an empty segment in {tok!r}: a chain's segments are joined by single slashes")
+    try:
+        chain = [_pad_token("pad:" + s) for s in segs]
+    except ValueError as e:
+        raise ValueError(f"{e} (in the chain {tok!r})") from None
+    total = sum(ms for _, ms in chain)
+    if total > MAX_HOLD_MS:
+        raise ValueError(f"the chain {tok!r} holds {total} ms in all, more than {MAX_HOLD_MS} ms")
+    return ("pad", chain, total)
 
 
 def _xinput():
@@ -1365,10 +1390,11 @@ class Keys:
                     self.note("wheel", clicks=op[1])
                     self.mouse(0, 0, 0x0800, 120 * op[1])
                 elif kind == "pad":
-                    rep, ms = op[1], op[2]
-                    self.note("pad", ms=ms, **rep)
-                    self.pad_send(rep)
-                    self.sleep(ms)
+                    chain = op[1] if isinstance(op[1], list) else [(op[1], op[2])]
+                    for i, (rep, ms) in enumerate(chain):  # a chain: no neutral between its segments
+                        self.note("pad", ms=ms, **rep, **({"seg": f"{i + 1}/{len(chain)}"} if len(chain) > 1 else {}))
+                        self.pad_send(rep)                    # each one checked: halt, guard, deadline, focus
+                        self.sleep(ms)
                     self.pad_send({}, check=False)
                     time.sleep(0.03)
         finally:
@@ -3313,6 +3339,36 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        and _motion_sample_pad(toast) == _motion_sample_pad(stand_f[0]) != motion_sample(toast)   # toast cropped
        and abs(ops_ms(seq([KILT_MOTION_PAD], "pad")) - ops_ms(seq([KILT_MOTION]))) < 1500,   # frames cover it all
        sent=kp.pad.sent, abort=dl, abort_sent=kd.pad.sent)
+    fwd = {"lx": 0, "ly": 32767}
+    chain_tok = "pad:ls=0,32767:20/ls=0,32767+LS:10/ls=0,32767:10"
+    kc = Keys(None, None, dry=False)
+    kc.pad = _Pad()
+    kc.run(parse_seq([chain_tok]))
+    kcd = Keys(None, None, dry=False, deadline_s=0.05)
+    kcd.pad = _Pad()
+    try:
+        kcd.run(parse_seq(["pad:ls=0,32767:20/ls=0,32767+LS:2000"]))
+        cdl = None
+    except Abort as e:
+        cdl = e.kind
+    bad_chains = []
+    for tok in ("pad:A:10/", "pad:/A", "pad:A//B", "pad:A:40000/B:30000", "pad:A/GUIDE"):
+        try:
+            parse_seq([tok])
+            bad_chains.append(tok)
+        except ValueError:
+            pass
+    kops = parse_seq([KILT_MOTION_PAD])
+    sprint = next(o for o, prev in zip(kops[1:], kops) if prev == ("phase", "sprint"))
+    ok("pad chains: no neutral between segments, neutral at the end and on an abort; the sprint clicks LS "
+       "while already moving",
+       parse_seq([chain_tok]) == [("pad", [(fwd, 20), (dict(fwd, buttons=["LS"]), 10), (fwd, 10)], 40)]
+       and kc.pad.sent == [fwd, dict(fwd, buttons=["LS"]), fwd, {}] and not kc.pad_out
+       and cdl == "deadline" and kcd.pad.sent[-1] == {} and {} not in kcd.pad.sent[:-1] and not kcd.pad_out
+       and not bad_chains
+       and isinstance(sprint[1], list) and sprint[2] == 3000 and sprint[1][0] == (fwd, 600)
+       and sprint[1][1][0] == dict(fwd, buttons=["LS"]) and sprint[1][1][1] <= 300 and sprint[1][2][0] == fwd,
+       sent=kc.pad.sent, abort=cdl, abort_sent=kcd.pad.sent, accepted=bad_chains, sprint=str(sprint))
 
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
@@ -3534,9 +3590,12 @@ KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3
                "#turn mouse:500,0 wait:1200 mouse:-500,0 #settle2 wait:2000")
 # The same motion and phase names from the virtual pad (--input pad). Live 2026-12-03 (notes §1.8): the
 # left stick full forward walked, the right stick at 20000 for 0.8 s each way turned and came back.
-# Sprint as the left stick held forward with LS (the stick click) held: live 2026-12-03 (notes §1.12) it
-# did NOT sprint (the minimap scrolled at the walk's pace; the operator was crouched). Phase name kept.
-KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 #sprint pad:ls=0,32767+LS:3000 "
+# Sprint: LS held with the stick from a standstill did NOT sprint, live 2026-12-03 (notes §1.12: the
+# minimap scrolled at the walk's pace; the operator was crouched). Now the stick goes forward first, LS is
+# clicked (150 ms) 0.6 s into the move with the stick held (a chain: no neutral between), and the stick
+# stays forward to 3 s. That GRB sprints on this click: inferred, not yet seen live.
+KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 "
+                   "#sprint pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250 "
                    "#settle wait:3500 #turn pad:rs=20000,0:800 pad:rs=-20000,0:800 #settle2 wait:2000")
 INPUTS = ("keys", "pad")
 

@@ -9804,6 +9804,23 @@ maintainer launched for it, on a vanilla install. Details are in
   - Fixing it needs pad reports chained without the neutral gap between tokens, and a live check.
   - The hem calibration should start from a standing operator.
 
+**Then (evening, offline): pad chains, and a sprint that clicks while moving.** Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.13.
+- **Built:** a `pad:` token can now chain segments with `/`
+  (`pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250`). There is no neutral report between
+  segments, so the stick never lets go, and neutral comes only at the chain's end or on an abort.
+  `KILT_MOTION_PAD`'s sprint is now that chain: the stick forward, `LS` clicked 0.6 s into the move,
+  and the stick kept forward to 3 s.
+- **VERIFIED (selftest):**
+  - The reports go out in exactly the chain's order, with neutral only at the end.
+  - An abort mid-chain ends at neutral.
+  - Bad chains are refused.
+  - The sprint has the intended shape.
+  - Single tokens are unchanged.
+- **INFERRED, to check live:** that GRB sprints on this click. The check needs daylight and the
+  operator standing; the minimap speed tells a sprint from a walk. The fallback is `LS` held after
+  moving, through `--sequence`.
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.
