@@ -8994,7 +8994,9 @@ tell that a repack came out right?
   file ID. And it refuses any folder the tool may delete when that folder holds a protected
   root. Nine smaller findings were fixed too; one is that `compare` now checks the skeleton,
   every byte outside the entries, byte for byte. A probe re-ran each finding: 26 of 26 pass. No
-  probe touched an install or ATK.
+  probe touched an install or ATK. Re-run with the skeleton check, every S1 compare is
+  unchanged: `DataPC_patch_01` default is equivalent and differs only in the run fields, and the
+  pinned forge is byte-identical (after the hub's all-clear, copies only).
 - **The selftest.** 21 checks on a synthetic raw-block forge, all pass, with no game data and no
   Oodle needed.
 - **Memory.** Peaks of 182–243 MB commit for the 832 MB forge, under the contract's 1.5 GB cap.

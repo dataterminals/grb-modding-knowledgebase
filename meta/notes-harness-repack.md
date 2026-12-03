@@ -137,7 +137,14 @@ when all of these hold:
   `header_bytes` below offset 1,094, `other_bytes` after it;
 - the file sizes are the same.
 
-Two ATK runs give the same skeleton byte for byte: checked on the S1 forges.
+Two ATK runs give the same skeleton byte for byte. Checked with the skeleton check on both S1
+forges:
+- our default-engine `DataPC_patch_01` and `Bootstrap_Split` are still equivalent to
+  `S1_repacked`;
+- `DataPC_patch_01` is still identical except for the run fields;
+- the pinned forges are still byte-identical.
+
+Re-run on 2026-12-03, after the review.
 
 Entry order is reported (`order.moved`) but ignored unless `--strict-order`, because ATK's tie
 order varies by run. On top of the verdict, the JSON reports two things:
@@ -162,7 +169,7 @@ order varies by run. On top of the verdict, the JSON reports two things:
 | unpack | `Bootstrap_Split` | 2 |
 | repack | `DataPC_patch_01` | 20 |
 | repack | `Bootstrap_Split` | 1.5 |
-| compare | `DataPC_patch_01` | 7–13 |
+| compare | `DataPC_patch_01` | 5–13, or 96 with a cold file cache |
 | compare | `Bootstrap_Split` | under 1 |
 
 Measured peaks:
@@ -514,6 +521,3 @@ These are written down, not decided.
 - Both inferences above, about entry order and the two index fields, would be settled by one
   in-game launch of a pinned repack whose order differs from the GUI's. That could be a harness
   test of its own.
-- The skeleton check in `compare` was re-run on the `Bootstrap_Split` forges only, and their
-  results were unchanged. The `DataPC_patch_01` compares, 2 × 830 MB, are held while another
-  layer has a live game window open on SylDesk. They will be re-run when that window closes.
