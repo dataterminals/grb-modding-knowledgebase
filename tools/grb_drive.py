@@ -66,6 +66,13 @@ Named scripts for `run`:
                  2026-12-03), so the focus checks stay. The guard leaves our own pad's XInput slot alone
                  and still trips on the keyboard, the mouse and any other pad. The motion check skips
                  the bottom fifth of the picture, where the pad's connect toasts appear.
+                 Before a run is trusted, its frames must show motion, or it exits 1 did_not_arrive:
+                 the median walk/sprint/turn frame must differ from the stand phase --min-motion (2)
+                 times more than the median stand frame does, on a coarse brightness-free fingerprint
+                 (32-column grid of cell means, z-scored; distance 1 - r; a floor of 0.04). Night,
+                 dusk and a lightning flash on under half the moving frames don't fool it; frames too
+                 flat to read (black, a fade) fail closed. The `moved` step's by_phase gives each
+                 moving phase alone (a 2 s walk at night ramps up: A1 read walk 1.17, sprint 5.77).
     quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
                  the process to exit. No focus or keys needed (--confirm-key adds one press).
 
@@ -158,6 +165,7 @@ import json
 import operator
 import os
 import re
+import statistics
 import struct
 import sys
 import tempfile
@@ -2821,36 +2829,82 @@ def phase_of(t_ms, log):
     return ph
 
 
-MOTION_MIN = 2.0                     # moving-phase change / standing change; below it, GRB ignored the keys
-MOTION_FLOOR = 3.0                   # the standing change is never taken below this (a frozen picture)
-STILL_PHASES, MOVING_PHASES = ("stand",), ("walk", "sprint", "turn")
+MOTION_MIN = 2.0                     # moving-phase change / standing change; below it, GRB ignored the input
+MOTION_FLOOR = 0.04                  # the standing change is never taken below this (1 - r; a calm scene)
+MOTION_GRID = 32                     # fingerprint columns; rows follow the frame's aspect (square cells)
+MOTION_FLAT = 0.5                    # a frame whose cells spread less than this (green levels) shows nothing
+STILL_PHASES, MOVING_PHASES = ("stand",), MOVING   # the hem metric's moving phases (walk, sprint, turn, ...)
 
 
-def motion_sample(f):
-    """A cheap picture fingerprint: one byte (blue) of every 37th pixel."""
-    return f.data[::4 * 37]
+def motion_sample(f, cols=MOTION_GRID, step=2):
+    """A coarse, brightness-free picture fingerprint, or None for a flat frame (black, a fade).
+
+    Green's mean in each square cell of a `cols`-wide grid (every `step`-th pixel and row), then
+    z-scored: mean 0, spread 1. The cells (about 25 px at half size) average out swaying grass, and
+    the z-score drops brightness and contrast, so night, dusk and a flash that only brightens don't
+    read as motion. A walk or a camera turn moves the picture's layout, which is what is left."""
+    w, h, d = f.w, f.h, f.data
+    cw = max(1, w // cols)
+    cols, rows = w // cw, max(1, h // cw)
+    ch = h // rows
+    edge = [-(-c * cw // step) for c in range(cols + 1)]            # each cell's first strided pixel
+    acc, cnt = [0] * (cols * rows), [0] * (cols * rows)
+    for y in range(0, rows * ch, step):
+        k = y * w * 4 + 1
+        line = d[k:k + cols * cw * 4:4 * step]                     # green of every step-th pixel
+        r = (y // ch) * cols
+        for c in range(cols):
+            seg = line[edge[c]:edge[c + 1]]
+            acc[r + c] += sum(seg)
+            cnt[r + c] += len(seg)
+    v = [a / max(1, n) for a, n in zip(acc, cnt)]
+    m = sum(v) / len(v)
+    sd = (sum((x - m) ** 2 for x in v) / len(v)) ** 0.5
+    return None if sd < MOTION_FLAT else [(x - m) / sd for x in v]
+
+
+def _motion_dist(a, b):
+    """1 - Pearson r of two fingerprints: 0 the same layout, ~1 unrelated."""
+    return 1.0 - sum(x * y for x, y in zip(a, b)) / len(a)
 
 
 def motion_check(samples, phases, min_ratio=MOTION_MIN):
     """Did the picture move while the sequence said it should? None if the phases don't allow a call.
 
-    still_change: the most a stand frame differs from the first one (idle animation, foliage, noise).
-    moving_change: the most a walk / sprint / turn frame differs from the last stand frame. A walk or a
-    camera turn shifts the whole picture; keys GRB ignored leave it at the idle level. Live on GRB,
-    2026-12-03: an ignored kilt-motion run gave ~1.4; W that landed gave ~2.5 (1.5 s) and ~5 (1.2 s)."""
-    still = [s for s, p in zip(samples, phases) if p in STILL_PHASES]
-    moving = [s for s, p in zip(samples, phases) if p in MOVING_PHASES]
-    if len(still) < 3 or not moving:
+    samples: motion_sample() per frame (None for a flat frame). The reference is the stand phase's
+    medoid (the stand frame most like the others), so a flash in a few stand frames can't be it.
+    still_change: the median stand frame's distance from it (idle animation, foliage).
+    moving_change: the median walk / sprint / turn frame's distance from it. A median, not a maximum:
+    a lightning flash covers a few frames, a walk most of them, so the check holds while a flash
+    covers under half the moving frames. by_phase: each moving phase's own median, as a ratio.
+    Flat frames are left out; if too few stand or moving frames are left, it fails closed (moved
+    False, ratio None): a dark run can't show that it moved. Notes §1.11 has the replay: every
+    recorded run, also under made-up night and flashes."""
+    still_all = [s for s, p in zip(samples, phases) if p in STILL_PHASES]
+    moving_all = [(s, p) for s, p in zip(samples, phases) if p in MOVING_PHASES]
+    if len(still_all) < 3 or not moving_all:
         return None
-
-    def d(a, b):
-        return sum(abs(x - y) for x, y in zip(a, b)) / max(1, len(a))
-    still_change = max(d(s, still[0]) for s in still)
-    moving_change = max(d(s, still[-1]) for s in moving)
-    ratio = moving_change / max(still_change, MOTION_FLOOR)
-    return {"moved": ratio >= min_ratio, "ratio": round(ratio, 2), "min_ratio": min_ratio,
-            "still_change": round(still_change, 2), "moving_change": round(moving_change, 2),
-            "still_frames": len(still), "moving_frames": len(moving)}
+    still = [s for s in still_all if s is not None]
+    moving = [(s, p) for s, p in moving_all if s is not None]
+    flat = len(still_all) - len(still) + len(moving_all) - len(moving)
+    out = {"moved": False, "ratio": None, "min_ratio": min_ratio, "still_change": None, "moving_change": None,
+           "still_frames": len(still_all), "moving_frames": len(moving_all), "flat_frames": flat}
+    if len(still) < 3 or not moving:
+        out["why"] = (f"{flat} of {len(still_all) + len(moving_all)} stand and moving frames are flat, dark "
+                      f"or a fade: too few left to see motion")
+        return out
+    med = min(range(len(still)), key=lambda i: sum(_motion_dist(still[i], o) for o in still))
+    still_change = statistics.median(_motion_dist(s, still[med]) for j, s in enumerate(still) if j != med)
+    dist = [(_motion_dist(s, still[med]), p) for s, p in moving]
+    moving_change = statistics.median(x for x, _ in dist)
+    den = max(still_change, MOTION_FLOOR)
+    ratio = moving_change / den
+    out.update(moved=ratio >= min_ratio, ratio=round(ratio, 2), still_change=round(still_change, 4),
+               moving_change=round(moving_change, 4),
+               by_phase={p: round(statistics.median(x for x, q in dist if q == p) / den, 2)
+                         for p in dict.fromkeys(q for _, q in dist)})                # in run order
+    out["why"] = f"change ratio {out['ratio']} {'>=' if out['moved'] else '<'} {min_ratio}"
+    return out
 
 
 def log_anchor(log):
@@ -3134,17 +3188,44 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
               {"name": "b", "start_epoch": 1001.5, "end_epoch": 1002.75}]
        and phase_spans(stub[1:]) == [] and phase_spans([]) == [], spans=sp)
 
-    # sent is not moved: kilt-motion's motion check (live, 2026-12-03: ignored ~1.3-1.5, walked 2.6-5.0)
-    def _smp(base, jitter, i):
-        return bytes((base + (j * 7 + i * jitter) % (2 * jitter + 1)) % 256 for j in range(400))
-    still = [_smp(100, 3, i) for i in range(6)]
+    # sent is not moved: kilt-motion's motion check (replayed on every recorded run: notes §1.11)
+    def _scene(dx, k, w=128, h=72):                # 8-px blobs panned dx px, plus per-frame idle jitter
+        rows = []
+        for y in range(h):
+            row = bytearray()
+            for x in range(w):
+                blob = (((x + dx) // 8 * 73 + y // 8 * 151) * 2654435761 >> 9) % 160
+                v = 40 + blob + (x * 7 + y * 13 + k * 29) % 5 - 2
+                row += bytes((v, v, v, 255))
+            rows.append(bytes(row))
+        return Frame(w, h, b"".join(rows))
+
+    def _mc(frames, phases):
+        return motion_check([motion_sample(f) for f in frames], phases)
+
+    def _lut(f, table):
+        return Frame(f.w, f.h, f.data.translate(table))
+    flash_t = bytes(min(255, 2 * v + 80) for v in range(256))       # lightning: brighter, washed out
+    night_t = bytes(round(v / 10) for v in range(256))
+    stand_f = [_scene(0, k) for k in range(6)]
     mph = ["stand"] * 6 + ["walk"] * 6
-    m_yes = motion_check(still + [_smp(100 + 25 * k, 3, k) for k in range(1, 7)], mph)
-    m_no = motion_check(still + [_smp(100, 4, k) for k in range(6)], mph)
-    ok("motion check: a shifted picture moved, idle jitter did not, no stand frames -> no call",
-       m_yes and m_yes["moved"] and m_no and not m_no["moved"]
-       and motion_check(still, ["walk"] * 6) is None and motion_check(still[:2], ["stand", "walk"]) is None,
+    walked = stand_f + [_scene(4 * j, 6 + j) for j in range(1, 7)]  # a pan of 4..24 px: a walk
+    idle = stand_f + [_scene(0, 6 + j) for j in range(6)]
+    m_yes, m_no = _mc(walked, mph), _mc(idle, mph)
+    ok("motion check: a panned picture moved, idle jitter did not, no or too few stand frames -> no call",
+       m_yes and m_yes["moved"] and m_yes["by_phase"] == {"walk": m_yes["ratio"]} and m_no and not m_no["moved"]
+       and _mc(stand_f, ["walk"] * 6) is None and _mc(stand_f[:3], ["stand"] * 2 + ["walk"]) is None,
        moved=m_yes, idle=m_no)
+    # idle: a flash on two of six walk frames (the old max-based check read 40.8, moved); walked: a flash
+    # on a stand frame and a walk frame (the old one read 1.0, not moved); both night cases also fooled it
+    flashed = [_mc([_lut(f, flash_t) if i in lit else f for i, f in enumerate(fr)], mph)
+               for fr, lit in ((idle, (7, 8)), (walked, (2, 9)))]
+    dark = [_mc([_lut(f, night_t) for f in fr], mph) for fr in (idle, walked)]
+    black = _mc([Frame(128, 72, bytes(128 * 72 * 4))] * 12, mph)
+    ok("motion check: a flash doesn't make idle frames move, night doesn't hide a walk, black fails closed",
+       not flashed[0]["moved"] and flashed[1]["moved"] and not dark[0]["moved"] and dark[1]["moved"]
+       and black["moved"] is False and black["ratio"] is None and black["flat_frames"] == 12,
+       flash=[m["ratio"] for m in flashed], night=[m["ratio"] for m in dark], black=black.get("why"))
 
     # --input pad, logic only: no bus, no window (the pad itself: grb_drive_pad.py --selftest)
     pops = parse_seq(["#a pad:ls=0,32767:2000 pad:ls=0,32767+LS:30 pad:rs=-20000,5+lt=255+A wait:10"])
@@ -3221,11 +3302,15 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         nopad = None
     except Abort as e:
         nopad = e.code
+    toast = bytearray(stand_f[0].data)             # "Input device connected." in the bottom fifth
+    for y in range(60, 70):
+        toast[(y * 128 + 40) * 4:(y * 128 + 90) * 4] = b"\xff" * 200
+    toast = Frame(128, 72, bytes(toast))
     ok("pad route: each report is followed by neutral; an abort mid-hold still ends at neutral; no pad -> exit 2",
        kp.pad.sent == [{"lx": 0, "ly": 32767}, {}, {"rx": 100, "ry": 0, "buttons": ["A"]}, {}] and not kp.pad_out
        and dl == "deadline" and kd.pad.sent == [{"lx": 0, "ly": 32767}, {}] and not kd.pad_out
        and nopad == EXIT_USAGE
-       and len(_motion_sample_pad(Frame(10, 10, bytes(400)))) == len(motion_sample(Frame(10, 8, bytes(320))))
+       and _motion_sample_pad(toast) == _motion_sample_pad(stand_f[0]) != motion_sample(toast)   # toast cropped
        and abs(ops_ms(seq([KILT_MOTION_PAD], "pad")) - ops_ms(seq([KILT_MOTION]))) < 1500,   # frames cover it all
        sent=kp.pad.sent, abort=dl, abort_sent=kd.pad.sent)
 
@@ -3453,7 +3538,6 @@ KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3
 KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 #sprint pad:ls=0,32767+LS:3000 "
                    "#settle wait:3500 #turn pad:rs=20000,0:800 pad:rs=-20000,0:800 #settle2 wait:2000")
 INPUTS = ("keys", "pad")
-MOVING_PHASES = MOVING
 
 CTX = {"pid": None, "run_dir": None, "granted": None}
 
@@ -3800,10 +3884,12 @@ def script_kilt_motion(a, t, rd, steps, out):
             log("kilt-motion: no stand frames before a walk/sprint/turn phase, so no motion check")
         else:
             _step(steps, "moved", mc["moved"], None, **mc)
+            if not mc["moved"] and mc["ratio"] is None:
+                raise Abort(EXIT_NEG, f"the frames can't show whether walk/sprint/turn moved the picture "
+                            f"({mc['why']}), so this run can't be judged", kind="did_not_arrive")
             if not mc["moved"]:
-                raise Abort(EXIT_NEG, f"the picture did not move during walk/sprint/turn (change ratio {mc['ratio']} "
-                            f"< {mc['min_ratio']}): GRB did not act on the keys, so this run can't be judged",
-                            kind="did_not_arrive")
+                raise Abort(EXIT_NEG, f"the picture did not move during walk/sprint/turn ({mc['why']}): GRB did "
+                            f"not act on the {a.input}, so this run can't be judged", kind="did_not_arrive")
     metric = None
     if a.baseline:
         with open(a.baseline, encoding="utf-8") as fh:
@@ -4118,8 +4204,9 @@ def build_parser():
                    help="kilt-motion: keys (SendInput, the default) or pad (a virtual Xbox 360 pad on the ViGEm "
                         "bus, tools/grb_drive_pad.py; GRB must still be in front)")
     p.add_argument("--min-motion", type=float, default=MOTION_MIN,
-                   help=f"kilt-motion: exit 1 did_not_arrive unless walk/sprint/turn change the picture this many "
-                        f"times more than standing does (default {MOTION_MIN:g}; 0 = no check)")
+                   help=f"kilt-motion: exit 1 did_not_arrive unless the median walk/sprint/turn frame differs from "
+                        f"standing this many times more than the median stand frame does (default {MOTION_MIN:g}; "
+                        f"0 = no check)")
     p.add_argument("--wait-exit", type=float, default=90.0, help="quit, or a path ending at \"gone\": seconds to wait for the exit (default 90)")
     p.add_argument("--confirm-key", help="quit: press this once if the game is still up (a confirmation dialog)")
     p.add_argument("--confirm-after", type=float, default=8.0, help="quit: seconds before --confirm-key")

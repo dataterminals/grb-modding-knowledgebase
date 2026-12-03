@@ -9742,6 +9742,32 @@ The hub granted a third window against the same GRB (pid 50792). Details are in
 - **Inferred:** movement needs the real foreground or real keyboard focus. The motion check needs a
   median, or a brightness-normalized measure, to survive flashes.
 
+**Later that evening: a sturdier motion check (offline, on the recorded frames).** Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.11.
+- **What changed.** `kilt-motion`'s check compares coarse, brightness-free fingerprints, and takes
+  medians instead of maxima:
+  - **The fingerprint.** Green's cell means on a 32-column grid, z-scored. The distance is 1 − r.
+  - **The reference.** The stand phase's medoid frame.
+  - **The rule.** Still `--min-motion` 2.0, with a floor of 0.04.
+  - **Flat frames** (black, a fade) fail closed.
+  - **The JSON** keeps the `moved` step's keys, and its exit codes. It adds `flat_frames`,
+    `by_phase` and `why`.
+- **VERIFIED (offline, the tool's code on all 14 recorded runs):**
+  - Every run now falls on the side the eye saw: moved runs read 4.21 and up, the rest 0.66 and
+    below. The old check had overlapped, from 1.84 to 22.62.
+  - The night run A1 now reads 4.21 (it was 1.84), the lightning run 0.07 (it was 22.62), and the
+    fern walks P4 and P5 read 7.20 and 12.82.
+  - Under made-up night, flashes on up to 40 % of the moving frames, night lightning and flashes on
+    30 % of the stand frames, there were no misses: moved runs read 4.18 and up, the rest 0.95 and
+    below.
+  - A flash on 60 % of the moving frames does fool it (2.38).
+  - `cmd_run` replays with stubs give the right exit and `abort_kind` for C1b and A1, also at night
+    and blacked out.
+- **INFERRED:**
+  - A pitch-dark scene, where only the HUD shows, may under-read a real walk. That is the safe
+    direction, and untested.
+  - The floor and the line are fitted on 14 runs from one machine.
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.
