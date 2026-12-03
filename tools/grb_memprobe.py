@@ -118,6 +118,9 @@ HEADER_FLAGS = 0x13
 # is build-specific: the probe checks that it still points at a vtable into GRB.exe's code
 # and otherwise falls back to the header search.
 CLOTH_VTABLE_RVA = {"grb.exe": 0x4B28850}
+CLOTH_VTABLE_CL = 7793716          # the ChangeList the RVA above was read from (live, 2026-12-03)
+# The build string's file offset in each exe at that ChangeList (docs/15: static read, 2026-10-13).
+BUILD_STRING_FILE_OFF = {"grb.exe": 0x50A8F90, "grb_vulkan.exe": 0x50C6BA0}
 CONTRACT = 1
 
 RIGID_TOL = 0.15          # waist particles: |d/d_rest - 1| below this
@@ -296,17 +299,39 @@ class Proc:
         return bool(self.w.k.GetExitCodeProcess(self.h, self.w.ct.byref(code))) and code.value == 259
 
     # ---- reading
+    def safe_span(self, addr, n):
+        """True if every page of [addr, addr+n) is committed, readable and NOT a guard page.
+        Reading a PAGE_GUARD page from outside can clear the guard; a thread whose stack guard is gone
+        crashes the next time its stack grows. So no read ever touches one (checked per region)."""
+        ct, w = self.w.ct, self.w
+        mbi = w.MBI()
+        a, end = addr, addr + n
+        while a < end:
+            if not w.k.VirtualQueryEx(self.h, ct.c_void_p(a), ct.byref(mbi), ct.sizeof(mbi)):
+                return False
+            if (mbi.State != MEM_COMMIT or (mbi.Protect & 0xFF) not in READABLE
+                    or (mbi.Protect & PAGE_GUARD) or not mbi.RegionSize):
+                return False
+            a = (mbi.BaseAddress or 0) + mbi.RegionSize
+        return True
+
     def read(self, addr, n):
-        """All-or-nothing read; None if any byte is unreadable."""
+        """All-or-nothing read; None if any byte is unreadable, uncommitted or a guard page."""
         ct = self.w.ct
         if n <= 0:
             return b""
-        if self._buf is None or len(self._buf) < n:
-            self._buf = ct.create_string_buffer(max(n, 1 << 16))
-        got = ct.c_size_t(0)
-        if not self.w.k.ReadProcessMemory(self.h, ct.c_void_p(addr), self._buf, n, ct.byref(got)) or got.value != n:
+        if not self.safe_span(addr, n):
             return None
-        return ct.string_at(self._buf, n)
+        if n > 2 * CHUNK:                  # a one-off big read: don't keep a buffer that size around
+            buf = ct.create_string_buffer(n)
+        else:
+            if self._buf is None or len(self._buf) < n:
+                self._buf = ct.create_string_buffer(max(n, 1 << 16))
+            buf = self._buf
+        got = ct.c_size_t(0)
+        if not self.w.k.ReadProcessMemory(self.h, ct.c_void_p(addr), buf, n, ct.byref(got)) or got.value != n:
+            return None
+        return ct.string_at(buf, n)
 
     def read_runs(self, addr, n):
         """Read [addr, addr+n); on failure fall back to pages. Yields (addr, bytes) runs."""
@@ -759,9 +784,11 @@ class Fingerprint:
             for c in p:
                 if not (abs(c) < 1e6):                     # also rejects NaN / inf
                     return {"ok": False, "rigid": 0.0, "edges": 0.0, "why": "non-finite"}
-        good = 0
+        good, err = 0, 0.0
         for (a, b), L0 in zip(self.rigid, self.rigid_len):
-            if abs(_dist(pts[a], pts[b]) / L0 - 1.0) < RIGID_TOL:
+            e = abs(_dist(pts[a], pts[b]) / L0 - 1.0)
+            err += e
+            if e < RIGID_TOL:
                 good += 1
         rigid = good / len(self.rigid)
         good = 0
@@ -770,7 +797,8 @@ class Fingerprint:
             if lo < _dist(pts[a], pts[b]) / L0 < hi:
                 good += 1
         edges = good / max(1, len(self.edges))
-        return {"ok": rigid >= RIGID_PASS and edges >= EDGE_PASS, "rigid": round(rigid, 3), "edges": round(edges, 3)}
+        return {"ok": rigid >= RIGID_PASS and edges >= EDGE_PASS, "rigid": round(rigid, 3), "edges": round(edges, 3),
+                "rigid_err": round(err / len(self.rigid), 5)}
 
     def is_rest_copy(self, pts):
         return all(abs(p[c] - r[c]) < 1e-6 for p, r in zip(pts, self.rest) for c in range(3))
@@ -940,7 +968,8 @@ def classify(proc, fp, addr, layout, gap=0.12):
         kind = "static"
     reg = proc.region_of(addr)
     return {"addr": hexaddr(addr), "layout": layout, "fp": fp.key, "kind": kind, "rigid": v["rigid"],
-            "edges": v["edges"], "shape_ok": v["ok"], "drop_now_m": round(fp.drop(pts), 4),
+            "edges": v["edges"], "rigid_err": v.get("rigid_err"), "shape_ok": v["ok"],
+            "drop_now_m": round(fp.drop(pts), 4),
             "module": proc.module_of(addr),
             "region": reg.info() if reg else None, "_addr": addr}
 
@@ -949,6 +978,8 @@ def locate(proc, fps, args, report):
     """Run the locator passes. Returns classified candidates (best first)."""
     resident = not args.all_pages
     t0 = time.time()
+    lt = getattr(args, "locate_timeout", None)
+    deadline = (t0 + lt) if lt else None
     regions = proc.regions((MEM_PRIVATE,), writable=True, max_region=args.max_region)
     report["search"] = {"regions": len(regions), "bytes": sum(r.size for r in regions)}
     byk = {fp.key: fp for fp in fps}
@@ -991,7 +1022,7 @@ def locate(proc, fps, args, report):
             anchors.append(LiteralMatcher(f"res_id:{rid}", struct.pack("<Q", rid), max_hits=64))
     if matchers or anchors:
         ov = max([fp.V * 16 for fp in fps] + [64])
-        st = scan_regions(proc, regions, matchers + anchors, overlap=ov, resident=resident)
+        st = scan_regions(proc, regions, matchers + anchors, overlap=ov, resident=resident, deadline=deadline)
         report["pass1"] = {"seconds": round(time.time() - t0, 2), **st,
                            "header": [{"name": m.name, "count": m.count} for m in hd],
                            "wlane": [{"name": m.name, "count": m.count} for m in wl]}
@@ -1014,7 +1045,8 @@ def locate(proc, fps, args, report):
                     for k, (a, n) in enumerate(slots):
                         if n in (fp.V, ((fp.V + 15) // 16) * 16):
                             raw.append((a, "aos16", fp.key, f"vtable:slot{k}"))
-                            report.setdefault("_slot_ptr", {})[a] = o + 0x10 + 16 * k
+                            report.setdefault("_slot_ptr", {}).setdefault(a, o + 0x10 + 16 * k)
+                            report.setdefault("_slot_inst", {}).setdefault(a, o)
             report["cloth_instances"] = insts[:64]
         for m in hd:
             for h in m.hits:
@@ -1026,7 +1058,11 @@ def locate(proc, fps, args, report):
     raw = [r for r in raw if _shape_ok(proc, byk[r[2]], r[0], r[1])]
     cands = _classify_all(proc, byk, raw)
     # ---- pass 3: geometry over hot pages
-    if args.geometric or not any(c["kind"] == "live" and c["shape_ok"] for c in cands):
+    want3 = args.geometric or not any(c["kind"] == "live" and c["shape_ok"] for c in cands)
+    if want3 and deadline and time.time() > deadline:
+        report["pass3"] = {"skipped": "locate timeout"}
+        report["locate_timed_out"] = True
+    elif want3:
         t1 = time.time()
         hot, total = hot_pages(proc, regions, passes=args.passes, interval=args.interval, resident=resident)
         runs = merge_pages(hot)
@@ -1037,33 +1073,110 @@ def locate(proc, fps, args, report):
         for a, n in runs:
             # A buffer can start on a page that does not change (its first particles may be
             # the still waist), so scan from one buffer-span before the hot run to one after.
-            for da, data in proc.read_runs(max(0, a - maxspan), n + 2 * maxspan):
-                for fp in fps:
-                    for lay in layouts:
-                        geo_scan_run(fp, lay, da, data, found)
+            # Resident pages only (no page-ins forced on the game), read in CHUNK windows with a
+            # buffer-span of overlap; Proc.read itself refuses guard and uncommitted pages.
+            if deadline and time.time() > deadline:
+                report["locate_timed_out"] = True
+                break
+            for ra, rn in proc.resident_runs(max(0, a - maxspan), n + 2 * maxspan):
+                w = ra
+                while w < ra + rn:
+                    wn = min(CHUNK + maxspan, ra + rn - w)
+                    for da, data in proc.read_runs(w, wn):
+                        for fp in fps:
+                            for lay in layouts:
+                                geo_scan_run(fp, lay, da, data, found)
+                    w += CHUNK
         found = list(dict.fromkeys(found))
         report["pass3"] = {"seconds": round(time.time() - t1, 2), "pages_seen": total, "hot_pages": len(hot),
                            "hot_runs": len(runs), "layouts": layouts, "geo_hits": len(found)}
         seen = {(c["_addr"], c["layout"]) for c in cands}
         cands += _classify_all(proc, byk, [f for f in found if (f[0], f[1]) not in seen])
     slot_ptr = report.pop("_slot_ptr", {})
+    slot_inst = report.pop("_slot_inst", {})
     for c in cands:
         if c["found_by"].startswith("vtable:") and c["_addr"] in slot_ptr:
             c["_follow"] = slot_ptr[c["_addr"]]
             c["slot_ptr"] = hexaddr(slot_ptr[c["_addr"]])
+            if vt and c["_addr"] in slot_inst:
+                c["_follow_check"] = (slot_inst[c["_addr"]], vt)
     order = {"live": 0, "static": 1, "rest_copy": 2}
     cands.sort(key=lambda c: (not c["shape_ok"], order[c["kind"]], c["found_by"] != "vtable:slot0",
-                              -c["rigid"], -c["edges"]))
+                              -c["rigid"], -c["edges"], c.get("rigid_err") or 0.0))
     return cands
 
 
+def pe_sections(proc, base):
+    """(TimeDateStamp, SizeOfImage, [(name, va, vsize, raw_ptr, raw_size)]) from a mapped module's headers."""
+    h = proc.read(base, PAGE)
+    if not h or h[:2] != b"MZ":
+        return None
+    pe = struct.unpack_from("<I", h, 0x3C)[0]
+    if pe + 24 > len(h) or h[pe:pe + 4] != b"PE\0\0":
+        return None
+    nsec, stamp = struct.unpack_from("<HI", h, pe + 6)
+    optsz = struct.unpack_from("<H", h, pe + 20)[0]
+    size_img = struct.unpack_from("<I", h, pe + 24 + 56)[0]
+    secs, o = [], pe + 24 + optsz
+    for i in range(nsec):
+        if o + 40 > len(h):
+            break
+        name = h[o:o + 8].rstrip(b"\0").decode("ascii", "replace")
+        vsz, va, rsz, rptr = struct.unpack_from("<IIII", h, o + 8)
+        secs.append((name, va, vsz, rptr, rsz))
+        o += 40
+    return stamp, size_img, secs
+
+
+def build_info(proc, main):
+    """Which build is running: the exe's own 'ChangeList:N;Version:V;' string, read from the mapped image.
+    Its file offset (from the KB, docs/15) is mapped to an RVA through the section table, and a 1 MB window
+    around it is searched, so a nearby shift still finds it. Read-only; one header page plus <= 1 MB."""
+    info = {"module": main["name"], "changelist": None, "version": None}
+    pe = pe_sections(proc, main["base"])
+    if not pe:
+        info["why"] = "PE headers unreadable"
+        return info
+    stamp, size_img, secs = pe
+    info.update({"timedatestamp": hex(stamp), "size_of_image": hex(size_img)})
+    off = BUILD_STRING_FILE_OFF.get(main["name"].lower())
+    rva = None
+    for name, va, vsz, rptr, rsz in secs:
+        if off is not None and rptr <= off < rptr + rsz:
+            rva = va + (off - rptr)
+            lo, hi = va, va + max(vsz, rsz)
+            break
+    if rva is None:
+        info["why"] = "no section holds the known file offset"
+        return info
+    a = max(lo, rva - (512 << 10))
+    n = min(hi, rva + (512 << 10)) - a
+    rx = re.compile(rb"ChangeList:(\d+);Version:([^;\x00]{1,40});")
+    for ra, data in proc.read_runs(main["base"] + a, n):
+        m = rx.search(data)
+        if m:
+            info.update({"changelist": int(m.group(1)), "version": m.group(2).decode("ascii", "replace"),
+                         "rva": hex(ra - main["base"] + m.start())})
+            return info
+    info["why"] = "build string not found near the mapped offset"
+    return info
+
+
 def cloth_vtable(proc, report):
-    """The cloth-instance vtable's address in this process, if this build's RVA checks out."""
+    """The cloth-instance vtable's address in this process, if this build's RVA checks out.
+    Gate: the running exe's ChangeList must be the one the RVA was read from. If the build string can't be
+    found, the structural guard alone decides (read-only image page, slots into code) and that is reported."""
     mods = proc.modules()
     main = mods[0] if mods else None
     rva = CLOTH_VTABLE_RVA.get(main["name"].lower()) if main else None
     if rva is None:
         report["vtable"] = {"module": main["name"] if main else None, "check": False, "why": "no RVA for this exe"}
+        return None
+    b = build_info(proc, main)
+    report["build"] = b
+    if b["changelist"] is not None and b["changelist"] != CLOTH_VTABLE_CL:
+        report["vtable"] = {"module": main["name"], "rva": hex(rva), "check": False,
+                            "why": f"RVA is for ChangeList {CLOTH_VTABLE_CL}, this exe is {b['changelist']}"}
         return None
     va = main["base"] + rva
     lo, hi = main["base"], main["base"] + main["size"]
@@ -1073,7 +1186,8 @@ def cloth_vtable(proc, report):
         s = proc.u64(va + 8 * i)
         rs = proc.region_of(s) if s else None
         ok = ok and bool(s and lo <= s < hi and rs and (rs.protect & 0xFF) in (0x10, 0x20, 0x40, 0x80))
-    report["vtable"] = {"module": main["name"], "rva": hex(rva), "va": hexaddr(va), "check": ok}
+    report["vtable"] = {"module": main["name"], "rva": hex(rva), "va": hexaddr(va), "check": ok,
+                        "build_gate": "changelist" if b["changelist"] is not None else "structural only"}
     return va if ok else None
 
 
@@ -1108,12 +1222,17 @@ def _stats(xs):
             "max": round(s[-1], 4), "p10": round(pct(0.1), 4), "p90": round(pct(0.9), 4)}
 
 
-def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, info=None):
+def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, info=None, on_first=None,
+           follow_check=None):
     """Read the buffer at hz for `seconds`. A sample is valid while the waist stays rigid
     (the buffer still holds this cloth); the hem is free to go anywhere. With follow=ptr_addr
-    (a cloth instance's slot), the buffer address is re-read from it before every sample."""
+    (a cloth instance's slot), the buffer address is re-read from it before every sample.
+    on_first(addr) is called once, right after the first valid sample. follow_check=(instance, vtable):
+    a sample is invalid while the instance no longer starts with that vtable or its slot is empty
+    (the cloth was torn down). `unchanged` counts samples byte-identical to the one before (a frozen
+    buffer: paused game, or a dead copy)."""
     span = fp.span_floats(layout) * 4
-    rows, unreadable, reseated = [], 0, 0
+    rows, unreadable, reseated, lost, unchanged, prev = [], 0, 0, 0, 0, None
     t0 = time.time()
     period = 1.0 / hz
     nxt = t0
@@ -1121,11 +1240,26 @@ def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, i
         now = time.time()
         if now - t0 > seconds:
             break
-        if follow is not None:
+        gone = False
+        if follow_check is not None:
+            gone = proc.u64(follow_check[0]) != follow_check[1]
+        if follow is not None and not gone:
             a = proc.u64(follow)
-            if a and a != addr:
+            if not a:
+                gone = True
+            elif a != addr:
                 addr, reseated = a, reseated + 1
+        if gone:
+            lost += 1
+            rows.append((round(now - t0, 3), None, None, False))
+            nxt += period
+            time.sleep(max(0.0, nxt - time.time()))
+            continue
         blob = proc.read(addr, span)
+        if blob is not None:
+            if blob == prev:
+                unchanged += 1
+            prev = blob
         if blob is None:
             unreadable += 1
             if unreadable > 3 and not rows:
@@ -1139,21 +1273,36 @@ def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, i
                 wz = sum(pts[i][axis] for i in fp.waist) / len(fp.waist)
                 hz_ = sum(pts[i][axis] for i in fp.hem) / len(fp.hem)
                 rows.append((round(now - t0, 3), round(hz_, 4), round(wz, 4), v["rigid"] >= RIGID_PASS * 0.9))
+                if on_first is not None and rows[-1][3]:
+                    on_first(addr)
+                    on_first = None
         nxt += period
         time.sleep(max(0.0, nxt - time.time()))
     good = [r for r in rows if r[3]]
     drops = [sign * (r[2] - r[1]) for r in good]
     ratio = [d / fp.rest_drop for d in drops] if fp.rest_drop else []
     return {"n": len(rows), "valid": len(good), "invalid": len(rows) - len(good), "unreadable": unreadable,
-            "reseated": reseated, "hem_drop_m": _stats(drops), "ratio_to_rest": _stats(ratio)}, rows
+            "reseated": reseated, "instance_lost": lost, "unchanged": unchanged,
+            "hem_drop_m": _stats(drops), "ratio_to_rest": _stats(ratio)}, rows
 
 
 # =========================================================================== commands
 
+def _finite(o):
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return o
+
+
 def out(obj, code, args=None, file_extra=None):
     """Print the one JSON object (harness contract v1). With --run-dir, also write it there
-    (plus `file_extra`, e.g. every sample) as memprobe_<cmd>.json."""
-    obj = {"tool": TOOL, "contract": CONTRACT, **obj}
+    (plus `file_extra`, e.g. every sample) as memprobe_<cmd>.json. Non-finite floats become null."""
+    obj = _finite({"tool": TOOL, "contract": CONTRACT, **obj})
+    file_extra = _finite(file_extra) if file_extra else None
     obj["ok"] = code == OK
     obj.setdefault("error", None)
     obj.setdefault("pid", None)
@@ -1345,6 +1494,12 @@ def cmd_fingerprint(args):
 def cmd_kilt(args):
     if args.lod is None and not args.addr:
         args.lod = "lod0"
+    if args.up.lstrip("+-") not in ("x", "y", "z") or len(args.up.lstrip("+-")) != 1:
+        raise ProbeError(USAGE, f"--up must be x, y or z with an optional sign, not {args.up!r}")
+    if not args.hz > 0 or args.seconds < 0 or args.max_buffers < 1:
+        raise ProbeError(USAGE, "--hz must be > 0, --seconds >= 0, --max-buffers >= 1")
+    if args.ready_file and os.path.exists(args.ready_file):
+        os.remove(args.ready_file)         # a leftover from an earlier run must not signal this one
     fps = load_fingerprints(args)
     byk = {fp.key: fp for fp in fps}
     axis = "xyz".index(args.up.lstrip("+-"))
@@ -1367,17 +1522,43 @@ def cmd_kilt(args):
         if not usable:
             rep["error"] = "kilt particle buffer not located"
             return out(rep, NOT_FOUND, args)
-        live = [c for c in usable if c["kind"] == "live"] or usable
+        live = [c for c in usable if c["kind"] == "live"]
+        if not live and not args.allow_static:
+            rep["error"] = ("only static copies of the kilt found (paused game, or the sim is not running); "
+                            "--allow-static samples them anyway")
+            return out(rep, NOT_FOUND, args)
+        live = live or usable
         rep["locator"] = {k: v for k, v in live[0].items() if not k.startswith("_")}
         if args.locate_only:
             return out(rep, OK, args)
         picks = live[:args.max_buffers]
         rep["live_buffers"] = len([c for c in usable if c["kind"] == "live"])
         per, prim_rows = [], None
+
+        def ready(addr):
+            # Tell the orchestrator sampling has started: the buffer is found and one valid sample read.
+            # Written atomically; never written when the locate fails or no sample is valid.
+            if not args.ready_file:
+                return
+            path = os.path.abspath(args.ready_file)
+            now = time.time()
+            try:
+                os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump({"t": round(now, 3), "pid": p.pid, "addr": hexaddr(addr),
+                               "found_by": rep["locator"].get("found_by"),
+                               "locate_seconds": rep["locate_seconds"]}, f)
+                os.replace(path + ".tmp", path)
+                rep["ready_file"] = path
+                rep["ready_after_s"] = round(now - t0, 2)
+            except OSError as e:               # never lose the samples over the signal file
+                rep["ready_error"] = str(e)
+
         for c in picks:
             st, rows = sample(p, byk[c["fp"]], c["_addr"], c["layout"], args.seconds / len(picks)
                               if (args.split and args.all_buffers) else args.seconds, args.hz, axis, sign,
-                              follow=c.get("_follow"))
+                              follow=c.get("_follow"), on_first=ready if prim_rows is None else None,
+                              follow_check=c.get("_follow_check"))
             e = {"addr": c["addr"], "fp": c["fp"], "layout": c["layout"], **st}
             if prim_rows is None:
                 prim_rows = [list(r[:3]) for r in rows]
@@ -1388,8 +1569,12 @@ def cmd_kilt(args):
                 break
         prim = per[0]
         rep["rest"] = {"hem_drop_m": round(byk[picks[0]["fp"]].rest_drop, 4), "up": args.up}
-        rep["stats"] = {k: prim[k] for k in ("n", "valid", "invalid", "unreadable", "reseated", "hem_drop_m",
-                                             "ratio_to_rest")}
+        rep["stats"] = {k: prim[k] for k in ("n", "valid", "invalid", "unreadable", "reseated", "instance_lost",
+                                             "unchanged", "hem_drop_m", "ratio_to_rest")}
+        if not p.alive():
+            rep["error"] = "the game exited during sampling"
+            return out(rep, NO_PROCESS, args,
+                       file_extra={"samples": prim_rows, "sample_columns": ["t_s", "hem_z_m", "waist_z_m"]})
         if args.samples:
             rep["samples"] = prim_rows
         if len(per) > 1:
@@ -1530,6 +1715,11 @@ def selftest():
             check("regions walk sees the marker's region", any(x.base <= info["marker_addr"] < x.base + x.size
                                                               for x in regs), r.info() if r else None)
             check("modules list the interpreter", any(m["name"].lower().startswith("python") for m in p.modules()))
+            pe = pe_sections(p, p.modules()[0]["base"])
+            bi = build_info(p, p.modules()[0])
+            check("PE headers parse from the mapped image; no build string for a non-GRB exe",
+                  bool(pe and pe[1] > 0 and pe[2]) and bi["changelist"] is None and "timedatestamp" in bi,
+                  {"sections": [s[0] for s in pe[2]] if pe else None, "why": bi.get("why")})
 
             def scan1(m, ov):
                 scan_regions(p, regs, [m], overlap=ov, resident=False)
@@ -1622,10 +1812,19 @@ def selftest():
               code == 0 and j.get("ok") and hexaddr(info["ascii_addr"]) in j.get("hits", []), code)
         code, j = cli("scan", "--pid", str(pid), "--hex", "de ad be ef 13 37 c0 de 99 88 77 66 55 44 33 22 11 00 aa bb")
         check("CLI scan: nothing found -> exit 1", code == 1 and j.get("ok") is False, code)
-        code, j = cli("kilt", "--pid", str(pid), "--synthetic", "--seconds", "1", "--hz", "20")
+        import tempfile
+        rf = os.path.join(tempfile.mkdtemp(prefix="memprobe_"), "ready")
+        code, j = cli("kilt", "--pid", str(pid), "--synthetic", "--seconds", "1", "--hz", "20", "--ready-file", rf)
         check("CLI kilt --synthetic: exit 0 with stats", code == 0 and j.get("stats", {}).get("valid", 0) >= 5
               and j.get("contract") == CONTRACT,
               (code, j.get("stats", {}).get("ratio_to_rest"), j.get("error")))
+        try:
+            with open(rf, encoding="utf-8") as f:
+                rj = json.load(f)
+        except (OSError, ValueError):
+            rj = {}
+        check("CLI kilt --ready-file is written after the first sample", rj.get("pid") == pid
+              and j.get("ready_file") == os.path.abspath(rf), rj)
         code, j = cli("read", "--pid", "4", "0x1000")
         check("CLI no access -> exit 3", code == 3 and j.get("ok") is False, code)
         code, j = cli("scan", "--pid", str(pid))
@@ -1721,7 +1920,13 @@ def build_parser():
     p.add_argument("--seconds", type=float, default=5.0)
     p.add_argument("--hz", type=float, default=10.0)
     p.add_argument("--samples", action="store_true", help="include every sample [t, hem_z, waist_z]")
+    p.add_argument("--ready-file", help="write this file ({t, pid, addr}) once the buffer is found and the "
+                                        "first valid sample is read; never written on a failed locate")
     p.add_argument("--locate-only", action="store_true")
+    p.add_argument("--allow-static", action="store_true",
+                   help="sample a static copy when no live buffer is found (default: exit 1)")
+    p.add_argument("--locate-timeout", type=float, default=60.0,
+                   help="seconds the locator may take; the geometry pass is skipped past it (default 60)")
     p.add_argument("--anchors", action="store_true", help="also report static anchors (names, rest bytes, ids)")
     p.add_argument("--wlane", action="store_true", help="also try the w-lane signature (male cloth; noisy in GRB)")
     p.add_argument("--geometric", action="store_true", help="always run the hot-page geometry pass")
