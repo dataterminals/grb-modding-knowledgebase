@@ -9480,6 +9480,20 @@ by this probe at the known address. The ready file came 0.15 s and 0.22 s after 
 - Vanilla standing has read 0.76, 0.86 and 0.97, never below 0.75.
 - The scripted motion baseline is still open; it waits on layer 2's input path.
 
+**Third launch: harness part A.** A fresh `GRB.exe`; layer 2 drove kilt-motion with a virtual pad.
+- **VERIFIED:** the locator held on a third launch (ChangeList 7793716; `vtable:slot0`; header
+  hits 47 and 71). The locate took 30.9 s, slower than the 19–22 s before.
+- **VERIFIED:** sampling missed the motion. Layer 2's run (about 18 s; its frames show the operator
+  moving) ended 11.8 s before sampling began. The chat cue took about 29 s to arrive, and the
+  locate about 31 s.
+- **VERIFIED:** A1 is a post-motion standing sample: ratio 0.952 (p10–p90 0.947–0.959), waist
+  1.055 m, hem 0.496 m.
+- **INFERRED:** it is the standing-after-moving stance (same waist height), with the hem about
+  1 cm higher.
+- **Consequence:** the scripted motion baseline is still missing. Next time the orchestrator
+  should start the probe itself and wait for the ready file before any motion, with no timeout
+  counted from a chat message.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
