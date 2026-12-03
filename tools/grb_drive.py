@@ -808,7 +808,7 @@ class Guard:
         self._ready.set()
         msg = wt.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            if msg.message == 0x0113 and not msg.hwnd and self.ok:   # WM_TIMER: re-arm
+            if msg.message == 0x0113 and not msg.hWnd and self.ok:   # WM_TIMER: re-arm (MSG's field is hWnd)
                 nk, nm = self._hook()
                 if nk:
                     user32.UnhookWindowsHookEx(hk)
@@ -3752,6 +3752,9 @@ def build_parser():
     shared.add_argument("--exe", action="append", help="process image to target (default GRB.exe, GRB_vulkan.exe)")
     shared.add_argument("--hwnd", type=lambda s: int(s, 0), help="target this window handle instead")
     shared.add_argument("--mem-mb", type=int, default=1536, help="Job Object memory cap (default 1536)")
+    shared.add_argument("--frame-budget-mb", type=int, default=FRAME_BUDGET >> 20,
+                        help=f"frames held in memory during a burst before the rest spill to disk as raw files "
+                             f"(default {FRAME_BUDGET >> 20}; lower it when the machine is short of RAM)")
     shared.add_argument("--deadline-s", type=float, default=None,
                         help=f"input stops by itself after this many seconds (default {DEADLINE_S:g}; a path run: "
                              "its step budget plus 60 s; 0 = never); keep it under the caller's own bound, which "
@@ -3848,6 +3851,8 @@ def main(argv=None):
         # kilt-motion at full size holds ~950 MB of frames and spends ~26 s writing PNGs (151 ms a frame at
         # 1584x861 on SylDesk); at 2 it is ~240 MB and ~4 s, well inside the orchestrator's 60 s bound.
         a.scale = 2 if a.cmd == "run" and getattr(a, "script", None) == "kilt-motion" else 1
+    global FRAME_BUDGET
+    FRAME_BUDGET = max(0, a.frame_budget_mb) << 20
     capped = memory_cap(a.mem_mb)
     set_dpi_aware()
     kernel32.SetConsoleCtrlHandler(_CTRL_HANDLER, True)   # Ctrl+Break / a closed console: let go of keys first
