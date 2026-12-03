@@ -8562,9 +8562,13 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
 - **The full `grb_launch_watch.py --selftest`: 84/84,** after the hub's all-clear, with the
   stand-ins off-screen. `PrintWindow` does show an off-screen window's updates: the "menu screenshot
   isn't black" check passes.
-- `grb_harness.py --selftest`: **323/323** on fake tools, about 21 s. That includes every §11 path,
-  the bound overrun, both ready-file cases, the repack failure, every standing-phase and
-  aborted-drive case, and the maintainer cues.
+- `grb_harness.py --selftest`: **328/328** on fake tools, 21–40 s depending on load. That includes
+  every §11 path, the bound overrun, both ready-file cases, the repack failure, every
+  standing-phase and aborted-drive case, and the maintainer cues. It also loads every shipped
+  `tools/harness/*.run.json`. On its first run that caught `s1a.run.json` with two warnings: its
+  cross-check and segments read `grb_drive.py`, which no in-world step of a no-drive spec runs.
+  Both moved to the pad option.
+- `plan` on `s1a.run.json` and `s1a-pad.run.json`: both pins **MATCH**, no problems.
 - `grb_harness.py plan tools/harness/s1a.run.json` (read-only `hook show` only): both pins **MATCH**
   against the real runbooks, no problems. Layers 2 and 3 are noted as skipped until their branches
   merge.
@@ -8590,6 +8594,16 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   spot. The orchestrator, unchanged, reads that exit 1 as an aborted drive and judges the standing
   phases it reached, which are then idle standing. Whether it should force a rerun instead waits on
   the decision about driving GRB without focus.
+- **Layer 2's pad window** (`grb_drive_pad.py`, `7836105`, a ViGEm Xbox 360 pad, relayed by the
+  hub):
+  - With GRB in front the pad acted in 4 runs of 4; in the background, 0 of 1. **Inferred:** GRB
+    reads the pad only while it is the active window.
+  - In dense foliage `did_not_arrive` under-read two real walks (1.99, 1.92).
+  - A "Controller Connected" box was drawn into the frames in three runs.
+  - One run lost the foreground for about 2 s.
+  - The tool at `7836105` is the pad alone, with no `run` command, so the pad-driven `kilt-motion`
+    in the option spec `s1a-pad.run.json` is **proposed**, and asked of layer 2. S1a's default
+    stays self-paced until the maintainer chooses.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;
@@ -8632,4 +8646,4 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
 ### Files
 `meta/test-harness.md` (status, the layer table, §3.5, §3.7, §3.8, §6, §7, §8, §9, and the new §10–§11),
 `tools/grb_launch_watch.py`, `tools/grb_harness.py`, `tools/harness/lane2a-s1.hooks.json`,
-`tools/harness/s1a.run.json`, and this entry. `tools/README.md` is back to its state at `6ab413b`.
+`tools/harness/s1a.run.json`, `tools/harness/s1a-pad.run.json`, and this entry. `tools/README.md` is back to its state at `6ab413b`.

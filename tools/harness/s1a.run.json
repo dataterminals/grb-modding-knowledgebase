@@ -26,10 +26,6 @@
   "path": "stats.ratio_to_rest.median",
   "rules": [{"le": 0.3, "say": "rides-up"}, {"ge": 0.6, "say": "hangs-normally"}],
   "else": "unclear",
-  "note": "Judged on the STANDING median (segments below) when a drive reports phases; S1a has no drive, so the whole-run median of the maintainer standing still decides. Vanilla ratio_to_rest, median (p10-p90), female kilt, rest drop 0.5875 m, reported by layer 3, human-driven vanilla; provisional until a kilt-motion calibration run: idle 0.758 (0.757-0.760); walking 0.836 (0.721-0.893), min 0.512; crouch held 0.303; standing after moving 0.970. Vanilla standing never went below 0.75, so hangs-normally at 0.6 leaves room. A held crouch (0.30) sits on the rides-up line, so kilt-motion has no crouch. About one sample in 800 is a single-frame spike: medians only, never a min or max on its own.",
-  "cross_check": {"source": "grb_drive.py", "path": "metric.verdict",
-                  "map": {"hangs": "hangs-normally", "rides_up": "rides-up"}},
-  "segments": {"from": "grb_drive.py", "phases": ["stand", "stop", "settle", "settle2"], "min_samples": 20, "skip_first_s": 0.5,
-               "note": "Layer 2's kilt-motion phases (stand, walk, stop, sprint, settle, turn, settle2) matched to layer 3's samples by epoch; only the standing ones count, each without its first 0.5 s while the hem still swings."}
+  "note": "S1a has no drive, so the whole-run median decides, and with the maintainer standing still on cue it is a standing median. No cross-check and no segments: both read layer 2's drive, which only the pad option (s1a-pad.run.json) has. Vanilla ratio_to_rest, median (p10-p90), female kilt, rest drop 0.5875 m, reported by layer 3, human-driven vanilla; provisional until a kilt-motion calibration run: idle 0.758 (0.757-0.760); walking 0.836 (0.721-0.893), min 0.512; crouch held 0.303; standing after moving 0.970. Vanilla standing never went below 0.75, so hangs-normally at 0.6 leaves room. A held crouch (0.30) sits on the rides-up line, so kilt-motion has no crouch. About one sample in 800 is a single-frame spike: medians only, never a min or max on its own."
  }
 }

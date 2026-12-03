@@ -8,7 +8,8 @@
 > - **Built on this branch:**
 >   - layer 1, [`tools/grb_launch_watch.py`](../tools/grb_launch_watch.py);
 >   - the orchestrator, [`tools/grb_harness.py`](../tools/grb_harness.py);
->   - the hook files and S1a's run spec, in [`tools/harness/`](../tools/harness/).
+>   - the hook files and S1a's run spec (self-paced), plus a pad option, in
+>     [`tools/harness/`](../tools/harness/).
 >
 >   Both tools pass selftests driven by stand-ins.
 > - **The first real target is lane 2A S1a,** from the saved ATK repack (`S1_repacked\`), so the
@@ -292,7 +293,19 @@ It runs [§11](#11-the-orchestrator-one-test-end-to-end)'s sequence with
    - a load → `rides-up`, `hangs-normally` or `unclear` from layer 3's number. With no number, the
      verdict is `loaded, needs eyes`, with screenshots.
 
-The thresholds are placeholders until a vanilla calibration run measures a normal hem.
+The thresholds are provisional: layer 3's human-driven vanilla numbers back them (§11).
+
+**The pad option.** [`s1a-pad.run.json`](../tools/harness/s1a-pad.run.json) is the same test, with
+the same hooks, with scripted motion from layer 2's virtual pad. It is not the default. Step 4
+changes:
+- The cue asks the maintainer to stand on open ground, because foliage under-reads
+  `did_not_arrive`. When asked, they click into GRB, then keep their hands off the keyboard, the
+  mouse and any pad for about a minute.
+- Once layer 3 is sampling, the drive runs `kilt-motion` on the pad. The verdict is the standing
+  median over its stand, stop, settle and settle2 phases, with layer 2's camera metric as the
+  cross-check.
+- The drive's command is **proposed** until layer 2 pins it. Until then `plan` shows it skipped,
+  and an unknown flag reaches no phases, so the run is unjudged rather than wrong.
 
 ### 3.8 Verified by the selftest vs untested
 
@@ -306,8 +319,9 @@ The thresholds are placeholders until a vanilla calibration run measures a norma
 >   (the check that a menu screenshot isn't black passes). The first version was topmost on the top
 >   edge, and the maintainer saw it as colour blocks across their screen.
 > - **Covered only by a live run:** the screen-copy fallback, and everything against the real GRB.
-> - **The orchestrator's selftest: 323 checks on fake tools, all pass,** about 21 s. They include
->   every standing-phase and aborted-drive case, and the maintainer cues.
+> - **The orchestrator's selftest: 328 checks on fake tools, all pass,** in 21–40 s depending on
+>   load. They include every standing-phase and aborted-drive case, and the maintainer cues. They
+>   also check that every shipped run spec in `tools/harness/` loads with no warnings.
 >
 > The 33-check run described next is the first version's.
 
@@ -501,7 +515,7 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 | **Layers 2–4** | — | **decided 2026-12-03:** each has its own session ([§10](#10-who-builds-what-and-the-interface-contract-v1-pinned-2026-12-03)). Layer 4 is a headless ATK repack on copies |
 | **The verdict's thresholds** | placeholders · calibrated | calibrate on a vanilla run first: layer 3's hem number with the kilt worn, unmodded |
 | **Ending a normal run** | layer 2 quits the game · the maintainer quits · the harness kills it | layer 2's `WM_CLOSE` quit, which worked live (3 s, no dialog), with the maintainer as the fallback. The harness kills only on a hang |
-| **Driving GRB without focus** (open since 2026-12-03) | a virtual gamepad (a driver install) · the harness owning the machine for about 30 s per run · self-paced runs: the maintainer moves on cue while layer 3 samples | **the maintainer decides.** Injected keys moved the character in 2 runs of 6 even with GRB in front, and Esc never opened a menu. Until the maintainer decides, S1a runs self-paced: the probe's cues, no drive. Nothing is built on scripted motion. If scripted motion is chosen, one more choice follows: whether layer 2's `did_not_arrive` (the frames show no motion) forces a rerun, or counts as an idle-standing verdict, as the orchestrator reads it today |
+| **Driving GRB without focus** (open since 2026-12-03) | a virtual gamepad (a driver install) · the harness owning the machine for about 30 s per run · self-paced runs: the maintainer moves on cue while layer 3 samples | **the maintainer decides.** Injected keys moved the character in 2 runs of 6 even with GRB in front, and Esc never opened a menu. **Pad window, 2026-12-03:** a ViGEm X360 pad acted in 4 of 4 runs with GRB in front and 0 of 1 in the background. That puts scripted motion back on the table, but only with GRB in front and the maintainer hands-off for about a minute. Until the maintainer decides, S1a runs self-paced: the probe's cues, no drive. The pad version is written as an option, `s1a-pad.run.json`, and isn't the default. If scripted motion is chosen, one more choice follows: whether layer 2's `did_not_arrive` (the frames show no motion) forces a rerun, or counts as an idle-standing verdict, as the orchestrator reads it today |
 | **A put-in from a fresh headless repack** | allowed, as a pinned hook under `--granted` · put-ins copy only saved forges the maintainer has seen, such as `S1_repacked\` | no recommendation yet. S1a doesn't need it. Layer 4's notes page holds the same question as its decision point 1 |
 
 ## 9. Next, in order
@@ -639,6 +653,9 @@ then `6854500`, `d4c547b`, `b97a288` and `62f49eb`; its live window's results ar
   - **So `kilt-motion`'s exit 0 means "the keys were sent", not "the character moved".**
   - The maintainer doesn't want GRB kept in front for the harness.
   - A guard fix that surfaced live is `b97a288`.
+
+  **Consequence:** S1a has **no drive** step. The maintainer stands still on cue while layer 3
+  samples ([§11](#11-the-orchestrator-one-test-end-to-end)). The quit stays, as the end step.
 - **Since `62f49eb` on layer 2's branch, `kilt-motion` checks its own frames before it trusts a run.**
   - It compares the largest change in a walk, sprint or turn frame (against the last stand frame)
     with the largest change within stand. Under `--min-motion` (default 2.0) it exits 1 with
@@ -653,9 +670,27 @@ then `6854500`, `d4c547b`, `b97a288` and `62f49eb`; its live window's results ar
     `verdict_why`. Since nothing moved, that is an idle-standing reading, the same basis S1a uses on
     purpose. Whether `did_not_arrive` should force a rerun instead is part of the open decision on
     driving GRB without focus ([§8](#8-decisions-for-the-maintainer)); nothing is built on it yet.
+- **Layer 2's pad window, 2026-12-03, as the hub relayed it** (`grb_drive_pad.py`, `7836105`: a
+  virtual Xbox 360 pad on the ViGEm bus):
+  - **With GRB in front, the pad acted in 4 runs of 4.** In the background it acted in 0 of 1.
+    **Inferred:** GRB reads the pad only while it is the active window.
+  - Each in-front run plugged the pad, stood, pushed the left stick forward for 2 s, stopped, swung
+    the right stick and unplugged. GRB said "Input device connected". In three runs a "Controller
+    Connected" box, like Steam's overlay, was drawn into the frames at the bottom right.
+  - In dense foliage the `did_not_arrive` check under-read two real walks: 1.99 and 1.92, against
+    its 2.0 line.
+  - One run lost the foreground for about 2 s mid-run and got it back by itself. The cause wasn't
+    logged.
+  - **At `7836105` the tool is the pad only** (`probe`, `--selftest`), with no `run` command. A
+    pad-driven `kilt-motion` with the same JSON and phase names is asked of layer 2. The option
+    spec assumes `grb_drive.py run --script kilt-motion --input pad`, marked **proposed** until
+    layer 2 pins it. Layer 2's `real_input` guard polls XInput for a pad, so it has to ignore its
+    own pad's slot.
 
-  **Consequence:** S1a has **no drive** step. The maintainer stands still on cue while layer 3
-  samples ([§11](#11-the-orchestrator-one-test-end-to-end)). The quit stays, as the end step.
+  **Consequence:** a scripted S1a is possible, with GRB in front and the maintainer hands-off for
+  about a minute. It is written as an option,
+  [`s1a-pad.run.json`](../tools/harness/s1a-pad.run.json), not as the default: the maintainer
+  chooses ([§8](#8-decisions-for-the-maintainer)).
 - **The game must be in front when the in-world step starts,** for a run that has a drive. The
   maintainer clicks into it, and the orchestrator asks them to on stderr.
 - **Its selftest** is `--selftest --no-window` on a shared desktop. Plain `--selftest` opens a window
@@ -853,7 +888,7 @@ when a test needs it:
 > end checks. The one exception is a game that is still alive, and then the report says the test is
 > still in.
 
-**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (240
+**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (328
 checks on fake tools). [`tools/harness/s1a.run.json`](../tools/harness/s1a.run.json) is the first run
 spec. The tool's docstring lists every spec key. Choices the sequence above left open:
 - **The take-out gate:** the take-out runs only when the last watch's `alive` is not true **and** a

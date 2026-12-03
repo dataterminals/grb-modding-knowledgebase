@@ -2086,6 +2086,26 @@ def selftest():
         ok(no_skip["n"] == 40 and 0.3 < no_skip["median"] < 0.6 and skip["n"] == 20 and skip["median"] == 0.8,
            f"standing: without the skip the swing drags the median to {no_skip['median']}; with it {skip['median']}")
 
+        # ---- the shipped run specs (tools/harness/*.run.json) load: a spec error or warning would
+        # stop or muddy a real run, and nothing else exercises them before one
+        hdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "harness")
+        shipped = sorted(f for f in os.listdir(hdir) if f.endswith(".run.json")) if os.path.isdir(hdir) else []
+        ok("s1a.run.json" in shipped, f"shipped run specs found: {shipped}")
+        for f in shipped:
+            try:
+                sp, sw = load_spec(os.path.join(hdir, f))
+                ok(not sw, f"shipped spec {f} loads without warnings: {sw}")
+            except SpecError as e:
+                ok(False, f"shipped spec {f} loads: {e}")
+        if "s1a-pad.run.json" in shipped:
+            sp, _sw = load_spec(os.path.join(hdir, "s1a-pad.run.json"))
+            dr = sp["in_world"].get("drive") or {}
+            ok(dr.get("tool") == "grb_drive.py" and dr.get("optional") is True
+               and sp["verdict"].get("segments", {}).get("from") == "grb_drive.py",
+               "s1a-pad: an optional drive, judged on its standing phases (the option; s1a stays self-paced)")
+            sp0, _sw = load_spec(os.path.join(hdir, "s1a.run.json"))
+            ok("drive" not in sp0["in_world"], "s1a.run.json, the default, has no drive")
+
         # ---- the scenarios: independent, so they run four at a time (each fake is a Python start)
         blocks = []
 

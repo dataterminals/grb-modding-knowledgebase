@@ -1,0 +1,38 @@
+{
+ "contract": 1,
+ "label": "S1a-pad",
+ "lane": "2A",
+ "machine": "SylDesk",
+ "about": "OPTION, not the default: S1a with scripted motion from a virtual Xbox 360 pad. The default is s1a.run.json, self-paced. Use this one only if the maintainer chooses scripted motion with GRB in front and hands off for about a minute (test-harness.md §8). Same test, hooks and verdict as S1a: does a kilt cloth with reversed gravity make the hem ride up (the modified cloth took effect) or hang normally? A hang at the splash or during the load is itself an answer.",
+ "hooks": "lane2a-s1.hooks.json",
+ "refs": null,
+ "repack": null,
+ "launch": "steam",
+ "until": "world",
+ "watch_minutes": 30,
+ "in_world": {
+  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"], "optional": true,
+            "ready_file": true, "ready_timeout": 45,
+            "cue_before": "Pad run. Stand still on open ground (no dense foliage), third person, kilt on. When the harness asks, click into GRB, then hands off the keyboard, the mouse and any pad for about a minute: a virtual pad walks the character, and GRB reads it only while GRB is in front.",
+            "cue_after": "Probe and pad done: you may move. The harness quits the game next.",
+            "note": "Layer 3, as in s1a.run.json. Locating takes 12-22 s, then 40 s of samples from the ready file, which covers the drive's focus wait (up to 10 s) and its 17.5 s of motion. Open ground, because layer 2's did_not_arrive check read 1.99 and 1.92 for two real walks in dense foliage, under its 2.0 line."},
+  "drive": {"tool": "grb_drive.py", "args": ["run", "--script", "kilt-motion", "--input", "pad"], "optional": true, "bound": 60,
+            "note": "PROPOSED, not yet pinned by layer 2. Layer 2's grb_drive_pad.py (7836105) is the pad itself: probe and selftest, no run command. Live 2026-12-03 a ViGEm X360 pad moved the character in 4 of 4 runs with GRB in front and 0 of 1 in the background. This step asks layer 2 for kilt-motion driven by that pad, with the same JSON (phases, moved, aborted, abort_kind) and the same phase names. Until it exists, plan shows it skipped, or the tool refuses --input with exit 2: then the drive reached no phases and the run is unjudged (unclear), never a wrong verdict. The driver unplugs the pad when the tool's process ends, a kill included."}
+ },
+ "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"], "optional": true, "bound": 120,
+         "fallback": "maintainer",
+         "note": "As in s1a.run.json: WM_CLOSE, 3.0 s live with no dialog; the maintainer quits if it fails."},
+ "end_wait_minutes": 10,
+ "verdict": {
+  "source": "grb_memprobe.py",
+  "path": "stats.ratio_to_rest.median",
+  "rules": [{"le": 0.3, "say": "rides-up"}, {"ge": 0.6, "say": "hangs-normally"}],
+  "else": "unclear",
+  "note": "Judged on the STANDING median over the drive's standing phases (segments below). Vanilla ratio_to_rest from layer 3, human-driven, female kilt, rest drop 0.5875 m: idle 0.758, walking 0.836 (min 0.512), crouch held 0.303, standing after moving 0.970. Provisional until a scripted calibration run. A did_not_arrive drive (exit 1, all phases) is judged like any aborted drive, on the phases it reached: then nothing moved, so it is an idle-standing reading. Whether that should force a rerun is the maintainer's call (§8).",
+  "cross_check": {"source": "grb_drive.py", "path": "metric.verdict",
+                  "map": {"hangs": "hangs-normally", "rides_up": "rides-up"},
+                  "note": "Layer 2's camera metric. In 3 of the 5 live pad runs a 'Controller Connected' box was drawn into the frames at the bottom right: layer 2 masks it or the metric expects it. Shown, never promoted."},
+  "segments": {"from": "grb_drive.py", "phases": ["stand", "stop", "settle", "settle2"], "min_samples": 20, "skip_first_s": 0.5,
+               "note": "Assumes the pad version keeps kilt-motion's phase names (stand, walk, stop, sprint, settle, turn, settle2). If layer 2 pins other names, change this list with it."}
+ }
+}
