@@ -12,10 +12,10 @@
  "watch_minutes": 30,
  "in_world": {
   "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"], "optional": true,
-            "ready_file": true, "ready_timeout": 45,
+            "ready_file": true, "ready_timeout": 60,
             "cue_before": "Stand still in third person with the kilt on. No walking, no crouching, until the harness says you may move (about a minute).",
             "cue_after": "Probe done: you may move. The harness quits the game next.",
-            "note": "Layer 3. Locating the kilt took 12-22 s live before sampling starts; then 40 s of samples. No drive: layer 2's injected input moved the character in only 2 of 6 live runs (2026-12-03) and the maintainer won't keep GRB in front, so the maintainer stands still on cue, which the hub relays from the run's stderr. With no drive the whole-run median decides, and standing still makes it the standing median. Bound: --seconds + 60."}
+            "note": "Layer 3. Locating the kilt took 12-22 s live, and 30.9 s on a fresh launch (layer 2's Part A, 2026-12-03), before sampling starts; then 40 s of samples. The cues reach the maintainer through the hub, about 29 s late in Part A: brief the maintainer with both cues before the launch, so they stand still on reaching the world and the cue only confirms it. No drive: layer 2's injected input moved the character in only 2 of 6 live runs (2026-12-03) and the maintainer won't keep GRB in front, so the maintainer stands still on cue, which the hub relays from the run's stderr. With no drive the whole-run median decides, and standing still makes it the standing median. Bound: --seconds + 60."}
  },
  "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"], "optional": true, "bound": 120,
          "fallback": "maintainer",

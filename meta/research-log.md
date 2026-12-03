@@ -9106,13 +9106,15 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
 - **The full `grb_launch_watch.py --selftest`: 84/84,** after the hub's all-clear, with the
   stand-ins off-screen. `PrintWindow` does show an off-screen window's updates: the "menu screenshot
   isn't black" check passes.
-- `grb_harness.py --selftest`: **328/328** on fake tools, 21–40 s depending on load. That includes
+- `grb_harness.py --selftest`: **346/346** on fake tools, 21–60 s depending on load. That includes
   every §11 path, the bound overrun, both ready-file cases, the repack failure, every
   standing-phase and aborted-drive case, and the maintainer cues. It also loads every shipped
   `tools/harness/*.run.json`. On its first run that caught `s1a.run.json` with two warnings: its
   cross-check and segments read `grb_drive.py`, which no in-world step of a no-drive spec runs.
   Both moved to the pad option.
-- `plan` on `s1a.run.json` and `s1a-pad.run.json`: both pins **MATCH**, no problems.
+- `plan` on `s1a.run.json` and `s1a-pad.run.json`, once the four harness branches had merged:
+  both pins **MATCH**, no problems, every step ready (13 and 15 steps). Before the merge,
+  `s1a-pad` reported its pre-flight tool `grb_drive_pad.py` missing, as it should.
 - `grb_harness.py plan tools/harness/s1a.run.json` (read-only `hook show` only): both pins **MATCH**
   against the real runbooks, no problems. Layers 2 and 3 are noted as skipped until their branches
   merge.
@@ -9145,9 +9147,36 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   - In dense foliage `did_not_arrive` under-read two real walks (1.99, 1.92).
   - A "Controller Connected" box was drawn into the frames in three runs.
   - One run lost the foreground for about 2 s.
-  - The tool at `7836105` is the pad alone, with no `run` command, so the pad-driven `kilt-motion`
-    in the option spec `s1a-pad.run.json` is **proposed**, and asked of layer 2. S1a's default
-    stays self-paced until the maintainer chooses.
+  - Layer 2 then pinned `grb_drive.py run --script kilt-motion --input pad` (`050fa24`). It uses
+    the same phase names and JSON, its guard skips its own pad's slot, and it exits 4
+    `pad_unavailable` with no bus. It has been tested offline only. The option spec
+    `s1a-pad.run.json` uses it. S1a's default stays self-paced until the maintainer chooses.
+  - The orchestrator gained a spec-level `preflight` list, read-only steps run before `check
+    start`. `s1a-pad` uses it for `grb_drive_pad.py probe`, so a machine without the ViGEm bus
+    stops before the put-in, not after a launch.
+  - **Layer 2's Part A** (`--input pad`, live, relayed by the hub) missed layer 3's sample. The cue
+    reached the maintainer about 29 s late, a fresh launch's locate took 30.9 s (19–22 s that
+    morning), and a 30 s fallback ran the drive before the probe sampled. Part A also gave a
+    false `did_not_arrive` at night (1.84).
+  - So the orchestrator's default ready wait went from 45 s to **60 s**, as layer 3 asked,
+    still counted from the probe's own start. Both shipped specs now use 60 s.
+  - `s1a-pad` asks for the click in its first cue and gives the drive `--wait-focus 45`, since
+    10 s would refuse a late click. It samples 60 s, and its cue asks for daylight too.
+  - The selftest checks the default, the shipped specs and a run with no `ready_timeout`:
+    346/346. **Inferred:** 60 s and 45 s fit one morning's numbers, and a slower machine or
+    relay may need more.
+  - Part A's run A1 otherwise ran all 7 phases, and the pad plugged and unplugged cleanly. A layer 2
+    bug (`ops_ms` didn't count pad holds) cut its frame burst mid-sprint; it's fixed on layer 2's
+    branch. Part B's fake activation with GRB in the background moved nothing, though GRB showed
+    its "Input device connected" toast.
+  - Night hurts only layer 2's frame checks. The verdict is layer 3's memory reading, so a
+    brightness guard belongs in layer 2, and `s1a-pad`'s cue asks for daylight meanwhile.
+  - B3: activation and focus messages posted to the background GRB got the toast, no movement.
+    Background control stays open; in front with the pad works.
+  - A lightning flash gave layer 2 a false `moved` (ratio 22.62: the check takes the max over the
+    moving frames). The verdict reads layer 3, so it isn't affected, but a false `moved` hides a
+    no-motion run as clean. **Inferred:** layer 3's spread per phase (0.757–0.760 standing,
+    0.721–0.893 walking, in its calibration) could check motion without light; not built.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;

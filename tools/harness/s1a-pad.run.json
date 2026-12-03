@@ -7,17 +7,21 @@
  "hooks": "lane2a-s1.hooks.json",
  "refs": null,
  "repack": null,
+ "preflight": [
+  {"tool": "grb_drive_pad.py", "args": ["probe"],
+   "note": "Layer 2's pad tool: opens the ViGEm bus and checks its version, plugs nothing (exit 0; 3 no bus). It runs after the pins and before check start, so a machine without the bus stops before anything is put in, instead of after a launch with the drive's exit 4 pad_unavailable."}
+ ],
  "launch": "steam",
  "until": "world",
  "watch_minutes": 30,
  "in_world": {
-  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"], "optional": true,
-            "ready_file": true, "ready_timeout": 45,
-            "cue_before": "Pad run. Stand still on open ground (no dense foliage), third person, kilt on. When the harness asks, click into GRB, then hands off the keyboard, the mouse and any pad for about a minute: a virtual pad walks the character, and GRB reads it only while GRB is in front.",
+  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "60", "--hz", "10"], "optional": true,
+            "ready_file": true, "ready_timeout": 60,
+            "cue_before": "Pad run. Stand still on open ground in daylight (no dense foliage), third person, kilt on. Click into GRB now, then hands off the keyboard, the mouse and any pad for about two minutes: a virtual pad walks the character, and GRB reads it only while GRB is in front.",
             "cue_after": "Probe and pad done: you may move. The harness quits the game next.",
-            "note": "Layer 3, as in s1a.run.json. Locating takes 12-22 s, then 40 s of samples from the ready file, which covers the drive's focus wait (up to 10 s) and its 17.5 s of motion. Open ground, because layer 2's did_not_arrive check read 1.99 and 1.92 for two real walks in dense foliage, under its 2.0 line."},
-  "drive": {"tool": "grb_drive.py", "args": ["run", "--script", "kilt-motion", "--input", "pad"], "optional": true, "bound": 60,
-            "note": "PROPOSED, not yet pinned by layer 2. Layer 2's grb_drive_pad.py (7836105) is the pad itself: probe and selftest, no run command. Live 2026-12-03 a ViGEm X360 pad moved the character in 4 of 4 runs with GRB in front and 0 of 1 in the background. This step asks layer 2 for kilt-motion driven by that pad, with the same JSON (phases, moved, aborted, abort_kind) and the same phase names. Until it exists, plan shows it skipped, or the tool refuses --input with exit 2: then the drive reached no phases and the run is unjudged (unclear), never a wrong verdict. The driver unplugs the pad when the tool's process ends, a kill included."}
+            "note": "Layer 3. Locating takes 12-22 s, and 30.9 s on a fresh launch (Part A, 2026-12-03); the drive waits up to 60 s for the ready file, counted from the probe's start. Then 60 s of samples, which cover the drive's focus wait and its 17.1 s of motion even when the maintainer's click comes late: the cue reached the maintainer about 29 s after it was said in Part A, so cue_before asks for the click at once, and the hub should brief the maintainer with both cues before the launch. Open ground in daylight, because layer 2's did_not_arrive check under-read real walks in dense foliage (1.99, 1.92) and at night (1.84). A false did_not_arrive still gets the standing median over the phases reached; only verdict_why says the drive aborted."},
+  "drive": {"tool": "grb_drive.py", "args": ["run", "--script", "kilt-motion", "--input", "pad", "--wait-focus", "45"], "optional": true, "bound": 90,
+            "note": "Pinned by layer 2 at 050fa24; offline-tested only, never yet run against GRB. kilt-motion's phases from a virtual Xbox 360 pad: stand 3 s, walk 2 s (left stick full forward), stop 2 s, sprint 3 s (stick forward + LS held: inferred, not seen live), settle 3.5 s, turn 0.8 + 0.8 s (right stick +-20000), settle2 2 s. Same run JSON and exit codes as the keyboard version, plus input, pad_index, pad_unplugged and a pad step. Live 2026-12-03 the pad moved the character in 4 of 4 runs with GRB in front and 0 of 1 in the background, so GRB must stay in front: focus lost mid-run aborts with focus_lost and keeps the phases reached. The guard skips its own pad's XInput slot and still trips on the keyboard, the mouse and any other pad. Exit 4 pad_unavailable (no bus, or no plug) sends nothing and reaches no phases: unjudged. --wait-focus 45 (layer 2's default is 10 s) covers the cue's relay to the maintainer: with 10 s, a click 29 s late is a refusal (exit 5, nothing sent, no phases). It waits for the maintainer's click and never pulls GRB forward itself; --take-focus would, and that is the maintainer's call (test-harness.md §8). Worst case about 45 + 1 + 0.3 + 17.1 + 5 = 68 s, inside the 90 s bound. The pad goes neutral, then is unplugged, on every exit; the driver unplugs it if the process is killed."}
  },
  "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"], "optional": true, "bound": 120,
          "fallback": "maintainer",
@@ -31,8 +35,8 @@
   "note": "Judged on the STANDING median over the drive's standing phases (segments below). Vanilla ratio_to_rest from layer 3, human-driven, female kilt, rest drop 0.5875 m: idle 0.758, walking 0.836 (min 0.512), crouch held 0.303, standing after moving 0.970. Provisional until a scripted calibration run. A did_not_arrive drive (exit 1, all phases) is judged like any aborted drive, on the phases it reached: then nothing moved, so it is an idle-standing reading. Whether that should force a rerun is the maintainer's call (§8).",
   "cross_check": {"source": "grb_drive.py", "path": "metric.verdict",
                   "map": {"hangs": "hangs-normally", "rides_up": "rides-up"},
-                  "note": "Layer 2's camera metric. In 3 of the 5 live pad runs a 'Controller Connected' box was drawn into the frames at the bottom right: layer 2 masks it or the metric expects it. Shown, never promoted."},
+                  "note": "Layer 2's camera metric. In 3 of the 5 live pad runs a 'Controller Connected' box was drawn into the frames at the bottom right. Layer 2's motion check drops the bottom fifth of the frame on pad runs; the hem metric's region is the kilt, which layer 2 infers the box doesn't reach. Shown, never promoted."},
   "segments": {"from": "grb_drive.py", "phases": ["stand", "stop", "settle", "settle2"], "min_samples": 20, "skip_first_s": 0.5,
-               "note": "Assumes the pad version keeps kilt-motion's phase names (stand, walk, stop, sprint, settle, turn, settle2). If layer 2 pins other names, change this list with it."}
+               "note": "The pad version keeps kilt-motion's phase names in order (stand, walk, stop, sprint, settle, turn, settle2), as layer 2 pinned at 050fa24. Only the standing ones count."}
  }
 }
