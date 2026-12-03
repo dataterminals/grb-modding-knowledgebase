@@ -44,6 +44,33 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
 | `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
 
+**Phases on the wall clock.** The run JSON of `kilt-motion` (and `D/motion/frames.json`) carries
+`phases`, so the orchestrator can line our phases up with layer 3's samples:
+
+```
+"phases": [{"name": "stand", "start_epoch": 1733220000.123, "end_epoch": 1733220003.125}, ...]
+```
+
+- **The anchor.** `burst()` reads `time.time()` beside its `perf_counter()` start (t0). The input
+  log's phase marks are converted with it. `frames.json` also keeps the anchor as `anchor_epoch`, so
+  a frame's wall-clock time is `anchor_epoch + t_ms / 1000`.
+- **One entry per `#name` mark, in order.** Each phase ends where the next begins. The last one ends
+  at the input thread's `end` mark, when the sequence finishes.
+- **On an abort,** the list holds the phases reached so far, and the last of them ends at the abort.
+  Phases never reached are absent. A refusal before anything ran (exit 2, 3 or 5 with no steps)
+  prints the plain error object, with no `phases` key.
+- **The clock.** Epoch seconds, rounded to the millisecond. On Python 3.13 on Windows, `time.time()`
+  is `GetSystemTimePreciseAsFileTime` (0.1 µs resolution). The anchor's two reads sit a few
+  microseconds apart.
+- **Verified offline** in the selftest:
+  - a stubbed log;
+  - a dry burst (no window, no input): the spans are contiguous and lie inside the burst's own
+    `time.time()` window, and the last one ends within 2 ms of the `end` mark;
+  - a capture failure mid-sequence: it keeps the first phase, ended at the abort.
+
+  A stub run also checked that `run.json` keeps `phases` on an abort. **Not yet seen against a live
+  GRB run.**
+
 ## 1. Input
 
 ### 1.1 What GRB reads (from files, read-only)

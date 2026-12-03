@@ -2626,13 +2626,18 @@ def mask_png(path, f, base, gain=(1.0, 1.0, 1.0)):
 # --------------------------------------------------------------------------- burst capture
 
 def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None, scale=1, guard=None,
-          deadline_s=None):
+          deadline_s=None, input_log=None):
     """Capture n frames on a fixed clock; optionally drive input on a side thread meanwhile.
 
     The input thread is the only one that presses, and it lets go itself before it ends. If the
     capture loop fails (a grab error, MemoryError, Ctrl+C) the input is halted at once instead of
     running on blind; the guard stays armed until the input thread is done; and a thread that
-    outlives the burst is halted, never raced."""
+    outlives the burst is halted, never raced.
+
+    The input log opens with an `anchor` (time.time() read beside t0, so log and frame times map to
+    wall-clock epoch seconds) and closes with an `end` mark when the sequence finishes or aborts;
+    phase_spans() turns it into wall-clock phases. Pass a list as `input_log` to keep the log even
+    when the capture loop raises."""
     frames, err = [], {}
     keys = th = None
     if ops:
@@ -2642,6 +2647,8 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
                 guard.stop()
                 raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
         keys = Keys(target["hwnd"], guard, dry, deadline_s)
+        if input_log is not None:
+            keys.log = input_log
 
         def work():
             try:
@@ -2651,11 +2658,14 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
             except BaseException as e:  # noqa: BLE001 - reported in the JSON
                 err.update(code=EXIT_INTERNAL, reason=repr(e), kind="internal")
             finally:
+                keys.note("end", aborted=err.get("kind"))       # the last phase ends here, abort or not
                 keys.release_all(final=True)
         th = threading.Thread(target=work, daemon=True)
     t0 = time.perf_counter()
+    e0 = time.time()                                             # the wall-clock anchor, read beside t0
     if keys:
         keys.t0 = t0
+        keys.log.append({"t_ms": 0.0, "what": "anchor", "epoch": round(e0, 6)})
         th.start()
     held = 0
     prev_sig = None
@@ -2705,6 +2715,30 @@ def phase_of(t_ms, log):
         if e["what"] == "phase" and e["t_ms"] <= t_ms:
             ph = e["phase"]
     return ph
+
+
+def log_anchor(log):
+    """The burst's wall-clock anchor (epoch seconds at t_ms 0), or None if the log has none."""
+    return next((e["epoch"] for e in log or () if e.get("what") == "anchor"), None)
+
+
+def phase_spans(log):
+    """An input log's phase marks as wall-clock spans, for lining up with other probes' samples.
+
+    One entry per mark, in order. Each phase ends where the next begins; the last ends at the `end`
+    mark (the sequence finished, or stopped on an abort), else at the log's last entry. Phases the
+    sequence never reached are absent. Epoch seconds from time.time(), rounded to the millisecond."""
+    anchor = log_anchor(log)
+    if anchor is None:
+        return []
+    marks = [e for e in log if e.get("what") == "phase"]
+    end = next((e["t_ms"] for e in reversed(log) if e.get("what") == "end"), log[-1]["t_ms"])
+    out = []
+    for i, m in enumerate(marks):
+        stop = marks[i + 1]["t_ms"] if i + 1 < len(marks) else max(end, m["t_ms"])
+        out.append({"name": m["phase"], "start_epoch": round(anchor + m["t_ms"] / 1000, 3),
+                    "end_epoch": round(anchor + stop / 1000, 3)})
+    return out
 
 
 # --------------------------------------------------------------------------- selftest
@@ -2953,6 +2987,50 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     ok("hem metric: vanilla vs vanilla (12% darker) -> hangs", v1 == "hangs", verdict=v1)
     ok("hem metric: ridden-up hem -> rides_up", v2 == "rides_up", verdict=v2, rise=d2.get("rise"))
     ok("hem metric: no kilt -> indeterminate", v3 == "indeterminate", verdict=v3)
+
+    # wall-clock phases (layer 1 lines them up with layer 3's samples)
+    stub = [{"t_ms": 0.0, "what": "anchor", "epoch": 1000.0}, {"t_ms": 0.2, "what": "phase", "phase": "a"},
+            {"t_ms": 0.3, "what": "keys", "keys": "W", "ms": 900}, {"t_ms": 1500.0, "what": "phase", "phase": "b"},
+            {"t_ms": 2750.4, "what": "end", "aborted": None}]
+    sp = phase_spans(stub)
+    ok("phases: marks -> contiguous wall-clock spans, the last ends at the end mark",
+       sp == [{"name": "a", "start_epoch": 1000.0, "end_epoch": 1001.5},
+              {"name": "b", "start_epoch": 1001.5, "end_epoch": 1002.75}]
+       and phase_spans(stub[1:]) == [] and phase_spans([]) == [], spans=sp)
+
+    class _Grab:                                   # dry burst: no window, no input, no capture
+        def __init__(self, fail_at=None):
+            self.i, self.fail_at = 0, fail_at
+
+        def grab(self):
+            self.i += 1
+            if self.fail_at and self.i >= self.fail_at:
+                raise RuntimeError("stub grab failed")
+            return Frame(2, 2, bytes(16), time.perf_counter())
+    dseq = parse_seq(["#a wait:120 #b W:60 #c wait:80"])
+    w0 = time.time()
+    fr, dlog, derr, _r = burst(_Grab(), 20, 20, dseq, {"hwnd": None}, True)
+    w1 = time.time()
+    dsp = phase_spans(dlog)
+    seq_end = next((e["t_ms"] for e in dlog if e["what"] == "end"), None)
+    ok("phases: a dry burst logs the anchor beside t0 and an end mark; spans in order, inside the burst",
+       not derr and [p["name"] for p in dsp] == ["a", "b", "c"]
+       and all(x["end_epoch"] == y["start_epoch"] for x, y in zip(dsp, dsp[1:]))
+       and w0 <= dsp[0]["start_epoch"] <= dsp[-1]["end_epoch"] <= w1 + 0.001
+       and seq_end is not None and seq_end >= 230
+       and abs(dsp[-1]["end_epoch"] - (log_anchor(dlog) + seq_end / 1000)) < 0.002,
+       spans=dsp, error=derr or None)
+    kept = []
+    try:
+        burst(_Grab(fail_at=6), 20, 20, dseq, {"hwnd": None}, True, input_log=kept)
+        ok("phases: a capture failure mid-sequence keeps the phases up to the abort", False)
+    except RuntimeError:
+        ksp = phase_spans(kept)
+        kend = [e for e in kept if e["what"] == "end"]
+        ok("phases: a capture failure mid-sequence keeps the phases up to the abort",
+           1 <= len(ksp) < 3 and ksp[0]["name"] == "a" and len(kend) == 1
+           and kend[0]["aborted"] == "capture_failed" and ksp[-1]["end_epoch"] >= ksp[-1]["start_epoch"],
+           spans=ksp, end=kend)
 
     if not IS_WIN:
         skip("windows parts", "not Windows")
@@ -3282,7 +3360,7 @@ def cmd_capture(a):
     blanks = sum(1 for f in frames if f.data and f.blank())
     meta = {"tool": "grb_drive", "version": VERSION, "method": g.name, "fallbacks_tried": tried,
             "window": t, "rect": t["client"], "scale": a.scale, "interval_ms": a.interval_ms,
-            "frames": recs, "input_log": ilog, "input_error": err or None, "real_input": real,
+            "anchor_epoch": log_anchor(ilog), "phases": phase_spans(ilog), "frames": recs, "input_log": ilog, "input_error": err or None, "real_input": real,
             "blank_frames": blanks, "duplicate_frames": sum(1 for f in frames if f.dup)}
     with open(os.path.join(rd, "frames.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=1)
@@ -3387,8 +3465,13 @@ def _shot(rd, name, f):
     return p
 
 
-def script_kilt_motion(a, t, rd, steps):
-    """From 'world loaded': stand, walk, stop, sprint, settle, swing the camera, settle; frames + metric."""
+def script_kilt_motion(a, t, rd, steps, out):
+    """From 'world loaded': stand, walk, stop, sprint, settle, swing the camera, settle; frames + metric.
+
+    out["phases"]: the sequence's phases in wall-clock epoch seconds (phase_spans), for the
+    orchestrator to line up with layer 3's samples; on an abort, the phases up to the abort."""
+    out["phases"] = []
+    ilog = []
     guard = _arm(t, a)
     g = None
     try:
@@ -3405,15 +3488,17 @@ def script_kilt_motion(a, t, rd, steps):
         os.makedirs(mdir, exist_ok=True)
         log(f"kilt-motion: {n} frames every {a.interval_ms} ms while the sequence runs (~{ops_ms(ops) / 1000:.1f} s)")
         frames, ilog, err, real = burst(g, n, a.interval_ms, ops, t, False, mdir, a.scale, guard,
-                                        _deadline(a))
+                                        _deadline(a), input_log=ilog)
     finally:
         if g:
             g.close()
         guard.stop()
+        out["phases"] = phase_spans(ilog)          # also when burst raised: the log list is ours
     recs = _save_frames(frames, mdir, ilog)
     with open(os.path.join(mdir, "frames.json"), "w", encoding="utf-8") as fh:
         json.dump({"tool": "grb_drive", "version": VERSION, "method": g.name, "window": t, "scale": a.scale,
-                   "interval_ms": a.interval_ms, "frames": recs, "input_log": ilog, "input_error": err or None,
+                   "interval_ms": a.interval_ms, "anchor_epoch": log_anchor(ilog), "phases": out["phases"],
+                   "frames": recs, "input_log": ilog, "input_error": err or None,
                    "real_input": real}, fh, indent=1)
     settle = [r for r in recs if r["phase"] == "settle"] or recs
     shot = os.path.join(mdir, settle[len(settle) // 2]["file"])
@@ -3441,7 +3526,7 @@ def script_kilt_motion(a, t, rd, steps):
     return metric
 
 
-def script_quit(a, t, rd, steps):
+def script_quit(a, t, rd, steps, out):
     """Ask the game to close as its title-bar X does (WM_CLOSE), then wait for the process to exit."""
     _sig(user32, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
     _sig(kernel32, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
@@ -3494,7 +3579,7 @@ def script_quit(a, t, rd, steps):
         kernel32.CloseHandle(h)
 
 
-def script_path(a, t, rd, steps):
+def script_path(a, t, rd, steps, out):
     """A JSON path of verified steps (see run_path) with its reference screens."""
     with open(a.script, encoding="utf-8") as fh:
         path = json.load(fh)
@@ -3556,8 +3641,9 @@ def cmd_run(a):
     t = _target(a)
     rd = _run_dir(a)
     steps, aborted, metric, code = [], None, None, EXIT_OK
+    extra = {}                             # a script's own top-level keys (kilt-motion: "phases"), kept on an abort
     try:
-        metric = (SCRIPTS.get(a.script) or script_path)(a, t, rd, steps)
+        metric = (SCRIPTS.get(a.script) or script_path)(a, t, rd, steps, extra)
     except Abort as e:
         if e.code in (EXIT_USAGE, EXIT_REFUSED, EXIT_NOGAME) and not steps:
             raise
@@ -3565,6 +3651,7 @@ def cmd_run(a):
     res = {"script": a.script, "steps": steps, "aborted": aborted["reason"] if aborted else None,
            "abort_kind": aborted["kind"] if aborted else None, "metric": metric,
            "error": aborted["reason"] if aborted else None}
+    res.update({k: v for k, v in extra.items() if k not in res})
     with open(os.path.join(rd, "run.json"), "w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=1, default=str)
     return emit(res, code, "run")
