@@ -9741,3 +9741,69 @@ The hub granted a third window against the same GRB (pid 50792). Details are in
   lightning (brightness 2 → 56 → 43 → 35 → 2). Every other frame stays at the standing level.
 - **Inferred:** movement needs the real foreground or real keyboard focus. The motion check needs a
   median, or a brightness-normalized measure, to survive flashes.
+
+---
+
+## Entry — 2026-12-03 (tenth) — Harness fixes after S1a: a run folder PowerShell can see, and a world that streams
+
+**Trigger:** the hub's report on STEP 1 (S1a), the entry above this one on main's side (ninth). The
+first try lost its put-in to the run folder. On the rerun, layer 1's watch killed GRB in the world
+as `load-timeout`. Both bugs are layer 1's and the orchestrator's. The fixes are on the
+`test-harness` branch. Nothing here touched the install or launched the game.
+
+### VERIFIED (SylDesk)
+- **The Microsoft Store build of Python hides new files under AppData from every other process.**
+  - `sys.executable` is `…\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe`,
+    and `sys.prefix` is under `C:\Program Files\WindowsApps\`.
+  - Sentinel files that Python created under `%LOCALAPPDATA%` and `%APPDATA%` were invisible to
+    `cmd /c if exist` and to PowerShell's `Test-Path`.
+  - Under `%TEMP%` and `%USERPROFILE%` they were visible, though `%TEMP%` sits inside
+    `%LOCALAPPDATA%`. That is also why every selftest, all run in `%TEMP%`, passed.
+  - An edit Python made to a file that already existed under `%APPDATA%` (a shared notes file)
+    reached the real file.
+  - The test's first version passed cmd's command line as a list. Python re-quoted it, and every
+    folder read "not there". One command-line string fixed that.
+- **The open world never stops reading** (S1a's watch, `samples.jsonl`, pid 54096):
+  - `menu?` at 568.9 MB, +55 s. `loading` from +61.5 s, at about 85 MB/s (678.8 → 3,240.7 MB in
+    30 s).
+  - From +130 s on, with the maintainer standing in the world, every 20-s window read 9.2–12.0 MB
+    (111 windows). The settle rule asks for under 2 MB, so `world?` never fired.
+  - `load-timeout` fired at +362.8 s ("loading for 301 s, read 3386.5 MB"), and `--kill-on-hang`
+    ran `taskkill /F /T /IM GRB.exe`.
+- **The fix, replayed offline on those samples:** with the new edge (25 MB per 20 s past 1,536 MB),
+  `world?` comes at +113.6 s, with 17.4 MB in the last 20 s. 15 MB would give +115.7 s, and 40 MB
+  +107.5 s.
+- **Selftests:** layer 1's `--no-windows` 67/67, full 95/95; the orchestrator's 354/354.
+
+### What changed
+- **Run folders:**
+  - Both tools now default to `%USERPROFILE%\grb_harness\runs\` (it was `%LOCALAPPDATA%`).
+  - Layer 1 writes a probe file into each new run folder (watch, hook run, check), asks `cmd.exe`
+    whether it is there, and refuses with exit 5 if not, before any launch or hook. A path with `%`
+    goes through PowerShell's `-LiteralPath`, since cmd would expand it.
+  - The orchestrator asks the same of its `harness.log` right after the probe
+    (`run_dir_visible`).
+  - `plan` flags a run root under `%LOCALAPPDATA%` or `%APPDATA%` (not `%TEMP%`) on Store Python.
+- **The world edge (layer 1):**
+  - Past `--world-min-mb`, `loading` turns `world?` when reads fall under `--world-settle-mb`
+    (default 25) per `--settle-secs`. Under it, only `--settle-mb` counts, as before.
+  - `load-timeout` is now a hang only under `--world-min-mb`. Past it, a window that answers is
+    taken as `world?`, never killed; a hung one is left to `not-responding`.
+  - References are now also checked during `loading`, so a `world` match ends a load. None exist
+    yet.
+  - The watch's JSON and report carry `world_signal`: `settle`, `stream`, `load-timeout`,
+    `attached` or `ref`.
+
+### INFERRED
+- **25 MB per 20 s fits one run, standing still.** Driving, flying or a fast camera may stream more
+  than that. Such a world reaches `world?` only through `load-timeout`, 300 s after the load
+  started.
+- **Only new files are redirected.** That is consistent with both results here (new files hidden,
+  an edit to an existing file passed through); it is not taken from Microsoft's documentation.
+- **A load that stalls past 1,536 MB with an animated loading screen** now reads as `world?`,
+  where it used to be a `load-timeout` hang. Reads alone can't tell them apart; a `world` or
+  `loading` reference can.
+
+### Files
+- `tools/grb_launch_watch.py`, `tools/grb_harness.py`, `meta/test-harness.md` §3.2, §3.3, §3.6, §3.8,
+  §8, §10.2, §11.
