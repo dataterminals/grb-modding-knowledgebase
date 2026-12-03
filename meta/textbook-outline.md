@@ -111,14 +111,17 @@ can:
 ### 4. ATK: the file explorer and its limits
 
 - **Goals:** drive the Game Explorer; know the 12 classes ATK reads for GRB and what it carries only
-  as bytes (cloth, Reflex3, the DB, animation, LODSelector); know the settings that matter
-  (`EnableCompression`, `AddDateToBackups`, `IgnoredExtensions`).
+  as bytes (cloth, Reflex3, the DB, animation, LODSelector); know that a double-click on a type ATK
+  gates away from GRB hands the file to Windows; know the settings that matter
+  (`EnableCompression`, `AddDateToBackups`, `IgnoredExtensions`, and `OverwriteFileBackups`, which
+  decides what a compile's `.bak` holds).
 - **Feeds:** [docs/04](../docs/04-anvil-toolkit.md), [`coverage-map.md`](coverage-map.md) ("What
   ATK 1.3.1 reads for GRB"), [`atk_bridge.py`](../tools/atk_bridge.py).
 - **Worked example:** answering a format question by decompiling ATK: the cloth gate,
   `SoftBody.SupportedGames`, which leaves GRB out ([docs/11](../docs/11-cloth-and-physics.md)).
 - **Exercises:** decompile `AnvilToolkit.dll` with `ilspycmd` and read the `SupportedGames` lists of
-  `Mesh` and `LODSelector`. Read a copied mesh with `atk_bridge.py` (read-only).
+  `Mesh`, `LODSelector` and `HairMesh`. Explain why `HairMesh`, a `Mesh` subclass, still isn't read
+  for GRB (it declares its own list). Read a copied mesh with `atk_bridge.py` (read-only).
 - **Blocked by:** none.
 
 ### 5. Names, IDs and hashes
@@ -238,8 +241,8 @@ can:
   samFisher top, stored at `Scale` 2.0; a hairstyle as variants × LODs.
 - **Exercises:** run `atk_bridge.py <donor copy> --import new.glb` for its report. List a garment's
   LOD0 to LOD4.
-- **Blocked by:** B3 (no LODSelector page), B4 (`HairMesh`, `FacialSolverData`), B1 (the "Is
-  Hideable" flag).
+- **Blocked by:** B3 (no LODSelector page), B4 (`FacialSolverData`; GRB has no `HairMesh`, so hair
+  is taught as ordinary meshes), B1 (the "Is Hideable" flag).
 
 ### 14. Skeletons and skinning
 
@@ -277,7 +280,9 @@ can:
 ### 17. BuildTables
 
 - **Goals:** read columns, rows and `DynamicProperty`s; tell the two ID spaces apart; compile; know
-  what ATK's compiler checks; move a mod to another slot.
+  what ATK's compiler checks, and that after an "Import XML" error it still writes a partial table,
+  usually cut off;
+  move a mod to another slot.
 - **Feeds:** [`buildtable-xml.md`](../reference/buildtable-xml.md), [docs/03](../docs/03-data-and-resources.md),
   [`mod-anatomy.md`](../reference/mod-anatomy.md).
 - **Worked example:** spncryn's mesh swap; SamiPuma's slot move, and why the old slot keeps showing
@@ -322,7 +327,8 @@ can:
 ### 21. Icons, menus and HUD *(gap chapter)*
 
 - **Goals (provisional):** give a new item its icon; replace a menu background or loading screen.
-- **Feeds:** [docs/15](../docs/15-runtime-and-photo-mode.md) (photo-mode widgets),
+- **Feeds:** [docs/15](../docs/15-runtime-and-photo-mode.md) (photo mode's widgets, which are
+  `PhoenixData` records; ATK has no reader for the type),
   [docs/05](../docs/05-three-forge-model.md) (the USP UI map),
   [`community-tutorials.md`](../reference/community-tutorials.md) (unabsorbed UI threads).
 - **Worked example:** `79779_-_UI_HDG_P12_Map`, the USP mod's icon.

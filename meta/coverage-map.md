@@ -63,6 +63,11 @@ already staged outside the install. On SylDesk, three staged copies cover most o
 > - The other **256** classes have no gate. They are nested objects (dynamic properties, Reflex3
 >   records, bones, sub-meshes), read only through a parent's reader. "No gate" does not mean "reads
 >   GRB".
+> - **What a gated type does in the GUI** (2026-12-03): `FileHandler.ProcessFile` reads the class's
+>   `SupportedGames` by reflection before anything else. When the active game isn't in it, the file
+>   goes to `HandleSchemaXML`, which, with no GRB schema, hands it to the Windows shell. So for GRB a
+>   double-click on a `LODSelector`, `HairMesh`, `Cloth` or `Animation` opens no viewer and exports
+>   nothing.
 > - ATK embeds 14 `.schema` files but maps only ten games to them, AC1 through Syndicate
 >   (`DataStorage.SchemaFileNames`). **GRB has neither a file nor a mapping**, and `LoadSchema`
 >   leaves `ActiveSchema` null for it. So the schema-driven XML path (`HandleSchemaXML`) can't run
@@ -71,7 +76,8 @@ already staged outside the install. On SylDesk, three staged copies cover most o
 >   `…_FX_TimeSource`, loaded by `ShaderCustomOperator`).
 >
 > **Against the game:** the 2026-09-16 census (SylG5, modded, pre-update) found **1,852** resource
-> type ids in GRB. **31** of them are named from ATK's classes. ATK's 12 GRB readers cover the
+> type ids in GRB. ATK's own GRB file list (`Lists\GhostReconBreakpoint.gfl`, 1,053,342 resources,
+> one per ID) holds exactly 1,852 too (2026-12-03). **31** of them are named from ATK's classes. ATK's 12 GRB readers cover the
 > cosmetic core. Everything else on this page is decoded by this KB's own tools or not decoded at all.
 
 ---
@@ -100,7 +106,7 @@ mentioned, and 1 is not covered at all.
 | B1 | Meshes and vertex formats | **verified in game** for new mesh entries written by `grw2grb.py`: Wildlands meshes render (W3, W6b, W7). The ATK GLB-import path is proven by community mods, not by our launches | [docs/10](../docs/10-meshes-and-skeletons.md), [docs/13](../docs/13-blender-for-grb.md), [`grw2grb.py`](../tools/grw2grb.py), [`atk_bridge.py`](../tools/atk_bridge.py) | Shape, UVs, vertex colour, weights | `Joint8` meshes; the *Replace* that resets `Scale` to 1 (field-reported); the "Is Hideable" flag | Absorb Fulc's "Is Hideable" thread and find that flag's bytes in a vanilla `Mesh` (Discord, then a copied mesh) |
 | B2 | Skeletons and skinning | **documented.** Proof of load (SylG5: 124 vanilla rigs overridden with moved bones). Our bone writer matches ATK's byte for byte (2026-09-21), but no skeleton of ours has run (Hill and R1 staged) | [docs/10](../docs/10-meshes-and-skeletons.md), [skeleton-reflex3-physics](../reference/skeleton-reflex3-physics.md), [`skeleton_bones.py`](../tools/skeleton_bones.py), [`rig_census.py`](../tools/rig_census.py), [grb-bone-names.tsv](../reference/grb-bone-names.tsv) | Add or move bones; re-point a rig | Bind-pose rules for new bones; bone hashes no dictionary names | CRC32 candidate names built from the `rfx_*` and side/index patterns against the unnamed bone hashes (offline) |
 | B3 | LOD selection (`LODSelector`) | **documented** in part: the GRB layout is twin-validated in `grw_entities.py` (239 twins). **Verified in game** for one claim: pointing a tent's LOD0, and the prop set's direct reference, at a new mesh with a 5000 m reach drew the new mesh (W3). Which of the two edits did it was not isolated | [notes-entities](notes-entities.md#lodselector), [docs/08](../docs/08-naming-conventions.md), [docs/10](../docs/10-meshes-and-skeletons.md) | Pop-in distances; which mesh each LOD draws | ATK has no GRB reader for it (gated, above); the KB has no page on it | Write a `reference/lodselector.md` from `grw_entities.py`'s layout, checked on one item LODSelector from a staged copy (offline) |
-| B4 | Heads, hair and faces | **mentioned:** naming and the `For…` headgear variants; `HairMesh` and `FacialSolverData` are only named | [docs/08](../docs/08-naming-conventions.md), [resource-types](../reference/resource-types.md), [mod-anatomy](../reference/mod-anatomy.md) | Faces, hair, makeup, tattoos | Whether GRB ships any `HairMesh` (ATK's reader is Unity/Syndicate only); what `FacialSolverData` drives | Absorb KrautFritz's hair-colour thread (`Buyer.data` dynamic properties) and kong5517's tattoo lookup (Discord) |
+| B4 | Heads, hair and faces | **mentioned:** naming and the `For…` headgear variants; `HairMesh` and `FacialSolverData` are only named | [docs/08](../docs/08-naming-conventions.md), [resource-types](../reference/resource-types.md), [mod-anatomy](../reference/mod-anatomy.md) | Faces, hair, makeup, tattoos | What `FacialSolverData` drives. *(`HairMesh` is settled: ATK's GRB file list holds none of its 1,053,342 resources, and ATK's `HairMesh` support is Unity and Syndicate only; 2026-12-03)* | Absorb KrautFritz's hair-colour thread (`Buyer.data` dynamic properties) and kong5517's tattoo lookup (Discord) |
 
 ### C. Surfaces
 
@@ -141,7 +147,7 @@ mentioned, and 1 is not covered at all.
 
 | # | Subsystem | Coverage | Where | A modder could change | Open | First offline step |
 | --- | --- | --- | --- | --- | --- | --- |
-| G1 | The DB container | **documented.** Proof of load (SylG5's played install, with two DB mods in a raw ATK-repacked container). Our first write test is staged (lane 4) | [docs/14](../docs/14-ai-and-npc-behaviour.md), [ai-db-records](../reference/ai-db-records.md), [`db_inspect.py`](../tools/db_inspect.py), [`db_patch.py`](../tools/db_patch.py) | Any gameplay record | Records that change size | Lane 4: staged, waiting on a launch |
+| G1 | The DB container | **documented.** Proof of load (SylG5's played install, with two DB mods in a raw ATK-repacked container). Our first write test is staged (lane 4) | [docs/14](../docs/14-ai-and-npc-behaviour.md), [ai-db-records](../reference/ai-db-records.md), [`db_inspect.py`](../tools/db_inspect.py), [`db_patch.py`](../tools/db_patch.py) | Any gameplay record | Records that change size: none of ours yet, but they load. *Fear the Radio*'s `CallPMC` grew 54 → 224 B and runs on SylG5 (proof of load), and Tenebrae's scope add, a 9-byte Handle inserted into a weapon's DB entry, is field-proven ([install-edit-classes](../reference/install-edit-classes.md), corrected 2026-12-01 second) | Lane 4: staged, waiting on a launch |
 | G2 | AI perception, behaviour and cheats | **documented**; field meanings partly inferred | [docs/14](../docs/14-ai-and-npc-behaviour.md) §3–§10, [ai-db-records](../reference/ai-db-records.md) | Sight, hearing, aggression and cheats, per faction and tier | The seven sound bands; most behaviour fields | `db_inspect.py --diff` each behaviour type against its `_No*` null variant on the staged DB copy |
 | G3 | Spawns, waves and tiers | **documented**; the data side was answered 2026-11-30 | [docs/14](../docs/14-ai-and-npc-behaviour.md) §5, §7, §10 | Who shows up, how many, how hard | What the engine reads the @25 int for; the `WeaponUsageData` field names | Diff the `WeaponUsageData_*_Marks1/2/3` triples across weapon classes and name fields by their value patterns (staged DB copy) |
 | G4 | Items, unlocks, loot and economy | **mentioned:** the hex item swaps; the unlock, health and credit mods | [hex-item-swaps](../reference/hex-item-swaps.md), [resource-types](../reference/resource-types.md), [mod-catalog](../examples/mod-catalog.md) | The item wheel, class tools, unlocks, prices, drops | The `DBUnlockable*` layouts; loot tables; the store | List every `DBUnlock*`, `DBLoot*`, `Shop*` and `Store*` type with its size and fixed-size flag (staged DB copy) |
@@ -169,7 +175,7 @@ mentioned, and 1 is not covered at all.
 | --- | --- | --- | --- | --- | --- | --- |
 | I1 | Missions, quests and dialogue | **mentioned:** name prefixes (`RA01_`, `MQ_ACT…`, `milM_Act_`); 1,557 `[MVET]`/`[VECN] AI_*` records; `DIA_*` records; quest plumbing in the DB | [docs/08](../docs/08-naming-conventions.md), [docs/14](../docs/14-ai-and-npc-behaviour.md) §1 and §7, [install-edit-classes](../reference/install-edit-classes.md) | Mission logic, rewards, dialogue triggers | Where mission logic lives: DB records, another resource family, or code. ATK's `MissionStateAICondition` is gated off | Group the DB's records by name prefix and type id to find the mission families and their sizes (staged DB copy) |
 | I2 | Localisation | **documented** (the community procedure; ATK's XML round trip) | [docs/12](../docs/12-localization-and-text.md) | Any visible text | What the suffixes mean (`_E015`, `_1L2`…); which container wins when two hold one String ID | List String IDs shared between the seven English (US) containers *(install read)* |
-| I3 | UI, HUD and menus | **mentioned:** `UI_*` textures; photo-mode widgets of an unnamed type, `#3683486083`; `DBGhostRoom`'s UI slots. ATK's `UIInventory*` readers are gated off | [docs/15](../docs/15-runtime-and-photo-mode.md), [docs/05](../docs/05-three-forge-model.md), [research-log](research-log.md) (2026-10-10 third), [community-tutorials](../reference/community-tutorials.md) | Icons, menu backgrounds, loading screens, HUD | The widget type's name and format; where the menu scene comes from | Absorb the UI threads (𝕸𝕬𝕿, ED.GRT, Dyzdar, Appa) and CRC32 candidate names against `#3683486083` with `atk_hashes.py` (Discord, offline) |
+| I3 | UI, HUD and menus | **mentioned:** `UI_*` textures; the UI widgets are **`PhoenixData`** records (`#3683486083`, named by CRC32, 2026-12-01 second): 4,907 in base `DataPC_extra` and 68 in its post-update patch (SylDesk), photo mode's among them; `DBGhostRoom`'s UI slots. ATK has no `PhoenixData` class, and its `UIInventory*` readers are gated off | [docs/15](../docs/15-runtime-and-photo-mode.md), [docs/05](../docs/05-three-forge-model.md), [research-log](research-log.md) (2026-10-10 third, 2026-12-01 second, 2026-12-03), [community-tutorials](../reference/community-tutorials.md) | Icons, menu backgrounds, loading screens, HUD | `PhoenixData`'s format; where the menu scene comes from | Absorb the UI threads (𝕸𝕬𝕿, ED.GRT, Dyzdar, Appa), then diff `PhotoModeDescription`'s base and patch copies, which Ubisoft overrode, as a first `PhoenixData` layout (Discord, then a staged copy) |
 | I4 | Audio | **mentioned:** a `sounddata\` folder; ambience IDs resolve by ID, and W7 loaded with GRB's 57-byte `SoundAmbienceStamperComponent`; forum threads on `.pck`/`.wem` replacement and on DB sound swaps (unabsorbed) | [resource-types](../reference/resource-types.md) (Audio), [research-log](research-log.md) (2026-10-10 ninth), [community-tutorials](../reference/community-tutorials.md) (inventory) | Weapon sounds, music, voice, ambience | The bank format; how a sound is named and found. *Inferred from the thread titles alone:* Wwise (`.pck` packages, `.wem` media) | List `sounddata\` by extension and size *(install read; a folder listing)*, then absorb the three sound threads |
 
 ### J. Runtime and the executable
@@ -207,7 +213,7 @@ walk exists, but its output stayed in a session scratch. It needs one install re
 | ---: | --- | --- | --- | --- |
 | 1 | **G5** weapon and ballistics stats | high: seven forum threads, the most-asked gameplay edit | cheap | `db_inspect.py --diff` already reads fixed-size types, and the forum already has the offsets. This turns hex folklore into a field map |
 | 2 | **I4** audio | high: three forum threads; sound swaps are a common ask | cheap | The KB has nothing. One folder listing says what the format is |
-| 3 | **I3** UI, HUD and menus | high: four UI threads, plus loading screens | cheap | Every new item needs an icon (the USP mod ships one). The widget type's name is a CRC32 away |
+| 3 | **I3** UI, HUD and menus | high: four UI threads, plus loading screens | cheap | Every new item needs an icon (the USP mod ships one). The widget type is named (`PhoenixData`); its format is what's open |
 | 4 | **F1** animation | high: emotes, photo-mode posing (lane 5 phase 3), the ragdoll question | cheap to medium | ATK's decoder already exists. Only its game list is empty |
 | 5 | **G7** global settings and `Universe` | high for this lane: *inferred* to be a game-made index of global components | cheap (0x800 copy), then medium | It could name subsystems this map doesn't know exist |
 | 6 | **B3** LOD selection | medium to high: every item and every world object | cheap | The layout is known and twin-validated, but no page explains it |
@@ -216,25 +222,23 @@ walk exists, but its output stayed in a session scratch. It needs one install re
 | 9 | **G4** items, unlocks, loot and economy | medium to high | cheap | Same tool, same staged copy as G5 |
 | 10 | **H7** weather, time of day and seasons | medium (photo-mode phase 5, visuals) | cheap | One small resource in a staged forge |
 | 11 | **C3** shaders and templates | medium | medium | Two small forges to histogram |
-| 12 | **B4** heads, hair and faces | high in the corpus, but ATK already serves the cosmetic path | cheap (Discord) | Settles the `HairMesh` question |
+| 12 | **B4** heads, hair and faces | high in the corpus, but ATK already serves the cosmetic path | cheap (Discord) | The two threads show how hair and tattoos are really modded (the `HairMesh` question is settled: none in GRB, 2026-12-03) |
 | 13 | **E3** ragdoll switch | medium (a standing community question) | medium | The exe's strings name the parameters |
 | 14 | **H9** vehicles | medium | medium, then costly | About 15 component layouts per vehicle |
 | 15 | **J3** saves | low to medium | cheap | Nothing is known yet |
 | — | H4 world map, H5 navmesh, H6 GI, F2 cinematics, E5 destruction | low for most modders | medium to costly | Lane 6 needs some of these; keep them there |
 
-## For the hub: pages the decompile contradicts
+## For the hub: pages the decompile contradicted (all three fixed 2026-12-03)
 
-This session wrote new files only, so these go to whoever next edits the pages:
+This session wrote new files only, so these went to whoever next edited the pages. All three were
+re-checked against ATK 1.3.1 and fixed on 2026-12-03 (research log, that day's entry):
 
-1. [`resource-types.md`](../reference/resource-types.md) marks `LODSelector` "✅ (Anvil-wide)" and
-   `HairMesh` "✅ (preview re-added in 1.3.1)" in its GRB column. ATK 1.3.1 gates both away from GRB:
-   `LODSelector` lists nine AC games, and `HairMesh` lists Unity and Syndicate. GRB's LODSelector
-   layout comes from this KB's own `grw_entities.py`. Whether GRB ships any `HairMesh` at all is
-   unmeasured.
-2. [`docs/11`](../docs/11-cloth-and-physics.md) says the schema-driven XML path is "not confirmed to
-   work for GRB `Cloth` (no loaded GRB schema is known…)". That is settled: ATK 1.3.1 has no GRB
-   schema, and `LoadSchema` leaves `ActiveSchema` null for GRB, so `HandleSchemaXML` cannot run for
-   GRB at all.
-3. [`docs/15`](../docs/15-runtime-and-photo-mode.md) says "ATK's source is where to start" for the
-   `Animation` format. That still holds, with one addition: the reader is there, but its
-   `SupportedGames` is empty, so ATK runs it for no game.
+1. ~~[`resource-types.md`](../reference/resource-types.md) marks `LODSelector` "✅ (Anvil-wide)" and
+   `HairMesh` "✅" in its GRB column.~~ Both rows now say ATK gates them away from GRB. ATK's own GRB
+   file list holds no `HairMesh` and 23,462 `LODSelector`s.
+2. ~~[`docs/11`](../docs/11-cloth-and-physics.md) says the schema-driven XML path is "not confirmed to
+   work for GRB `Cloth`".~~ It now says the path cannot run for GRB: ATK has no GRB schema, and
+   without one `HandleSchemaXML` hands the file to Windows.
+3. ~~[`docs/15`](../docs/15-runtime-and-photo-mode.md) says "ATK's source is where to start" for the
+   `Animation` format.~~ It now says ATK does not read GRB animations: the reader's game list is
+   empty, and the GUI hands any `Animation` to Windows.
