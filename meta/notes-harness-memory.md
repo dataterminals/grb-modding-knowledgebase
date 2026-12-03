@@ -292,6 +292,30 @@ with the ready file 0.15–0.22 s after the cue:
 > **Verified (live):** a third standing stance, with the waist at 0.996 m. Vanilla standing has now
 > read 0.76, 0.86 and 0.97. The hem stayed at about 0.49 m in every one.
 
+### Harness part A (third launch): the locator holds again; the sample missed the motion
+
+The third launch was a fresh `GRB.exe`. Layer 2 drove kilt-motion with a virtual pad, and its
+frames show the operator moved: the scene and the minimap changed. This probe was cued at the
+same time and ran a full locate, because a new launch has no known address.
+
+- **The locator held on a third launch.** ChangeList 7793716; `vtable:slot0`; the `size + 0x13`
+  header matched 47 and 71 times.
+- **But the locate took 30.9 s**, slower than the 19–22 s of the second launch. Layer 2's motion
+  (about 18 s) had already finished when sampling began. The sample started 11.8 s after settle2
+  ended.
+- **So A1 is a post-motion standing sample.** 40 s, 400 of 400 valid, ratio 0.952 (p10–p90
+  0.947–0.959). The waist was at 1.055 m and the hem at 0.496 m, with a hem spread of at most
+  2.7 mm per 2 s.
+  - The waist height is that of the standing-after-moving stance (1.056 m). The hem sits about
+    1 cm higher than the 0.487 m measured in that stance, which gives 0.95 instead of 0.97.
+  - **Inferred:** the same stance, read 12–52 s after a sprint rather than after a crouch.
+
+> **Lesson, for the orchestrator:** the waiting side must not count its timeout from a chat
+> message. That message took about 29 s to reach this session, and the locate then took about
+> 31 s. Start the probe directly from the orchestrator (no message hop), and wait on the ready
+> file for at least 60 s. Or locate first and only then start the motion; that's what the ready
+> file is for.
+
 ### First look (first launch)
 
 | Stretch | hem_drop (m) | ratio_to_rest | Notes |
