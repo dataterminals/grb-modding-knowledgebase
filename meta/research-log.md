@@ -9510,6 +9510,32 @@ was the "loads, no visible change" case.
   bytes don't show what the solver uses. A third reading, gravity applied but held by constraints,
   needs the solver's own copy, which a vanilla window would look for.
 
+**Follow-up (offline build): `grb_memprobe.py asset`.**
+
+What it does:
+- It finds each cloth LOD's body name in resident memory.
+- It diffs the package around each hit against a reference cloth `.data`, byte by byte. Every
+  differing range is named by section.
+- It reads all four gravity fields per LOD, with their sign bytes (`c1` vanilla, `41` S1).
+- A copy counts as a package only when all its framing matches the reference (counts, body
+  lengths, section headers). Bare name strings and freed fragments are listed but not tallied.
+- `--instance` dumps each matching cloth-instance object, and one pointer level beneath it, into
+  the run file. It lists gravity-like float triples. It is read-only, with the same 0x410 access
+  mask.
+
+Evidence:
+- **VERIFIED (selftest, 43/43):** on a synthetic package held twice by a child process:
+  - the reference copy reads identical;
+  - the flipped copy reads exactly `body0 §4357 +13` and `body0 §4398 +11`, twice each, all `c1`
+    → `41`;
+  - a bare name hit reads unframed;
+  - an absent name gives nothing;
+  - the instance dump sees (0, 0, −10) one pointer from the object.
+- **VERIFIED (offline, the lane 2A backups):** the tool's reference walk of the real kilt cloths
+  matches the tabled package sizes and sign-byte offsets for all four LODs. S1 vs vanilla is
+  4 bytes per LOD.
+- **Not run on GRB.** The vanilla window and the next S1 launch each need their own grant.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1

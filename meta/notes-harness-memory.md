@@ -15,7 +15,8 @@ is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 which the integrator owns.
 
 > **Status (2026-12-03):** working on vanilla, verified across two launches.
-> - The selftest passes 34/34.
+> - The selftest passes 43/43, including the `asset` command (see
+>   [Which cloth data did the game load?](#which-cloth-data-did-the-game-load-s1-and-beyond)).
 > - **First launch** (SylDesk, the maintainer in game). The probe found the kilt's particle buffer,
 >   read it while the character stood, walked and crouched, and built three locators.
 > - **Second launch**, a fresh process the same day. The locator held:
@@ -383,6 +384,62 @@ sign bytes at fixed offsets from it: `c1` means vanilla data was loaded, `41` me
 More generally, the probe can diff the whole resident package against a reference `.data`. That
 works for any cloth mod, not just S1.
 
+### The `asset` command (built offline, 2026-12-03; not yet run on the game)
+
+```
+python tools/grb_memprobe.py asset --pid P --run-dir <run>\layer3            # the staged vanilla kilt
+python tools/grb_memprobe.py asset --pid P --cloth <S1 cloth .data> --lod all   # any reference cloth
+python tools/grb_memprobe.py asset --pid P --instance --run-dir <run>\layer3   # + the instance dump
+```
+
+What it does, in one pass over resident private read-write memory (`--wide` adds mapped and
+read-only memory):
+
+1. **Find.** For each cloth LOD of the reference, search for its body name (section 513, with
+   its NUL), for example `Sim_FTP_Pants_Tactical_Kilt_LOD0_0x193A6217691_0`.
+2. **Diff.** Around each name hit, read the package's full length, resident pages only. Compare
+   it with the reference byte by byte, then list every differing byte range by section, for
+   example `body0 §4357 +13`, with the reference and memory bytes.
+3. **Gravity.** Read every gravity field: §4357 at +2 and §4398 at +0, two of each per LOD. Report
+   each field's value, its sign byte, and the reference's. `c1` means (0, 0, −10), vanilla;
+   `41` means (0, 0, +10), S1.
+4. **Framing.** A copy counts as a package only when every count, body length and 8-byte section
+   header matches the reference (`framed`). A bare name string, or a freed fragment after one, is
+   listed but kept out of `summary.gravity_sign_bytes`.
+
+With `--instance`, it also finds the cloth-instance objects through the verified vtable, keeping
+those whose V matches a reference. For each one it dumps the first 0x200 bytes, and 0x100 bytes at
+every private-memory pointer among them (one level deep), into the run file. It lists the
+gravity-like float triples it finds: two lanes near 0, one between 5 and 50 in magnitude. That
+dump is a starting point for finding where the solver keeps its own gravity.
+
+Output follows contract v1:
+- `references`, `packages[].copies[]` (`framed`, `identical`, `diff_bytes`, `diff_ranges`,
+  `gravity`), `summary` and `instances`;
+- exit 0 when a framed copy is found;
+- exit 1 when none is, and the error says whether the name was there at all.
+
+> **Verified (offline):**
+> - The selftest passes **43/43**. A child process holds a synthetic package twice: once as the
+>   reference and once with gravity flipped.
+>   - The reference copy reads identical.
+>   - The flipped copy reads exactly 4 differing bytes: `body0 §4357 +13` and `body0 §4398 +11`,
+>     twice each, every one `c1` → `41`.
+>   - A bare name hit reads unframed.
+>   - A name the child never held gives nothing.
+>   - The instance dump finds (0, 0, −10) one pointer from the object.
+> - On the real kilt cloths (vanilla and S1, from the lane 2A backups), the reference packages
+>   walk cleanly:
+>   - their sizes match (139,529, 57,138, 132,590 and 77,739 B);
+>   - the sign-byte offsets from the body name match the table above, for all four LODs;
+>   - S1 vs vanilla is the same 4 bytes per LOD.
+>
+> **Not yet checked:** any run on GRB. Two runs are needed, each in its own window granted
+> through the hub:
+> - a vanilla run, to see whether the package is still resident on a fresh launch, and to take a
+>   first instance dump;
+> - then the next S1 launch.
+
 > **Inferred / not yet checked:**
 > - That the raw package is still resident on a fresh launch. Only launch 1 ran the anchors pass.
 > - Where the *solver's* own gravity lives, if anywhere: in the cloth-instance object or one
@@ -402,7 +459,6 @@ works for any cloth mod, not just S1.
       instances list (`cloth_instances` in the JSON) already shows every simulated cloth's V and
       buffers.
 - [ ] The Vulkan exe (`GRB_vulkan.exe`) has no RVA. L2 and L3 still apply there.
-- [ ] **Which data loaded** (see the section above). Build a probe command that diffs the resident
-      cloth package against a reference `.data`. Run it once on vanilla, to check the package is
-      resident on a fresh launch and to look for the solver's gravity, then in the next S1
-      launch.
+- [ ] **Which data loaded** (see the section above). The `asset` command is built and selftested
+      offline. Still to do: run it once on vanilla, to check the package is resident on a fresh
+      launch and to look for the solver's gravity (`--instance`), then in the next S1 launch.

@@ -13,6 +13,7 @@ below 1, negative once the hem passes the waist).
     python grb_memprobe.py fingerprint                   # the kilt values it looks for
     python grb_memprobe.py kilt --seconds 10 --pid P     # needs GRB running, kilt worn
     python grb_memprobe.py kilt --locate-only --pretty   # recon: where is it, which cloths run?
+    python grb_memprobe.py asset [--cloth F.data] [--instance]   # which cloth data did it load?
     python grb_memprobe.py regions                       # recon helpers ...
     python grb_memprobe.py scan --hex "53 69 6d 5f ?? 50" | --ascii S | --utf16 S
                                 | --f32 X,Y,Z [--tol T] | --u64 N | --u32 N
@@ -74,6 +75,16 @@ in GRB: kept for offline tests). Default: LOD0 fingerprints only (--lod all).
 Only static copies found -> exit 1 (--allow-static samples them anyway).
 --ready-file PATH is written once the buffer is found and a valid sample is read.
 See meta/notes-harness-memory.md for what is verified and what is inferred.
+
+WHICH DATA LOADED (`asset`). GRB keeps each cloth LOD's decompressed package
+resident as raw bytes (verified from launch 1: the body name and the rest pose sat
+exactly their payload distance apart). `asset` finds each LOD's body name (section
+513) in resident memory, reads the package around it, and diffs it byte by byte
+against a reference cloth .data: every differing byte range is named by section.
+It also reads every gravity field (section 4357 at +2, section 4398 at +0) and
+reports its top byte: c1 for (0,0,-10), 41 for (0,0,+10). --instance also dumps
+each matching cloth-instance object (0x200 B) and what its pointers point at
+(0x100 B each) into the run file, listing gravity-like float triples it sees.
 
 Stdlib + ctypes only. Windows only (it reads another Windows process).
 """
@@ -842,6 +853,28 @@ class Fingerprint:
                    d.get("source"))
 
 
+def _motioncloth():
+    if _HERE not in sys.path:
+        sys.path.insert(0, _HERE)
+    import motioncloth as mc
+    return mc
+
+
+def _cloth_res_id(payload, base):
+    # The resource header embeds the file ID as a u64 at byte 1 (both kilt cloths); a
+    # repacked or staged copy's file name may carry only ATK's positional index.
+    res_id = struct.unpack_from("<Q", payload, 1)[0] if len(payload) > 9 else None
+    if res_id not in KILT_IDS:
+        m = re.match(r"(\d+)_-_", base)
+        res_id = int(m.group(1)) if m and int(m.group(1)) > 1 << 20 else res_id
+    return res_id
+
+
+def _cloth_key(res_id, name, lod, base):
+    who = "female" if name and "FTP_" in name else "male" if name else "cloth"
+    return f"{who}{lod}" if res_id in KILT_IDS else f"{res_id or base}:{lod}"
+
+
 def fingerprints_from_cloth(path, oodle=None):
     """One Fingerprint per cloth LOD in a cloth .data / .Cloth (via motioncloth.py)."""
     if _HERE not in sys.path:
@@ -851,12 +884,7 @@ def fingerprints_from_cloth(path, oodle=None):
         oodle = next((p for p in DEFAULT_OODLE if os.path.isfile(p)), None)
     payload = mc.load_resource_payload(path, oodle)
     base = os.path.basename(path)
-    # The resource header embeds the file ID as a u64 at byte 1 (both kilt cloths); a
-    # repacked or staged copy's file name may carry only ATK's positional index.
-    res_id = struct.unpack_from("<Q", payload, 1)[0] if len(payload) > 9 else None
-    if res_id not in KILT_IDS:
-        m = re.match(r"(\d+)_-_", base)
-        res_id = int(m.group(1)) if m and int(m.group(1)) > 1 << 20 else res_id
+    res_id = _cloth_res_id(payload, base)
     out = []
     for lod, pkg in enumerate(mc.locate_clothpackages(payload)):
         body = pkg.bodies[0]
@@ -868,8 +896,7 @@ def fingerprints_from_cloth(path, oodle=None):
         rest = [struct.unpack_from("<4f", s.payload, 16 * i) for i in range(len(s.payload) // 16)]
         tris = [struct.unpack_from("<3H", t.payload, 6 * i) for i in range(len(t.payload) // 6)]
         name = mc.body_name(body)
-        who = "female" if name and "FTP_" in name else "male" if name else "cloth"
-        key = f"{who}{lod}" if res_id in KILT_IDS else f"{res_id or base}:{lod}"
+        key = _cloth_key(res_id, name, lod, base)
         out.append(Fingerprint(key, f"{KILT_IDS.get(res_id, base)} LOD{lod}", V, rest, tris, res_id, name, base))
     return out
 
@@ -1301,6 +1328,275 @@ def _export_rows(rows):
     return [[r[0], r[1], r[2]] if r[3] else [r[0], None, None] for r in rows]
 
 
+# =========================================================================== which cloth data loaded
+
+OBJ_SPAN, PTR_SPAN = 0x200, 0x100          # --instance: bytes read at the object / at each pointee
+
+
+class AssetRef:
+    """One cloth LOD package of a reference cloth resource: the bytes the game holds after loading it
+    (verified on launch 1: the decompressed package is resident as raw bytes, at payload distances)."""
+
+    def __init__(self, key, pkg, bodies, source, V=None):
+        self.key, self.pkg, self.source, self.V = key, bytes(pkg), source, V
+        self.sections = []                 # (payload offset in pkg, payload length, type, body)
+        self.framing = [(0, 4)]            # i32 bodyCount, i32 body lengths, 8-byte section headers
+        o = 4
+        for bi, body in enumerate(bodies):
+            self.framing.append((o, 4))
+            o += 4
+            for sec in body.sections:
+                self.framing.append((o, 8))
+                self.sections.append((o + 8, len(sec.payload), sec.type, bi))
+                o += 8 + len(sec.payload)
+        if o != len(self.pkg):
+            raise ValueError(f"{key}: the section walk ends at {o}, the package is {len(self.pkg)} bytes")
+        ns = next((x for x in self.sections if x[2] == 513 and x[3] == 0), None)
+        if ns is None:
+            raise ValueError(f"{key}: no body name (section 513)")
+        raw = self.pkg[ns[0]:ns[0] + ns[1]]
+        z = raw.find(b"\0")
+        self.name = raw[:z if z >= 0 else len(raw)].decode("latin-1")
+        self.needle = raw[:z + 1] if z >= 0 else raw     # name + NUL: no longer name matches
+        self.name_off = ns[0]
+        # gravity: ClothProperties (4357) holds it at +2, ClothPropertiesGravity (4398) at +0
+        self.gravity, seen = [], {}
+        for off, n, t, bi in self.sections:
+            if t in (4357, 4398) and n >= (14 if t == 4357 else 12):
+                k = seen.get((t, bi), 0)
+                seen[(t, bi)] = k + 1
+                self.gravity.append((t, bi, k, off + (2 if t == 4357 else 0)))
+
+    def where(self, off):
+        for a, n, t, bi in self.sections:
+            if a <= off < a + n:
+                return f"body{bi} \u00a7{t} +{off - a}"
+            if a - 8 <= off < a:
+                return f"body{bi} \u00a7{t} header"
+        return "package framing"
+
+    def summary(self):
+        return {"key": self.key, "name": self.name, "bytes": len(self.pkg), "V": self.V,
+                "source": self.source, "gravity_fields": len(self.gravity)}
+
+
+def asset_refs_from_cloth(path, oodle=None):
+    """One AssetRef per cloth LOD package of a cloth .data / .Cloth."""
+    mc = _motioncloth()
+    if oodle is None and path.lower().endswith(".data"):
+        oodle = next((p for p in DEFAULT_OODLE if os.path.isfile(p)), None)
+    payload = mc.load_resource_payload(path, oodle)
+    base = os.path.basename(path)
+    res_id = _cloth_res_id(payload, base)
+    out = []
+    for lod, pkg in enumerate(mc.locate_clothpackages(payload)):
+        body = pkg.bodies[0]
+        out.append(AssetRef(_cloth_key(res_id, mc.body_name(body), lod, base), payload[pkg.start:pkg.end],
+                            pkg.bodies, base, mc.sim_vertex_count(body)))
+    return out
+
+
+def synthetic_asset(flip_gravity=False, name=b"Sim_Selftest_Kilt_LOD0_0x5E1F7E57_0"):
+    """A deterministic cloth package for the selftest: (package bytes, bodies, V). Gravity is
+    (0,0,-10) in two ClothProperties and two ClothPropertiesGravity copies, like GRB's; flipped,
+    (0,0,+10) everywhere, like STEP 1."""
+    mc = _motioncloth()
+    fp = synthetic_fingerprint()
+    g = 10.0 if flip_gravity else -10.0
+    props = b"\x02\x01" + struct.pack("<3f", 0.0, 0.0, g) + struct.pack("<4f", 0.5, 0.01, math.pi, 1 / 60)
+    props += bytes(124 - len(props))
+    grav = struct.pack("<3f", 0.0, 0.0, g)
+    secs = [mc.Section(513, name + bytes(8 - len(name) % 8)), mc.Section(4354, struct.pack("<i", fp.V)),
+            mc.Section(4357, props), mc.Section(4398, grav),
+            mc.Section(4363, b"".join(struct.pack("<4f", *r) for r in fp.rest)),
+            mc.Section(4357, props), mc.Section(4398, grav)]
+    body = mc.MotionBody(secs)
+    return mc.ClothPackage(0, 0, [body]).to_bytes(), [body], fp.V
+
+
+def load_asset_refs(args):
+    if getattr(args, "fingerprint", None):
+        raise ProbeError(USAGE, "asset compares raw bytes: pass the cloth .data (--cloth), not a fingerprint JSON")
+    if getattr(args, "synthetic", False):
+        pkg, bodies, V = synthetic_asset()
+        refs = [AssetRef("synthetic0", pkg, bodies, "synthetic", V)]
+    else:
+        paths = args.cloth or [p for p in DEFAULT_KILT_CLOTHS if os.path.isfile(p)]
+        if not paths:
+            raise ProbeError(USAGE, "no reference cloth found: pass --cloth <cloth .data/.Cloth>")
+        refs = []
+        for p in paths:
+            refs += asset_refs_from_cloth(p, getattr(args, "oodle", None))
+    lod = getattr(args, "lod", None)
+    if lod == "lod0":
+        refs = [r for r in refs if r.key.endswith("0")]
+    elif lod and lod != "all":
+        want = set(lod.split(","))
+        refs = [r for r in refs if r.key in want]
+    if not refs:
+        raise ProbeError(USAGE, "no reference package left (check --lod)")
+    return refs
+
+
+def asset_compare(proc, ref, base, name_addr, max_ranges=64, resident=True):
+    """Diff the bytes at base against ref.pkg; read the gravity fields. Reads only resident pages
+    (unless resident=False) and never a guard page (Proc.read)."""
+    n = len(ref.pkg)
+    spans = proc.resident_runs(base, n) if resident else [(base, n)]
+    runs, got, diff_bytes, ranges = [], 0, 0, []
+    for sa, sn in spans:
+        for ra, data in proc.read_runs(sa, sn):
+            rel = ra - base
+            runs.append((rel, data))
+            got += len(data)
+            refp = ref.pkg[rel:rel + len(data)]
+            if data == refp:
+                continue
+            for b0 in range(0, len(data), 4096):           # compare 4 KB blocks, walk only the odd ones
+                d, rp = data[b0:b0 + 4096], refp[b0:b0 + 4096]
+                if d == rp:
+                    continue
+                for i in range(len(d)):
+                    if d[i] != rp[i]:
+                        o = rel + b0 + i
+                        diff_bytes += 1
+                        if ranges and ranges[-1][0] + ranges[-1][1] == o:
+                            ranges[-1][1] += 1
+                            if len(ranges[-1][2]) < 16:
+                                ranges[-1][2].append(d[i])
+                        else:
+                            ranges.append([o, 1, [d[i]]])
+
+    def mem_at(off, k):
+        for rel, data in runs:
+            if rel <= off and off + k <= rel + len(data):
+                return data[off - rel:off - rel + k]
+        return None
+
+    # a copy is "framed" when every count, body length and section header matches the reference: a real
+    # package, not a bare name string or a freed fragment that happens to follow one
+    framed = all(mem_at(o, k) == ref.pkg[o:o + k] for o, k in ref.framing)
+    grav = []
+    for t, bi, k, off in ref.gravity:
+        b, rb = mem_at(off, 12), ref.pkg[off:off + 12]
+        e = {"section": t, "body": bi, "copy": k, "offset": off,
+             "reference": [round(x, 4) for x in struct.unpack("<3f", rb)], "reference_sign_byte": f"{rb[11]:02x}"}
+        if b is None:
+            e.update(value=None, sign_byte=None, same=None)
+        else:
+            e.update(value=[round(x, 4) for x in struct.unpack("<3f", b)], sign_byte=f"{b[11]:02x}", same=b == rb)
+        grav.append(e)
+    return {"addr": hexaddr(base), "name_addr": hexaddr(name_addr), "bytes": n, "read_bytes": got,
+            "unread_bytes": n - got, "framed": framed, "diff_bytes": diff_bytes,
+            "identical": got == n and diff_bytes == 0,
+            "diff_ranges_total": len(ranges),
+            "diff_ranges": [{"off": o, "len": ln, "where": ref.where(o), "ref": ref.pkg[o:o + min(ln, 16)].hex(),
+                             "mem": bytes(m).hex()} for o, ln, m in ranges[:max_ranges]],
+            "gravity": grav}
+
+
+def _gravity_like(data, prefix):
+    """4-byte-aligned float triples that look like a gravity vector: two lanes ~0, one of 5..50."""
+    out = []
+    for i in range(0, len(data) - 11, 4):
+        x, y, z = struct.unpack_from("<3f", data, i)
+        if not all(math.isfinite(c) for c in (x, y, z)):
+            continue
+        small = [abs(c) < 1e-3 for c in (x, y, z)]
+        big = [5.0 <= abs(c) <= 50.0 for c in (x, y, z)]
+        if sum(small) == 2 and sum(big) == 1:
+            out.append({"path": f"{prefix}+{hex(i)}", "value": [round(x, 4), round(y, 4), round(z, 4)]})
+    return out
+
+
+def _read_whole(proc, addr, n, resident):
+    if resident and proc.resident_runs(addr, n) != [(addr, n)]:
+        return None
+    return proc.read(addr, n)
+
+
+def instance_dump(proc, hits, refs, resident=True, max_objects=64):
+    """Each cloth-instance object whose V matches a reference: its first OBJ_SPAN bytes, and PTR_SPAN
+    bytes at every private-memory pointer in them (one level). Returns (summary, hex dumps)."""
+    Vs = {r.V for r in refs if r.V}
+    out, dumps = [], []
+    for o in hits[:max_objects]:
+        obj = _read_whole(proc, o, OBJ_SPAN, resident)
+        if obj is None:
+            continue
+        V = struct.unpack_from("<I", obj, 0x0C)[0]
+        if Vs and V not in Vs:
+            continue
+        found = _gravity_like(obj, "obj")
+        followed = 0
+        dumps.append({"object": hexaddr(o), "V": V, "hex": obj.hex()})
+        for q in range(0, OBJ_SPAN - 7, 8):
+            ptr = struct.unpack_from("<Q", obj, q)[0]
+            if not (0x10000 <= ptr < (1 << 47)):
+                continue
+            r = proc.region_of(ptr)
+            if not r or r.type != MEM_PRIVATE:
+                continue
+            d = _read_whole(proc, ptr, PTR_SPAN, resident)
+            if d is None:
+                continue
+            followed += 1
+            found += _gravity_like(d, f"obj+{hex(q)} -> ")
+            dumps.append({"object": hexaddr(o), "at": hex(q), "ptr": hexaddr(ptr), "hex": d.hex()})
+        out.append({"object": hexaddr(o), "V": V, "pointers_followed": followed, "gravity_like": found[:32],
+                    "gravity_like_total": len(found)})
+    return out, dumps
+
+
+def asset_scan(proc, refs, args, report, vt=None):
+    """One pass over resident memory for every reference's body name (and the cloth vtable when vt
+    is given); then a byte diff of the package around every name hit."""
+    resident = not getattr(args, "all_pages", False)
+    wide = getattr(args, "wide", False)
+    regions = proc.regions((MEM_PRIVATE, MEM_MAPPED) if wide else (MEM_PRIVATE,), writable=not wide,
+                           max_region=getattr(args, "max_region", None))
+    t0 = time.time()
+    to = getattr(args, "timeout", None)
+    matchers = []
+    for r in refs:
+        m = LiteralMatcher(f"name:{r.key}", r.needle, max_hits=32)
+        m.ref = r
+        matchers.append(m)
+    vtm = LiteralMatcher("vtable", struct.pack("<Q", vt), align=8, max_hits=512) if vt else None
+    st = scan_regions(proc, regions, matchers + ([vtm] if vtm else []),
+                      overlap=max(len(r.needle) for r in refs) + 8, resident=resident,
+                      deadline=(t0 + to) if to else None)
+    report["search"] = {"seconds": round(time.time() - t0, 2), "regions": len(regions),
+                        "bytes": sum(r.size for r in regions), **st}
+    pkgs, ncopies, nframed, nident, signs = [], 0, 0, 0, {}
+    mx = getattr(args, "max_diffs", 64)
+    for m in matchers:
+        r = m.ref
+        copies = [asset_compare(proc, r, h - r.name_off, h, mx, resident) for h in m.hits]
+        copies.sort(key=lambda c: (not c["framed"], c["diff_bytes"]))      # real packages first
+        for c in copies:
+            ncopies += 1
+            nident += bool(c["identical"])
+            if not c["framed"]:
+                continue
+            nframed += 1
+            for g in c["gravity"]:
+                if g["sign_byte"]:
+                    signs[g["sign_byte"]] = signs.get(g["sign_byte"], 0) + 1
+        pkgs.append({"key": r.key, "name": r.name, "name_hits": m.count, "truncated": m.count > len(m.hits),
+                     "framed_copies": sum(c["framed"] for c in copies), "copies": copies})
+    report["packages"] = pkgs
+    # a package counts as resident when a framed copy of it was found; sign bytes are tallied over framed copies
+    report["summary"] = {"packages_resident": sum(1 for p in pkgs if p["framed_copies"]), "packages": len(pkgs),
+                         "name_hits": ncopies, "copies": nframed, "copies_identical": nident,
+                         "gravity_sign_bytes": signs}
+    dumps = None
+    if vtm is not None:
+        report["instances"], dumps = instance_dump(proc, vtm.hits, refs, resident)
+        report["summary"]["instances_dumped"] = len(report["instances"])
+    return dumps
+
+
 # =========================================================================== commands
 
 def _finite(o):
@@ -1609,6 +1905,26 @@ def cmd_kilt(args):
                    file_extra={"samples": prim_rows, "sample_columns": ["t_s", "hem_z_m", "waist_z_m"]})
 
 
+def cmd_asset(args):
+    if args.max_diffs < 0 or (args.timeout is not None and args.timeout < 0):
+        raise ProbeError(USAGE, "--max-diffs and --timeout must be >= 0")
+    refs = load_asset_refs(args)
+    with open_target(args) as p:
+        rep = {"cmd": "asset", "pid": p.pid, "references": [r.summary() for r in refs]}
+        vt = None
+        if args.instance:
+            vt = cloth_vtable(p, rep)
+            if not vt:
+                rep["instances_skipped"] = "no verified cloth vtable for this exe (see vtable / build)"
+        dumps = asset_scan(p, refs, args, rep, vt)
+        found = rep["summary"]["packages_resident"] > 0
+        if not found:
+            rep["error"] = ("no reference cloth package found in the scanned memory: "
+                            + ("the body name is there, but no copy has the package's framing"
+                               if rep["summary"]["name_hits"] else "no body name hit"))
+        return out(rep, OK if found else NOT_FOUND, args, file_extra={"instance_dumps": dumps} if dumps else None)
+
+
 # =========================================================================== selftest
 
 def _child_main(argv):
@@ -1645,8 +1961,20 @@ def _child_main(argv):
     soa = aligned(ctypes.c_float, ((fp.V + 7) // 8) * 32)
     # a GRB-style cloth instance: vtable, (1, V), five {ptr, count} slots; slot 0 swaps A <-> B
     fake_vt = 0x7FF6_0000_0000 | (int.from_bytes(os.urandom(4), "little") << 4)
-    inst = (ctypes.c_uint64 * 12)(fake_vt, (fp.V << 32) | 1, ctypes.addressof(aos), Vp,
+    inst = (ctypes.c_uint64 * 16)(fake_vt, (fp.V << 32) | 1, ctypes.addressof(aos), Vp,
                                   ctypes.addressof(soa), Vp, 0, Vp, 0, fp.V, 0, fp.V)
+    # one pointer away from the instance: a params block holding gravity (0, 0, -10) at +4
+    params = (ctypes.c_float * 8)(0.25, 0.0, 0.0, -10.0, 0.5, 3.14159, 0.0, 0.0)
+    inst[12] = ctypes.addressof(params)
+
+    def odd_copy(b):                                               # raw package bytes at an odd address
+        raw = ctypes.create_string_buffer(len(b) + 8)
+        keep.append(raw)
+        a = ctypes.addressof(raw) + 3
+        ctypes.memmove(a, b, len(b))
+        return a
+    asset_a = odd_copy(synthetic_asset()[0])                       # as loaded from the reference
+    asset_b = odd_copy(synthetic_asset(flip_gravity=True)[0])      # STEP 1-style: gravity +10
     restb = ctypes.create_string_buffer(b"".join(struct.pack("<4f", *r) for r in fp.rest))
     yaw, T = math.radians(37.0), (1500.25, -2300.5, 118.75)
     cy, sy = math.cos(yaw), math.sin(yaw)
@@ -1693,7 +2021,8 @@ def _child_main(argv):
             "chain_root": ctypes.addressof(root), "chain_offsets": [0x18, 0x8, 0x0],
             "aos16_addr": ctypes.addressof(aos), "aos16_b_addr": ctypes.addressof(aos_b),
             "soa8x4_addr": ctypes.addressof(soa), "rest_addr": ctypes.addressof(restb),
-            "fake_vtable": fake_vt, "instance_addr": ctypes.addressof(inst)}
+            "fake_vtable": fake_vt, "instance_addr": ctypes.addressof(inst),
+            "asset_a_addr": asset_a, "asset_b_addr": asset_b, "params_addr": ctypes.addressof(params)}
     sys.stdout.write(json.dumps(info) + "\n")
     sys.stdout.flush()
     threading.Timer(180, lambda: os._exit(0)).start()             # never outlive a stuck parent
@@ -1824,6 +2153,50 @@ def selftest():
                   {"reseated": st3["reseated"], "valid": st3["valid"]})
             st2, _ = sample(p, fp, info["soa8x4_addr"], "soa8x4", 0.5, 20)
             check("kilt sampling works on SoA-8 too", st2["valid"] >= 5, st2["ratio_to_rest"])
+            # which cloth data loaded: the raw package, found by its body name and diffed byte by byte
+            pa, bodies, Va = synthetic_asset()
+            aref = AssetRef("synthetic0", pa, bodies, "synthetic", Va)
+            pb = synthetic_asset(flip_gravity=True)[0]
+            lp = _motioncloth().locate_clothpackages(pa)
+            want = ["body0 \u00a74357 +13", "body0 \u00a74398 +11"] * 2
+            off_diff = [aref.where(i) for i in range(len(pa)) if pa[i] != pb[i]]
+            check("asset: the synthetic package parses; vanilla vs flipped = 4 sign bytes, named by section",
+                  len(lp) == 1 and (lp[0].start, lp[0].end) == (0, len(pa)) and off_diff == want
+                  and [g[3] for g in aref.gravity] == [o + (2 if t == 4357 else 0) for o, _, t, _ in aref.sections
+                                                         if t in (4357, 4398)],
+                  off_diff)
+            args = _NS(all_pages=False, wide=False, max_region=None, timeout=60.0, max_diffs=64)
+            rep = {}
+            dumps = asset_scan(p, [aref], args, rep, vt=info["fake_vtable"])
+            cps = {int(c["addr"], 16): c for c in rep["packages"][0]["copies"]}
+            ca, cb = cps.get(info["asset_a_addr"]), cps.get(info["asset_b_addr"])
+            check("asset: the reference copy is found by its name and reads identical",
+                  ca is not None and ca["identical"] and ca["framed"] and ca["unread_bytes"] == 0
+                  and all(g["sign_byte"] == "c1" and g["same"] for g in ca["gravity"]),
+                  {"copies": len(cps), "summary": rep["summary"]})
+            check("asset: the flipped copy differs in exactly the 4 gravity sign bytes (c1 -> 41)",
+                  cb is not None and cb["framed"] and cb["diff_bytes"] == 4
+                  and [d["where"] for d in cb["diff_ranges"]] == want
+                  and all(d["ref"] == "c1" and d["mem"] == "41" for d in cb["diff_ranges"])
+                  and [g["sign_byte"] for g in cb["gravity"]] == ["41"] * 4
+                  and all(g["reference_sign_byte"] == "c1" and g["value"] == [0.0, 0.0, 10.0] for g in cb["gravity"]),
+                  cb and {"diff_bytes": cb["diff_bytes"], "where": [d["where"] for d in cb["diff_ranges"]]})
+            mine = [i for i in rep.get("instances", []) if int(i["object"], 16) == info["instance_addr"]]
+            check("asset --instance: the object is dumped and gravity (0,0,-10) is seen one pointer deep",
+                  mine and any(g["path"] == "obj+0x60 -> +0x4" and g["value"] == [0.0, 0.0, -10.0]
+                               for g in mine[0]["gravity_like"])
+                  and any(d.get("at") == "0x60" for d in dumps or []),
+                  mine and mine[0]["gravity_like"][:4])
+            pk, bd, _ = synthetic_asset(name=("Sim_Absent_" + os.urandom(6).hex()).encode())
+            absent = AssetRef("absent0", pk, bd, "synthetic")
+            rep = {}
+            asset_scan(p, [absent], args, rep)
+            check("asset: a name the process never held gives no copies",
+                  rep["summary"]["name_hits"] == 0 and rep["summary"]["packages_resident"] == 0, rep["summary"])
+            bare = [c for c in cps.values() if not c["framed"]]
+            check("asset: a bare name hit (no package around it) is reported unframed and kept out of the tally",
+                  bare and all(not c["identical"] for c in bare),
+                  {"unframed": len(bare), "framed": sum(c["framed"] for c in cps.values())})
         # the CLI contract, end to end
         def cli(*a):
             r = subprocess.run([sys.executable, me, *a], capture_output=True, text=True, timeout=120)
@@ -1862,6 +2235,17 @@ def selftest():
               and abs(sorted((r[2] - r[1]) / j["rest"]["hem_drop_m"] for r in good)[int(round(0.5 * (len(good) - 1)))]
                       - j["stats"]["ratio_to_rest"]["median"]) < 0.005,
               {"t0": t0e, "rows": len(srows), "valid": j.get("stats", {}).get("valid")})
+        ad = tempfile.mkdtemp(prefix="memprobe_asset_")
+        code, j = cli("asset", "--pid", str(pid), "--synthetic", "--run-dir", ad)
+        sm = j.get("summary") or {}
+        check("CLI asset --synthetic: exit 0, contract 1, both copies, sign bytes c1 and 41, run file",
+              code == 0 and j.get("contract") == CONTRACT and sm.get("copies_identical", 0) >= 1
+              and sm.get("gravity_sign_bytes", {}).get("41", 0) >= 4
+              and sm.get("gravity_sign_bytes", {}).get("c1", 0) >= 4
+              and os.path.isfile(os.path.join(ad, "memprobe_asset.json")),
+              (code, sm, j.get("error")))
+        code, j = cli("asset", "--pid", str(pid), "--fingerprint", "x.json")
+        check("CLI asset --fingerprint -> usage, exit 2", code == 2 and j.get("ok") is False, code)
         code, j = cli("read", "--pid", "4", "0x1000")
         check("CLI no access -> exit 3", code == 3 and j.get("ok") is False, code)
         code, j = cli("scan", "--pid", str(pid))
@@ -1976,6 +2360,14 @@ def build_parser():
     p.add_argument("--all-buffers", action="store_true", help="sample every live candidate, not just the best")
     p.add_argument("--split", action="store_true", help="with --all-buffers: share --seconds between them")
     p.add_argument("--max-buffers", type=int, default=4)
+    p = sub.add_parser("asset"); target(p); cloth(p)
+    p.add_argument("--instance", action="store_true",
+                   help="also dump each matching cloth-instance object and its pointees (one level) into the "
+                        "run file, listing gravity-like float triples (needs the verified vtable)")
+    p.add_argument("--max-diffs", type=int, default=64, help="list at most N differing byte ranges per copy")
+    p.add_argument("--wide", action="store_true", help="also scan mapped and read-only private memory")
+    p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
+    p.add_argument("--timeout", type=float, default=90.0, help="seconds the name search may take (default 90)")
     p = sub.add_parser("_child")
     return ap
 
@@ -1995,7 +2387,8 @@ def main(argv=None):
         if args.selftest:
             return selftest()
         cmds = {"ps": cmd_ps, "regions": cmd_regions, "scan": cmd_scan, "read": cmd_read, "chain": cmd_chain,
-                "watch": cmd_watch, "hot": cmd_hot, "fingerprint": cmd_fingerprint, "kilt": cmd_kilt}
+                "watch": cmd_watch, "hot": cmd_hot, "fingerprint": cmd_fingerprint, "kilt": cmd_kilt,
+                "asset": cmd_asset}
         if args.cmd not in cmds:
             raise ProbeError(USAGE, "give a command (see --help) or --selftest")
         return cmds[args.cmd](args)
