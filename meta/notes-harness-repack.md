@@ -115,21 +115,29 @@ Each command adds its own fields, and every object also has `exit` and `peak_mb`
 | code | meaning |
 | --- | --- |
 | `0` | done, and the result is positive: IN SYNC; `compare` found the forges equivalent; every selftest check passed |
-| `1` | ran, and the result is negative: NOT IN SYNC, a dropped duplicate ID, `compare` found differences, a selftest check failed, or `--max-seconds` ran out. A repack's forge is deleted; an unpack's folder is kept for inspection |
-| `2` | usage error, nothing done: bad arguments, a missing input, not a forge, an `--out` outside `--run-dir` |
+| `1` | ran, and the result is negative: NOT IN SYNC; a dropped duplicate ID, with or without `--no-verify`; `compare` found differences or can't read the forge it checks; a selftest check failed; or `--max-seconds` ran out (`left_behind` names what's on disk). A repack's forge is deleted; an unpack's folder is kept for inspection |
+| `2` | usage error, nothing done: bad arguments (including `--max-seconds` outside 0 to `threading.TIMEOUT_MAX`), a missing input, not a forge, an `--expected` or `--ties-like` that can't be read as one, an `--oodle` that isn't there, an `--out` outside `--run-dir` |
 | `4` | internal error: ATK failed or wrote where it shouldn't, no ATK, no pythonnet or .NET 9 |
-| `5` | refused by a guard, nothing done: an output inside a GRB install or an ATK folder, or an existing output (repack without `--force`, or an existing unpack folder) |
+| `5` | refused by a guard, nothing done: an output inside a GRB install or an ATK folder; an output spelled as a UNC, device or stream path; a folder the tool may delete that holds a protected root; or an existing output (repack without `--force`, which also covers a stale `<out>.partial`; an existing unpack folder; an existing selftest `--work` folder) |
 
 Code 3 belongs to the tools that look at a GRB process; this one never does.
 
-**What `compare` checks.** It matches the two forges' entries by ID. They are **equivalent** when:
+**What `compare` checks.** It splits each forge into its entries and its **skeleton**. The
+skeleton is every byte that no entry's data, offset row or info row covers: the header, the
+FileSet records, the folder table, reserved space and padding. The forges are **equivalent**
+when all of these hold:
 
-- the same IDs are there;
-- each has the same name, type (`Extension`), length and data bytes (SHA-256 per entry);
+- the same IDs are there. Duplicate IDs pair up in index order, and a different number of them is
+  a difference;
+- each entry has the same name, type (`Extension`), length and data bytes (SHA-256 per entry);
 - each info record has the same bytes, apart from:
   - `TimeStamp` and `UMACHash`;
   - the two position fields at `+28` and `+32`, the next and previous entry's position;
-- the 1,094-byte header and the file size are the same.
+- the skeleton sits in the same places (otherwise `layout`) and matches byte for byte:
+  `header_bytes` below offset 1,094, `other_bytes` after it;
+- the file sizes are the same.
+
+Two ATK runs give the same skeleton byte for byte: checked on the S1 forges.
 
 Entry order is reported (`order.moved`) but ignored unless `--strict-order`, because ATK's tie
 order varies by run. On top of the verdict, the JSON reports two things:
@@ -142,8 +150,9 @@ order varies by run. On top of the verdict, the JSON reports two things:
 
 > **Comparing against a Ubisoft-built forge** flags every record under `index_fields`, at info
 > bytes `+172`, `+184` and `+188`. Those are `SCCStatusData`, `SCCStatusAttributes` and
-> `IsHidden`, and ATK writes its own constants there (below). The harness's expected forges are
-> ATK repacks, so this doesn't touch it.
+> `IsHidden`, and ATK writes its own constants there (below). It also reports `layout`: ATK
+> reserves 880,000 bytes after its index, and Ubisoft's forges lay that space out differently.
+> The harness's expected forges are ATK repacks, so this doesn't touch it.
 
 **Run times and memory (SylDesk, check included):**
 
@@ -363,12 +372,13 @@ that share a number keep whatever order the bag gave. Observed:
 
 > **Verified (tool output, 2026-12-03, SylDesk, copies only):** everything in the Summary, the two
 > diff tables, the byte-identical pinned outputs, the backup control, the untouched ATK folder,
-> the Oodle race and its fix, and the selftest's 20 checks:
+> the Oodle race and its fix, and the selftest's 21 checks:
 > - the guards;
 > - IDs, names and hashes;
 > - pinned = Serialize;
 > - parity determinism;
-> - `compare`: equivalent, `--strict-order`, and a changed data byte caught;
+> - `compare`: equivalent, `--strict-order`, a changed data byte caught, and a changed byte
+>   outside every entry caught;
 > - the unpack round trip;
 > - the skip;
 > - duplicate drops under both engines.
@@ -379,6 +389,28 @@ that share a number keep whatever order the bag gave. Observed:
 >   it;
 > - the install refusal (exit 5), an `--out` outside `--run-dir` (exit 2), and a `--max-seconds`
 >   timeout (exit 1, with the `.partial` it left named).
+>
+> **Second-reader code review (2026-12-03).** A read-only subagent probed the tool on fake roots
+> and synthetic forges. It found two real safety holes, fixed the same day:
+> - **`--selftest --work <existing folder>` deleted that folder at the end.** Because the guard
+>   only asked whether a path was inside a protected root, `--work H:\SteamLibrary` would have
+>   deleted the install. Now an existing `--work` is refused, and a folder the tool may delete is
+>   refused whenever a protected root sits inside it.
+> - **`\\?\` and `\\localhost\C$` spellings passed the guard.** Now such spellings are refused
+>   outright, and "inside" is also tested by volume serial and file ID.
+>
+> Smaller fixes from the same review:
+> - a dropped duplicate under `--no-verify` exited 0;
+> - a timeout after the rename named nothing left behind;
+> - an `_emit` failure could hang the process;
+> - `compare` never read the FileSet records, the reserved space or the padding;
+> - `--run-dir` was created before a usage error;
+> - `--max-seconds` values above `TIMEOUT_MAX`, or NaN, silently removed the bound;
+> - some exit codes, the `header_bytes` count, a duplicate ID failing against itself, and a
+>   silent `--oodle` fallback.
+>
+> A probe re-ran every finding against the fixed tool: 26 of 26 pass, plus `--no-verify` and a
+> real timeout. No probe touched an install or ATK.
 >
 > Also verified: the index constants above. The field names come from the decompile. The values
 > were read from every record of seven forges:
@@ -422,8 +454,9 @@ that share a number keep whatever order the bag gave. Observed:
 These are written down, not decided.
 
 1. **May the harness ever write a live forge?** Today the tool refuses every output inside a GRB
-   install or an ATK folder. It refuses the SylDesk paths and whatever `atk_bridge`'s search finds;
-   junctions are resolved first, and there is no override. Options:
+   install or an ATK folder. It refuses the SylDesk paths and whatever `atk_bridge`'s search finds.
+   "Inside" is tested by spelling, after junctions are resolved, and by volume and file ID. UNC,
+   device and stream spellings are refused outright. There is no override. Options:
    - **a. Never.** The harness repacks to staging. The maintainer copies the forge in, with a hash
      check, as the lane 2A README already does for `S1_repacked`. Safest; keeps a human on every
      install write.
@@ -481,3 +514,6 @@ These are written down, not decided.
 - Both inferences above, about entry order and the two index fields, would be settled by one
   in-game launch of a pinned repack whose order differs from the GUI's. That could be a harness
   test of its own.
+- The skeleton check in `compare` was re-run on the `Bootstrap_Split` forges only, and their
+  results were unchanged. The `DataPC_patch_01` compares, 2 × 830 MB, are held while another
+  layer has a live game window open on SylDesk. They will be re-run when that window closes.

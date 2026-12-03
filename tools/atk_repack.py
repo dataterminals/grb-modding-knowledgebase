@@ -28,15 +28,21 @@ name>` (unpack) or `<run-dir>\\staging\\<folder name>.forge` (repack), and an
 --out outside it is a usage error; the selftest works in `<run-dir>\\selftest`
 and keeps it. Exit codes:
     0  done, and the result is positive (IN SYNC; compare: equivalent)
-    1  ran, and the result is negative: NOT IN SYNC (a dropped duplicate ID
-       also causes it), an index record that maps to no file, compare found
-       differences, or --max-seconds ran out. A repack's forge is deleted, an
-       unpack's folder is kept for inspection
-    2  usage error, nothing done: bad arguments, a missing input, not a forge
+    1  ran, and the result is negative: NOT IN SYNC, a dropped duplicate ID
+       (with or without --no-verify), an index record that maps to no file,
+       compare found differences or cannot read the forge it checks, or
+       --max-seconds ran out (the JSON's `left_behind` names what is on disk).
+       A repack's forge is deleted, an unpack's folder is kept for inspection
+    2  usage error, nothing done: bad arguments (--max-seconds outside 0 to
+       threading.TIMEOUT_MAX included), a missing input, not a forge, an
+       --expected or --ties-like that cannot be read as one, an --oodle that
+       is not there
     4  internal error: ATK failed or wrote where it should not, no ATK, no
        pythonnet / .NET 9; the traceback goes to stderr
     5  refused by a guard, nothing done: an output inside a GRB install or an
-       ATK folder, an output that exists (repack without --force)
+       ATK folder, an output spelled as a UNC, device or stream path, an output
+       that exists (repack without --force; a stale <out>.partial too; an
+       unpack folder; a selftest --work folder)
 `--granted` is accepted and echoed; nothing here needs it, because nothing here
 writes the install.
 
@@ -44,8 +50,18 @@ SAFETY - what keeps this off the game and off ATK (see meta/notes-harness-repack
   - Output paths inside a GRB install or an ATK folder are refused, before ATK
     is loaded: the SylDesk paths below, plus whatever atk_bridge's search finds
     on this machine ($GRB_INSTALL, $GRB_ATK, the usual Steam and Ubisoft places).
-    There is no override. Whether a harness may ever write a live forge is the
-    maintainer's decision, and the options are written down in the notes.
+    Three layers: outputs must be plain drive-letter paths (no \\\\server\\share,
+    \\\\?\\, \\\\.\\, no ':' stream, no name ending in a space or dot); "inside"
+    is tested by spelling after links are resolved AND by identity (any
+    existing ancestor with the root's volume serial and file ID, which catches
+    subst, mapped drives and \\\\localhost\\C$); and a folder the tool may delete
+    (the selftest's work folder, an unpack's stage) is also refused when a
+    protected root is inside it. There is no override. Whether a harness may
+    ever write a live forge is the maintainer's decision, and the options are
+    written down in the notes.
+  - Nothing that exists is overwritten or deleted without --force: an
+    existing --out, a stale <out>.partial, an unpack folder, a selftest work
+    folder. --run-dir is created only by the step that writes into it.
   - ATK's own backup is an UNPACK step, not a repack step: `ForgeFile.Deserialize`
     copies the forge into `<forge's folder>\\Backups\\` once, when
     `CreateBackups` is on (the default). That is the forge's folder, not ATK's.
@@ -55,13 +71,16 @@ SAFETY - what keeps this off the game and off ATK (see meta/notes-harness-repack
     afterwards that no `Backups\\` appeared or grew beside the forge.
   - The repack is written to `<out>.partial`, checked, then renamed onto <out>:
     ATK's own Serialize opens its target with FileMode.Create and truncates it.
-  - ATK swallows its own exceptions (both methods catch, print the message and
-    return), so success is "ATK printed its Finished line AND the output is
-    there AND forge_inspect's byte check says IN SYNC", never "no exception".
+  - ATK mostly swallows its own exceptions (Serialize catches everything;
+    Deserialize prints "Finished unpacking" even for a missing forge, and skips
+    silently when the unpack folder exists), so success is "ATK printed its
+    Finished line AND the output is there AND forge_inspect's byte check says
+    IN SYNC", never "no exception".
   - Oodle is loaded once, on this thread, before ATK runs. Serialize reads
     entries in parallel chunks, and ATK's Oodle loader is not thread-safe: on
     a cold start, a folder big enough for two chunks (over 500 files) failed
-    with "A resolver is already set for the assembly" (2026-12-03).
+    with "A resolver is already set for the assembly" (2026-12-03). The GUI
+    never races: opening a game loads Oodle on its UI thread first.
 
 WHAT ATK'S REPACK DOES (1.3.1, decompiled; described, not copied):
   - packs every top-level file of the folder whose extension is one of
@@ -99,15 +118,18 @@ byte (the selftest checks it). Pinned with the GUI's timestamp, path and order
 gave the maintainer's two S1 GUI repacks byte for byte (2026-12-03; see
 meta/notes-harness-repack.md).
 
-COMPARE matches the two forges' entries by ID and calls them equivalent when
-the same IDs are there with the same name, type (Extension), length and data
-bytes (SHA-256 per entry), the same info-record bytes apart from TimeStamp,
-UMACHash and the two position fields, and the same 1,094-byte header and file
-size. Entry order is reported but ignored unless --strict-order: ATK's tie
-order varies by run. It also says whether the files are byte-identical, and
-whether they differ only inside TimeStamp/UMACHash bytes. Lists in
-`differences` stop at 50 items; `difference_counts` has the totals. Exit 0
-equivalent, 1 not.
+COMPARE splits each forge into its entries and its skeleton. Entries are
+matched by ID (duplicates pair up in index order): same name, type
+(Extension), length and data bytes (SHA-256 per entry), and the same
+info-record bytes apart from TimeStamp, UMACHash and the two position fields.
+The skeleton is every byte no entry's data, offset row or info row covers -
+the header, the FileSet records, the folder table, reserved space, padding -
+and it must sit in the same place (else `layout`) and match byte for byte
+(`header_bytes` below offset 1,094, `other_bytes` after). Entry order is
+reported but ignored unless --strict-order: ATK's tie order varies by run. It
+also says whether the files are byte-identical, and whether they differ only
+inside TimeStamp/UMACHash bytes. Lists in `differences` stop at 50 items;
+`difference_counts` has the totals. Exit 0 equivalent, 1 not.
 
 REQUIREMENTS: pythonnet + .NET 9 + an ATK 1.3.1 folder (atk_bridge finds it;
 --atk to name it); Oodle (`oo2core_7_win64.dll`, --oodle, else $GRB_OODLE, else
@@ -238,13 +260,60 @@ def memory_cap(mb):
 # path guards
 # --------------------------------------------------------------------------
 
+def _strip_device(p):
+    """For comparing only: \\\\?\\C:\\x and \\\\.\\C:\\x -> C:\\x, \\\\?\\UNC\\s\\x -> \\\\s\\x."""
+    s = os.fspath(p)
+    if s[:8].upper() in ("\\\\?\\UNC\\", "//?/UNC/"):
+        return "\\\\" + s[8:]
+    if s[:4] in ("\\\\?\\", "\\\\.\\", "//?/", "//./"):
+        return s[4:]
+    return s
+
+
 def _norm(p):
-    return os.path.normcase(os.path.realpath(os.path.abspath(p))).rstrip("\\/")
+    return os.path.normcase(os.path.realpath(os.path.abspath(_strip_device(p)))).rstrip("\\/")
+
+
+def _same_dir(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def _inside(path, root):
+    """Is `path` `root` or under it? Two tests:
+    - by spelling, after links are resolved (junctions, symlinks, case, `..`);
+    - by identity: an existing ancestor of `path` that IS `root` (same volume serial and file
+      ID). That catches the spellings string checks miss: a subst or mapped drive, or
+      \\\\localhost\\C$, all naming the same folder (found by a second-reader review, 2026-12-03)."""
     p, r = _norm(path), _norm(root)
-    return p == r or p.startswith(r + os.sep)
+    if p == r or p.startswith(r + os.sep):
+        return True
+    if not os.path.isdir(_strip_device(root)):
+        return False
+    cur = os.path.abspath(_strip_device(path))
+    while True:
+        if os.path.isdir(cur) and _same_dir(cur, _strip_device(root)):
+            return True
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return False
+        cur = parent
+
+
+def _odd_spelling(path):
+    """Why an output path is not a plain local drive path, or None."""
+    s = os.fspath(path).replace("/", "\\")
+    if s.startswith("\\\\"):
+        return "a UNC or device path (\\\\server\\share, \\\\?\\, \\\\.\\)"
+    for t in (s, os.path.abspath(s)):
+        if ":" in os.path.splitdrive(t)[1]:
+            return "an alternate data stream (a ':' after the drive)"
+    for part in s.split("\\"):
+        if part not in ("", ".", "..") and part != part.rstrip(" ."):
+            return f"a name ending in a space or a dot ({part!r}), which Windows trims"
+    return None
 
 
 def protected_roots(atk_dir=None):
@@ -266,12 +335,21 @@ def protected_roots(atk_dir=None):
     return out
 
 
-def guard_output(path, atk_dir=None):
+def guard_output(path, atk_dir=None, tree=False):
+    """Refuse a write at `path` that could land in a GRB install or an ATK folder.
+    tree=True is for a folder this tool may delete: it also refuses a `path` that holds one."""
+    why = _odd_spelling(path)
+    if why:
+        raise Refused(f"refusing to write {path}: it is {why}. Outputs must be plain local "
+                      "drive-letter paths.", path=str(path))
     for root in protected_roots(atk_dir):
         if _inside(path, root):
             raise Refused(f"refusing to write {path}: it is inside {root}. This tool never "
                           "writes into a GRB install or an ATK folder (see the notes for "
-                          "the maintainer's options).", path=path, protected=root)
+                          "the maintainer's options).", path=str(path), protected=root)
+        if tree and _inside(root, path):
+            raise Refused(f"refusing to use {path}: it holds {root}, and this tool may delete "
+                          "the folder it is given here.", path=str(path), protected=root)
 
 
 # --------------------------------------------------------------------------
@@ -347,9 +425,14 @@ def index_records(path):
         f.seek(hdrsize + 32)
         fs_count = struct.unpack("<I", f.read(4))[0]
         pos, seen = struct.unpack("<q", f.read(8))[0], 0
+        size = os.fstat(f.fileno()).st_size
+        if fs_count > 4096:
+            raise ValueError(f"{path}: implausible FileSet count {fs_count}")
         while pos != -1 and seen < fs_count:
             f.seek(pos)
             count = struct.unpack("<I", f.read(4))[0]
+            if count * 20 > size:
+                raise ValueError(f"{path}: implausible entry count {count} in a FileSet")
             f.read(4)
             off_tbl = struct.unpack("<q", f.read(8))[0]
             nxt = struct.unpack("<q", f.read(8))[0]
@@ -369,7 +452,7 @@ def index_records(path):
                 recs.append({"id": fid, "offset": offset, "length": ln, "umac": umac,
                              "timestamp": ts,
                              "name": nm[:z if z >= 0 else 128].decode("latin-1", "replace"),
-                             "info_at": info_tbl + b})
+                             "off_at": off_tbl + r * 20, "info_at": info_tbl + b})
             seen += 1
             pos = nxt
     return recs
@@ -436,6 +519,10 @@ class Atk:
         return {"set_in_memory": now, "defaults_were": was, "saved": False}
 
     def _oodle(self, explicit, near):
+        if explicit:
+            e = os.path.join(explicit, "oo2core_7_win64.dll") if os.path.isdir(explicit) else explicit
+            if not os.path.isfile(e):
+                raise Usage(f"--oodle: no oo2core_7_win64.dll at {explicit}")
         cands = [explicit, os.environ.get("GRB_OODLE")]
         if near:
             d = os.path.dirname(os.path.abspath(near))
@@ -458,12 +545,13 @@ class Atk:
                 ds = ab.T("AnvilToolkit.Utils.DataStorage")
                 ds.GetField("OodleLocation").SetValue(None, os.path.dirname(os.path.abspath(c)))
                 # Warm Oodle up on THIS thread. ForgeFile.Serialize reads entries in
-                # parallel chunks (5 for 2,411 files, 1 for 117), and the first
-                # decompress on each calls OodleDllResolver.TryResolveFrom, whose
-                # set-the-resolver-once step is not thread-safe: the loser throws
+                # parallel chunks (5 for 2,411 files, 1 for 117), and every Oodle use
+                # calls OodleDllResolver.TryResolveFrom, whose set-the-resolver-once
+                # step has no lock until a version is initialised: the loser throws
                 # "A resolver is already set for the assembly" and the repack dies
-                # (seen 2026-12-03 on DataPC_patch_01). Resolving once up front
-                # makes every later call return early.
+                # (seen 2026-12-03 on DataPC_patch_01). The GUI never races because
+                # opening a game resolves Oodle on its UI thread (GameExplorer's
+                # constructor); this does the same.
                 mgr_t = ab.T("AnvilToolkit.Compressions.Manager")
                 mgr = self.System.Activator.CreateInstance(mgr_t, [False])
                 try:
@@ -511,8 +599,8 @@ def unpack(forge, out, atk_dir=None, oodle=None, verify=True, atk=None):
         if f.read(8) != b"scimitar":
             raise Usage(f"{forge} is not a .forge (no scimitar magic)")
     stage = out + ".atk-unpack"
-    guard_output(out, atk_dir)
-    guard_output(stage, atk_dir)
+    guard_output(out, atk_dir, tree=True)
+    guard_output(stage, atk_dir, tree=True)      # removed again on failure
     if os.path.exists(out):
         raise Refused(f"{out} already exists; unpack only into a new folder", path=out)
     if os.path.exists(stage):
@@ -535,6 +623,9 @@ def unpack(forge, out, atk_dir=None, oodle=None, verify=True, atk=None):
         if stray:
             raise AtkFailed(f"ATK left more than the unpack folder in {stage}", stray=stray)
         os.rename(produced, out)
+        # Listed until this function returns: a timeout during the check below leaves a
+        # complete but unchecked folder, and the JSON must say so.
+        _IN_FLIGHT["unpack_out_unchecked"] = out
         os.rmdir(stage)
         _IN_FLIGHT.pop("unpack_stage", None)
     except Fail:
@@ -560,6 +651,7 @@ def unpack(forge, out, atk_dir=None, oodle=None, verify=True, atk=None):
         if not ok:
             res["seconds"] = round(time.time() - t0, 1)
             raise CheckFailed("forge_inspect --folder: NOT IN SYNC after the unpack", **res)
+    _IN_FLIGHT.pop("unpack_out_unchecked", None)
     res["seconds"] = round(time.time() - t0, 1)
     return res
 
@@ -652,10 +744,19 @@ def repack(folder, out, atk_dir=None, oodle=None, force=False, pin=False, timest
         raise Usage(f"{out} is a folder")
     if os.path.exists(out) and not force:
         raise Refused(f"{out} exists; pass --force to replace it", path=out)
+    if os.path.exists(partial) and not force:
+        raise Refused(f"{partial} exists (a stale run?); pass --force or remove it", path=partial)
     if timestamp is not None and not (0 <= timestamp < 2 ** 32):
         raise Usage("--timestamp must fit a uint32")
-    if ties_like is not None and not os.path.isfile(ties_like):
-        raise Usage(f"--ties-like: no such forge: {ties_like}")
+    if ties_like is not None:
+        ties_like = os.path.abspath(ties_like)
+        if not os.path.isfile(ties_like):
+            raise Usage(f"--ties-like: no such forge: {ties_like}")
+        try:
+            if not _ref_positions(ties_like):
+                raise ValueError("its index has no entries")
+        except (OSError, ValueError, struct.error) as e:
+            raise Usage(f"--ties-like: cannot read {ties_like} as a forge: {e}")
     if umac_root is not None:
         umac_root = umac_root.rstrip("\\/")
     packed, skipped, subdirs = folder_listing(folder)
@@ -721,6 +822,11 @@ def repack(folder, out, atk_dir=None, oodle=None, force=False, pin=False, timest
                "timestamp": stamps[0] if len(stamps) == 1 else stamps,
                "umac_root": root_hashed, "ties_like": ties_like,
                "atk": atk.describe(), "atk_log": _tail(log)}
+        if dropped:
+            # ATK skips a file whose ID it has already packed, without a word. That is a
+            # lost file whether or not the byte check runs (--no-verify included).
+            raise CheckFailed(f"ATK dropped {len(dropped)} file(s) whose ID an earlier file "
+                              "already has; the forge was deleted", **res)
         if verify:
             _say(f"checking the {len(recs)}-entry forge against the folder (forge_inspect --folder)")
             text, ok = fi.folder_sync(partial, folder)
@@ -730,6 +836,9 @@ def repack(folder, out, atk_dir=None, oodle=None, force=False, pin=False, timest
                 raise CheckFailed("forge_inspect --folder: the repack is NOT IN SYNC with the "
                                   "folder; the forge was deleted", **res)
         os.replace(partial, out)
+        # Listed until this function returns: a timeout while hashing leaves a complete,
+        # checked forge whose hash nobody reported, and the JSON must say so.
+        _IN_FLIGHT["repack_out_unhashed"] = out
         _IN_FLIGHT.pop("repack_partial", None)
     except Fail:
         if os.path.exists(partial):
@@ -741,6 +850,7 @@ def repack(folder, out, atk_dir=None, oodle=None, force=False, pin=False, timest
         raise AtkFailed(f"ATK's repack threw: {str(e)[:400]}", atk_log=_tail(log or atk.take_log()))
     res["size"] = os.path.getsize(out)
     res["sha256"] = sha256(out)
+    _IN_FLIGHT.pop("repack_out_unhashed", None)
     res["seconds"] = round(time.time() - t0, 1)
     return res
 
@@ -769,7 +879,7 @@ def _masked(raw):
 
 
 def _entry_table(path):
-    """id -> list of {pos, name, ext, length, sha, info} (a list, in case of duplicates)."""
+    """(records, id -> [entries in index order]); a list per ID, in case of duplicates."""
     recs = index_records(path)
     out = {}
     with open(path, "rb") as f:
@@ -788,7 +898,55 @@ def _entry_table(path):
                 "pos": pos, "name": r["name"], "ext": struct.unpack_from("<I", raw, 16)[0],
                 "length": r["length"], "sha": h.hexdigest(), "info": _masked(raw),
                 "timestamp": r["timestamp"], "umac": r["umac"]})
+    for v in out.values():
+        v.sort(key=lambda e: e["pos"])
     return recs, out
+
+
+def _skeleton(path, recs):
+    """The spans of a forge no entry accounts for: not any entry's data, offset row or info
+    row. That is the header, the FileSet records, the folder table, reserved space and
+    padding. In ATK's output none of it depends on the run (2026-12-03 byte diffs)."""
+    size = os.path.getsize(path)
+    cover = sorted([(r["offset"], r["offset"] + max(r["length"], 0)) for r in recs]
+                   + [(r["off_at"], r["off_at"] + 20) for r in recs]
+                   + [(r["info_at"], r["info_at"] + INFO_RECORD) for r in recs])
+    spans, pos = [], 0
+    for a, z in cover:
+        a, z = max(0, min(a, size)), max(0, min(z, size))
+        if a > pos:
+            spans.append((pos, a))
+        pos = max(pos, z)
+    if pos < size:
+        spans.append((pos, size))
+    return spans
+
+
+def _clip(spans, lo, hi):
+    return [(max(a, lo), min(z, hi)) for a, z in spans if min(z, hi) > max(a, lo)]
+
+
+def _diff_spans(a, b, spans, limit):
+    """(first `limit` differing offsets, total count) over `spans`, read from both files."""
+    offs, count = [], 0
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        for s, e in spans:
+            fa.seek(s)
+            fb.seek(s)
+            pos = s
+            while pos < e:
+                n = min(8 << 20, e - pos)
+                x, y = fa.read(n), fb.read(n)
+                if x != y:
+                    for k in range(0, min(len(x), len(y)), 4096):
+                        if x[k:k + 4096] != y[k:k + 4096]:
+                            for j in range(k, min(k + 4096, len(x), len(y))):
+                                if x[j] != y[j]:
+                                    count += 1
+                                    if len(offs) < limit:
+                                        offs.append(pos + j)
+                pos += n
+    return offs, count
 
 
 def _same_but_run_fields(a, b, recs_b):
@@ -818,6 +976,9 @@ def _same_but_run_fields(a, b, recs_b):
             pos += len(x)
 
 
+HEADER_BYTES = 1094                     # scimitar header up to the first FileSet
+
+
 def compare(actual, expected, strict_order=False, limit=50):
     t0 = time.time()
     for p in (actual, expected):
@@ -828,48 +989,82 @@ def compare(actual, expected, strict_order=False, limit=50):
                 raise Usage(f"{p} is not a .forge (no scimitar magic)")
     actual, expected = os.path.abspath(actual), os.path.abspath(expected)
     _say(f"comparing {os.path.basename(actual)} with {os.path.basename(expected)}")
-    recs_a, ta = _entry_table(actual)
-    recs_b, tb = _entry_table(expected)
-    with open(actual, "rb") as f:
-        head_a = f.read(1094)
-    with open(expected, "rb") as f:
-        head_b = f.read(1094)
+    try:
+        recs_b, tb = _entry_table(expected)
+    except (OSError, ValueError, struct.error) as e:
+        raise Usage(f"--expected: cannot read {expected} as a forge: {e}")
+    try:
+        recs_a, ta = _entry_table(actual)
+    except (OSError, ValueError, struct.error) as e:
+        raise CheckFailed(f"cannot read the forge's index: {e}", forge=actual, expected=expected,
+                          equivalent=False)
 
-    d = {"header_bytes": [i for i in range(min(len(head_a), len(head_b))) if head_a[i] != head_b[i]][:limit],
-         "size": None, "missing": [], "extra": [], "content": [], "name": [], "type": [],
+    d = {"header_bytes": [], "other_bytes": [], "layout": None, "size": None,
+         "missing": [], "extra": [], "content": [], "name": [], "type": [],
          "index_fields": [], "duplicate_ids": []}
+    counts = {}
     sa, sb = os.path.getsize(actual), os.path.getsize(expected)
     if sa != sb:
         d["size"] = {"actual": sa, "expected": sb}
+
+    # The skeleton: compared byte for byte where both forges have it in the same place.
+    sk_a, sk_b = _skeleton(actual, recs_a), _skeleton(expected, recs_b)
+    if sk_a != sk_b:
+        first = next(((x, y) for x, y in zip(sk_a, sk_b) if x != y), None)
+        d["layout"] = {"actual_spans": len(sk_a), "expected_spans": len(sk_b),
+                       "first_difference": {"actual": first[0], "expected": first[1]} if first else
+                       "one forge has more spans"}
+        hb = _clip(sk_b, 0, HEADER_BYTES) if _clip(sk_a, 0, HEADER_BYTES) == _clip(sk_b, 0, HEADER_BYTES) else []
+    else:
+        hb = _clip(sk_b, 0, HEADER_BYTES)
+        d["other_bytes"], n = _diff_spans(actual, expected, _clip(sk_b, HEADER_BYTES, sb), limit)
+        if n:
+            counts["other_bytes"] = n
+    d["header_bytes"], n = _diff_spans(actual, expected, hb, limit)
+    if n:
+        counts["header_bytes"] = n
+
     for fid in sorted(set(ta) | set(tb)):
         la, lb = ta.get(fid, []), tb.get(fid, [])
-        if len(la) > 1 or len(lb) > 1:
-            d["duplicate_ids"].append({"id": fid, "actual": len(la), "expected": len(lb)})
+        if len(la) != len(lb) and la and lb:
+            d["duplicate_ids"].append({"id": fid, "name": lb[0]["name"],
+                                       "actual": len(la), "expected": len(lb)})
         if not la:
             d["missing"].append({"id": fid, "name": lb[0]["name"]})
             continue
         if not lb:
             d["extra"].append({"id": fid, "name": la[0]["name"]})
             continue
-        x, y = la[0], lb[0]
-        if x["name"] != y["name"]:
-            d["name"].append({"id": fid, "actual": x["name"], "expected": y["name"]})
-        if x["ext"] != y["ext"]:
-            d["type"].append({"id": fid, "name": y["name"], "actual": x["ext"], "expected": y["ext"]})
-        if x["sha"] != y["sha"] or x["length"] != y["length"]:
-            d["content"].append({"id": fid, "name": y["name"], "actual_length": x["length"],
-                                 "expected_length": y["length"]})
-        elif x["info"] != y["info"]:
-            d["index_fields"].append({"id": fid, "name": y["name"],
-                                      "info_offsets": [i for i in range(INFO_RECORD)
-                                                       if x["info"][i] != y["info"][i]]})
-    counts = {k: len(v) for k, v in d.items() if isinstance(v, list) and v}
+        for x, y in zip(la, lb):            # duplicates pair up in index order
+            if x["name"] != y["name"]:
+                d["name"].append({"id": fid, "actual": x["name"], "expected": y["name"]})
+            if x["ext"] != y["ext"]:
+                d["type"].append({"id": fid, "name": y["name"], "actual": x["ext"], "expected": y["ext"]})
+            if x["sha"] != y["sha"] or x["length"] != y["length"]:
+                d["content"].append({"id": fid, "name": y["name"], "actual_length": x["length"],
+                                     "expected_length": y["length"]})
+            elif x["info"] != y["info"]:
+                d["index_fields"].append({"id": fid, "name": y["name"],
+                                          "info_offsets": [i for i in range(INFO_RECORD)
+                                                           if x["info"][i] != y["info"][i]]})
+    for k, v in d.items():
+        if isinstance(v, list) and v and k not in ("header_bytes", "other_bytes"):
+            counts[k] = len(v)
     d = {k: (v[:limit] if isinstance(v, list) else v) for k, v in d.items()}
 
-    pos_a = {r["id"]: i for i, r in enumerate(recs_a)}
-    moved = [{"id": r["id"], "name": r["name"], "actual_pos": pos_a[r["id"]], "expected_pos": i}
-             for i, r in enumerate(recs_b) if r["id"] in pos_a and pos_a[r["id"]] != i]
-    same_order = not moved and len(recs_a) == len(recs_b)
+    # Order: the k-th occurrence of an ID in one index against its k-th in the other.
+    def keyed(recs):
+        seen, out = {}, []
+        for r in recs:
+            k = seen.get(r["id"], 0)
+            seen[r["id"]] = k + 1
+            out.append((r["id"], k))
+        return out
+    ka, kb = keyed(recs_a), keyed(recs_b)
+    pos_a = {k: i for i, k in enumerate(ka)}
+    moved = [{"id": k[0], "name": recs_b[i]["name"], "actual_pos": pos_a[k], "expected_pos": i}
+             for i, k in enumerate(kb) if k in pos_a and pos_a[k] != i]
+    same_order = ka == kb
     structural = not any(v for v in d.values())
     equivalent = structural and (same_order or not strict_order)
     byte_identical = sa == sb and sha256(actual) == sha256(expected)
@@ -943,9 +1138,19 @@ def selftest(atk_dir=None, oodle=None, work=None, keep=False):
             check(name, False, error=f"{type(e).__name__}: {e}")
         return None
 
-    work = os.path.abspath(work) if work else tempfile.mkdtemp(prefix="atk_repack_selftest_")
-    guard_output(work, atk_dir)
-    os.makedirs(work, exist_ok=True)
+    # The work folder is deleted at the end unless kept, so it must be one this run makes:
+    # an existing folder is refused, and so is any path that holds a protected root
+    # (`--work H:\SteamLibrary` once passed the guard; second-reader review, 2026-12-03).
+    if work:
+        work = os.path.abspath(work)
+        guard_output(work, atk_dir, tree=True)
+        if os.path.exists(work):
+            raise Refused(f"{work} exists; the selftest deletes its work folder, so it only "
+                          "uses a new one", path=work)
+        os.makedirs(work)
+    else:
+        work = tempfile.mkdtemp(prefix="atk_repack_selftest_")
+        guard_output(work, atk_dir, tree=True)
     src = os.path.join(work, "src")
     os.makedirs(src)
     ids = {"A": 0x0000019300000A01, "B": 0x0000019300000B02, "C": 0x0000019300000C03}
@@ -1042,6 +1247,30 @@ def selftest(atk_dir=None, oodle=None, work=None, keep=False):
                   content=cont)
         except Fail as e:
             check("compare: a changed data byte is a difference", False, error=str(e))
+
+        # a byte no entry accounts for (the reserved space after the index) also counts
+        gap = next(((a, z) for a, z in _skeleton(f2, index_records(f2)) if a >= HEADER_BYTES), None)
+        if gap:
+            bad2 = os.path.join(work, "tampered_gap.forge")
+            shutil.copy(f2, bad2)
+            with open(bad2, "r+b") as f:
+                f.seek((gap[0] + gap[1]) // 2)
+                one = f.read(1)
+                f.seek(-1, 1)
+                f.write(bytes([one[0] ^ 0xFF]))
+            try:
+                compare(bad2, f2)
+                check("compare: a changed byte outside every entry is a difference", False)
+            except CheckFailed as e:
+                dc = e.extra.get("difference_counts", {})
+                check("compare: a changed byte outside every entry is a difference",
+                      dc == {"other_bytes": 1}, counts=dc, gap=list(gap))
+            except Fail as e:
+                check("compare: a changed byte outside every entry is a difference", False,
+                      error=str(e))
+        else:
+            check("compare: a changed byte outside every entry is a difference", False,
+                  error="the synthetic forge has no gap past the header")
 
     # 5. unpack the parity forge: every packed file comes back byte for byte
     u = os.path.join(work, "unpacked")
@@ -1142,20 +1371,29 @@ def _emit(obj, code, from_thread=False):
     caller wins: a --max-seconds timeout and a finishing main thread never both print."""
     if not _EMIT_LOCK.acquire(blocking=not from_thread):
         return
-    ok = code == EXIT_OK
-    err = obj.pop("error", None)
-    out = {"tool": TOOL, "cmd": _CTX["cmd"], "contract": CONTRACT, "ok": ok,
-           "error": None if ok else (err or f"exit {code}"),
-           "pid": None, "run_dir": _CTX["run_dir"], "granted": _CTX["granted"]}
-    for k, v in obj.items():
-        out.setdefault(k, v)
-    out["exit"] = code
-    out["peak_mb"] = peak_mb()
-    if not ok:
-        _say(f"exit {code}: {out['error']}")
-    sys.stdout.write(json.dumps(out, indent=2, default=str) + "\n")
-    sys.stdout.flush()
-    sys.stderr.flush()
+    try:
+        ok = code == EXIT_OK
+        err = obj.pop("error", None)
+        if err:                                  # the contract's `error` is one line
+            err = " | ".join(ln.strip() for ln in str(err).splitlines() if ln.strip())
+        out = {"tool": TOOL, "cmd": _CTX["cmd"] or "", "contract": CONTRACT, "ok": ok,
+               "error": None if ok else (err or f"exit {code}"),
+               "pid": None, "run_dir": _CTX["run_dir"], "granted": _CTX["granted"]}
+        for k, v in obj.items():
+            out.setdefault(k, v)
+        out["exit"] = code
+        out["peak_mb"] = peak_mb()
+        if not ok:
+            _say(f"exit {code}: {out['error']}")
+        sys.stdout.write(json.dumps(out, indent=2, default=str) + "\n")
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except BaseException:                        # noqa: BLE001 - never hang holding the lock
+        try:
+            traceback.print_exc(file=sys.stderr)
+        except BaseException:                    # noqa: BLE001
+            pass
+        os._exit(code if code != EXIT_OK else EXIT_INTERNAL)
     if from_thread or ab._state.get("started"):
         os._exit(code)          # skip the CLR's interpreter-exit teardown; nothing is left to flush
     sys.exit(code)
@@ -1227,18 +1465,21 @@ def main(argv=None):
     _CTX["cmd"] = "selftest" if a.selftest else a.command
     _CTX["granted"] = a.granted
 
+    if not (0 <= a.max_seconds <= threading.TIMEOUT_MAX):   # also false for NaN
+        p.error(f"--max-seconds must be 0 (no bound) to {threading.TIMEOUT_MAX:.0f}")
     memory_cap(a.mem_mb)
-    if a.max_seconds and a.max_seconds > 0:
+    if a.max_seconds:
         t = threading.Timer(a.max_seconds, _on_timeout, args=(a.max_seconds,))
         t.daemon = True
         t.start()
     try:
         run_dir = None
         if a.run_dir:
+            # Guarded now, created only by the step that writes into it, so a usage
+            # error leaves nothing behind.
             run_dir = os.path.abspath(a.run_dir).rstrip("\\/")
-            guard_output(run_dir, a.atk)
-            os.makedirs(run_dir, exist_ok=True)
             _CTX["run_dir"] = run_dir
+            guard_output(run_dir, a.atk)
         if a.selftest:
             if a.command:
                 raise Usage("--selftest takes no command")

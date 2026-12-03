@@ -8984,7 +8984,18 @@ tell that a repack came out right?
 - **The guards.** An output inside the install or ATK's folder gives exit 5, checked against the
   real install path. An `--out` outside `--run-dir` gives exit 2. A `--max-seconds` timeout gives
   exit 1 and names the `.partial` it left.
-- **The selftest.** 20 checks on a synthetic raw-block forge, all pass, with no game data and no
+- **A second-reader code review caught two safety holes, fixed the same day.**
+  - `--selftest --work <existing folder>` deleted that folder at the end. The guard never asked
+    whether a protected root sat inside the path, so `--work H:\SteamLibrary` would have deleted
+    the install.
+  - `\\?\` and `\\localhost\C$` spellings got past the guard.
+
+  The guard now refuses UNC, device and stream spellings. It also tests "inside" by volume and
+  file ID. And it refuses any folder the tool may delete when that folder holds a protected
+  root. Nine smaller findings were fixed too; one is that `compare` now checks the skeleton,
+  every byte outside the entries, byte for byte. A probe re-ran each finding: 26 of 26 pass. No
+  probe touched an install or ATK.
+- **The selftest.** 21 checks on a synthetic raw-block forge, all pass, with no game data and no
   Oodle needed.
 - **Memory.** Peaks of 182–243 MB commit for the 832 MB forge, under the contract's 1.5 GB cap.
 
