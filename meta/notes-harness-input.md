@@ -107,6 +107,7 @@ Three methods, all in the tool, all cropped to the window's client area:
 | `dxgi` | DXGI desktop duplication of the monitor holding the window, cropped on the GPU | window visible and unoccluded; BGRA8 desktop (no HDR) | exact, ~20 ms/frame |
 | `bitblt` | GDI copy of the screen under the client rect | same | exact, ~16 ms/frame |
 | `printwindow` | `PrintWindow(PW_CLIENTONLY \| PW_RENDERFULLCONTENT)`: asks the window | the window's message loop answering | exact, ~15 ms/frame |
+| `wgc` | Windows.Graphics.Capture of the window's own DWM surface, cropped on the GPU, in `tools/grb_drive_wgc.py` | named explicitly (`--method wgc`), never tried by `auto`; Windows may draw a yellow border while it captures | **not run yet**: static checks only |
 
 **Frame size and time.** Measured on SylDesk with synthetic frames, no window:
 
@@ -121,9 +122,26 @@ frames of the same size, and `hem` refuses a mismatch.
 
 `auto` keeps the first that returns a non-blank frame, in that order. Every frame gets a cheap
 signature, so `frames.json` marks repeats (`dup`): a game that stops presenting, or drops to
-`BackgroundFpsLimit=20` when it loses focus, shows up as runs of duplicates. Windows Graphics Capture
-was not implemented: it needs WinRT activation through ctypes, and the three methods above cover a
-windowed game.
+`BackgroundFpsLimit=20` when it loses focus, shows up as runs of duplicates.
+
+**Windows Graphics Capture (`wgc`).** It reads one window's own surface, so unlike `dxgi` and `bitblt`
+it should not care what lies on top of the window. That is the one thing the other three can't
+offer. A subagent wrote it in ctypes: WinRT activation, a free-threaded frame pool polled without a
+dispatcher, and a client-area crop on the GPU.
+
+> **Verified (static, no capture):** against the Windows SDK 10.0.26100.0 headers, all 14 interface
+> IDs, 30 vtable slots, 30 call sites (argument counts and return types), 24 constants, 2 structs and
+> 10 flat functions match, 142 checks in all. The checking script caught all six errors planted in a
+> copy, so it can fail. On SylDesk, the DLLs export every function used, the four runtime classes are
+> registered, and the OS's own WinMD holds all nine WinRT interface IDs.
+
+> **Inferred, for the live test:**
+> - the image starts at `DWMWA_EXTENDED_FRAME_BOUNDS`' corner (the first frame records it);
+> - polling the pool without an event handler delivers frames;
+> - an unpackaged `python.exe` can turn the yellow border off;
+> - a covered window keeps updating, and a minimised one gives no frames.
+
+`wgc` stays out of `auto` until it has run on a test window, then on GRB, in a granted window.
 
 > **Verified (window query, no capture):** on SylDesk GRB runs **windowed**. `GRB.ini` has
 > `WindowMode=0`, 1584×861. The live window has class `ScimitarEngineWindowClass`, style

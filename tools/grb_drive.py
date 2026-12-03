@@ -1163,7 +1163,19 @@ class DxgiGrabber:
             release(p)
 
 
-METHODS = ("dxgi", "bitblt", "printwindow")
+METHODS = ("dxgi", "bitblt", "printwindow")       # `auto` tries these, in order
+OPT_IN = ("wgc",)                                 # only when named: not yet run live (grb_drive_wgc.py)
+
+
+def _wgc(hwnd):
+    """WGC lives in grb_drive_wgc.py beside this file. It imports grb_drive, so point that name at
+    this module first: run as a script, this module is __main__, and a second copy would load."""
+    sys.modules.setdefault("grb_drive", sys.modules[__name__])
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from grb_drive_wgc import WgcGrabber
+    return WgcGrabber(hwnd)
 
 
 def open_grabber(method, target):
@@ -1174,7 +1186,8 @@ def open_grabber(method, target):
         g = None
         try:
             g = {"dxgi": lambda: DxgiGrabber(rect), "bitblt": lambda: GdiGrabber(rect),
-                 "printwindow": lambda: PrintWindowGrabber(target["hwnd"])}[m]()
+                 "printwindow": lambda: PrintWindowGrabber(target["hwnd"]),
+                 "wgc": lambda: _wgc(target["hwnd"])}[m]()
             f = g.grab()
             if f.blank() and method == "auto":
                 tried[m] = "blank frame"
@@ -2523,7 +2536,8 @@ def build_parser():
     sub = ap.add_subparsers(dest="cmd")
 
     def common(p, focus=False):
-        p.add_argument("--method", default="auto", choices=("auto",) + METHODS)
+        p.add_argument("--method", default="auto", choices=("auto",) + METHODS + OPT_IN,
+                       help="auto tries dxgi, bitblt, printwindow; wgc only when named (not yet run live)")
         p.add_argument("--scale", type=int, default=None, choices=(1, 2, 4),
                        help="downsample saved frames by this (default 1; 2 for run --script kilt-motion)")
         if focus:
