@@ -46,6 +46,14 @@ ratio(t)    = hem_drop(t) / hem_drop(rest pose)
 `ratio_to_rest`, the mean, median, min, max, p10 and p90. `--samples` adds every
 `[t, hem_z, waist_z]` to the JSON. `--run-dir` always writes them to `memprobe_kilt.json`.
 
+For lining the samples up with other layers:
+- `samples_file` is that file's absolute path, or null without `--run-dir`.
+- `samples_t0_epoch` is the sampling loop's start; a row's epoch is `samples_t0_epoch + t`.
+- A row whose sample wasn't valid has null `hem_z` and `waist_z`. So medians over the rows use
+  exactly the samples behind `stats`.
+- `rest.axis`, `rest.sign` and `rest.ratio` state the formula. With the default `--up z`, `sign`
+  is +1 and `ratio = (waist_z − hem_z) / rest.hem_drop_m`.
+
 The probe reports numbers only. The hang/ride-up threshold lives in the harness's run spec,
 calibrated on a vanilla run with the same walk script (see [Vanilla readings](#vanilla-readings)).
 

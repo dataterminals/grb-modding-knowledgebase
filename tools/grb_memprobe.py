@@ -1291,8 +1291,14 @@ def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, i
     drops = [sign * (r[2] - r[1]) for r in good]
     ratio = [d / fp.rest_drop for d in drops] if fp.rest_drop else []
     return {"n": len(rows), "valid": len(good), "invalid": len(rows) - len(good), "unreadable": unreadable,
-            "reseated": reseated, "instance_lost": lost, "unchanged": unchanged,
+            "reseated": reseated, "instance_lost": lost, "unchanged": unchanged, "t0_epoch": round(t0, 3),
             "hem_drop_m": _stats(drops), "ratio_to_rest": _stats(ratio)}, rows
+
+
+def _export_rows(rows):
+    """[t_s, hem, waist] per sample; hem and waist are null when the sample was not valid, so a
+    reader computing medians from the rows gets exactly the samples the stats used."""
+    return [[r[0], r[1], r[2]] if r[3] else [r[0], None, None] for r in rows]
 
 
 # =========================================================================== commands
@@ -1318,15 +1324,20 @@ def out(obj, code, args=None, file_extra=None):
     run_dir = getattr(args, "run_dir", None) if args is not None else None
     obj["run_dir"] = os.path.abspath(run_dir) if run_dir else None
     obj["granted"] = getattr(args, "granted", None) if args is not None else None
+    has_samples = bool(file_extra) and file_extra.get("samples") is not None
     if run_dir:
+        path = os.path.abspath(os.path.join(run_dir, f"memprobe_{obj.get('cmd') or 'run'}.json"))
+        if "samples_file" in obj:
+            obj["samples_file"] = path if has_samples else None
         try:
             os.makedirs(run_dir, exist_ok=True)
-            path = os.path.join(run_dir, f"memprobe_{obj.get('cmd') or 'run'}.json")
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({**obj, **(file_extra or {})}, f, indent=1, default=str)
-            obj["file"] = os.path.abspath(path)
+            obj["file"] = path
         except OSError as e:
             log(f"warning: could not write to --run-dir: {e}")
+            if "samples_file" in obj:
+                obj["samples_file"] = None
     indent = 1 if (args is not None and getattr(args, "pretty", False)) else None
     print(json.dumps(obj, indent=indent, default=str))
     return code
@@ -1514,7 +1525,8 @@ def cmd_kilt(args):
     axis = "xyz".index(args.up.lstrip("+-"))
     sign = -1.0 if args.up.startswith("-") else 1.0
     with open_target(args) as p:
-        rep = {"cmd": "kilt", "pid": p.pid, "fingerprints": [fp.summary() for fp in fps]}
+        rep = {"cmd": "kilt", "pid": p.pid, "samples_t0_epoch": None, "samples_file": None,
+               "fingerprints": [fp.summary() for fp in fps]}
         t0 = time.time()
         if args.addr:
             if not args.layout or len(fps) != 1:
@@ -1570,14 +1582,17 @@ def cmd_kilt(args):
                               follow_check=c.get("_follow_check"))
             e = {"addr": c["addr"], "fp": c["fp"], "layout": c["layout"], **st}
             if prim_rows is None:
-                prim_rows = [list(r[:3]) for r in rows]
+                prim_rows = _export_rows(rows)
+                rep["samples_t0_epoch"] = st["t0_epoch"]
             if args.samples:
-                e["samples"] = [list(r[:3]) for r in rows]
+                e["samples"] = _export_rows(rows)
             per.append(e)
             if not args.all_buffers:
                 break
         prim = per[0]
-        rep["rest"] = {"hem_drop_m": round(byk[picks[0]["fp"]].rest_drop, 4), "up": args.up}
+        rep["rest"] = {"hem_drop_m": round(byk[picks[0]["fp"]].rest_drop, 4), "up": args.up,
+                       "axis": "xyz"[axis], "sign": sign,
+                       "ratio": "sign * (waist - hem) / hem_drop_m, waist and hem along `axis`"}
         rep["stats"] = {k: prim[k] for k in ("n", "valid", "invalid", "unreadable", "reseated", "instance_lost",
                                              "unchanged", "hem_drop_m", "ratio_to_rest")}
         if not p.alive():
@@ -1823,7 +1838,8 @@ def selftest():
         check("CLI scan: nothing found -> exit 1", code == 1 and j.get("ok") is False, code)
         import tempfile
         rf = os.path.join(tempfile.mkdtemp(prefix="memprobe_"), "ready")
-        code, j = cli("kilt", "--pid", str(pid), "--synthetic", "--seconds", "1", "--hz", "20", "--ready-file", rf)
+        code, j = cli("kilt", "--pid", str(pid), "--synthetic", "--seconds", "1", "--hz", "20", "--ready-file", rf,
+                      "--run-dir", os.path.dirname(rf))
         check("CLI kilt --synthetic: exit 0 with stats", code == 0 and j.get("stats", {}).get("valid", 0) >= 5
               and j.get("contract") == CONTRACT,
               (code, j.get("stats", {}).get("ratio_to_rest"), j.get("error")))
@@ -1834,6 +1850,18 @@ def selftest():
             rj = {}
         check("CLI kilt --ready-file is written after the first sample", rj.get("pid") == pid
               and j.get("ready_file") == os.path.abspath(rf), rj)
+        try:
+            with open(j.get("samples_file") or "", encoding="utf-8") as f:
+                fj = json.load(f)
+        except (OSError, ValueError):
+            fj = {}
+        t0e, srows = j.get("samples_t0_epoch"), fj.get("samples") or []
+        good = [r for r in srows if r[1] is not None]
+        check("CLI kilt: samples_file + samples_t0_epoch line the rows up; row ratio = the stats' median",
+              isinstance(t0e, (int, float)) and abs(t0e - rj.get("t", 0)) < 1.0 and len(good) == j["stats"]["valid"]
+              and abs(sorted((r[2] - r[1]) / j["rest"]["hem_drop_m"] for r in good)[int(round(0.5 * (len(good) - 1)))]
+                      - j["stats"]["ratio_to_rest"]["median"]) < 0.005,
+              {"t0": t0e, "rows": len(srows), "valid": j.get("stats", {}).get("valid")})
         code, j = cli("read", "--pid", "4", "0x1000")
         check("CLI no access -> exit 3", code == 3 and j.get("ok") is False, code)
         code, j = cli("scan", "--pid", str(pid))
