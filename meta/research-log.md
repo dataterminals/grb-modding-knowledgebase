@@ -9171,6 +9171,12 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
     its "Input device connected" toast.
   - Night hurts only layer 2's frame checks. The verdict is layer 3's memory reading, so a
     brightness guard belongs in layer 2, and `s1a-pad`'s cue asks for daylight meanwhile.
+  - B3: activation and focus messages posted to the background GRB got the toast, no movement.
+    Background control stays open; in front with the pad works.
+  - A lightning flash gave layer 2 a false `moved` (ratio 22.62: the check takes the max over the
+    moving frames). The verdict reads layer 3, so it isn't affected, but a false `moved` hides a
+    no-motion run as clean. **Inferred:** layer 3's spread per phase (0.757–0.760 standing,
+    0.721–0.893 walking, in its calibration) could check motion without light; not built.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;

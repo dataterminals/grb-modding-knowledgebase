@@ -712,11 +712,25 @@ windows' results are below).
     - Part B posted fake activation to GRB in the background, and the character didn't move. GRB
       did show its "Input device connected" toast, which a plain background run never does. The
       cursor was never clipped.
-  - **Darkness touches only the frames.** At night, layer 2's `did_not_arrive` and its camera metric
-    can't judge. The orchestrator's verdict is layer 3's memory reading, which needs no light, and
-    a `did_not_arrive` exit still gets the standing median over the phases reached. So a
-    brightness guard belongs in layer 2's frame checks, where a dark burst could say
-    "indeterminate", not in the orchestrator. Until then, `s1a-pad`'s cue asks for daylight.
+    - B3, the same day: posting activation and focus messages to the background GRB
+      (`WM_ACTIVATEAPP`, `WM_NCACTIVATE`, `WM_ACTIVATE`, `WM_SETFOCUS`) also got the toast, and no
+      movement. **Background control stays open;** in front with the pad is the route that works.
+  - **Darkness and flashes touch only the frames.**
+    - At night, layer 2's `did_not_arrive` and its camera metric can't judge.
+    - A lightning flash gave a false `moved` (ratio 22.62), because the check takes the maximum
+      over the moving frames. Layer 2 will offer a sturdier check.
+    - The orchestrator's verdict is layer 3's memory reading, which needs no light. A false
+      `did_not_arrive` still gets the standing median over the phases reached, with "drive aborted"
+      in `verdict_why`.
+    - **A false `moved` is the quieter case.** A drive whose character never moved exits 0 as clean,
+      so the standing median is plain idle standing, and nothing says so. The verdict's number is
+      still right for the kilt; only the "after motion" part is unverified.
+    - So brightness and flash guards belong in layer 2's frame checks, not in the orchestrator.
+      Until then, `s1a-pad`'s cue asks for daylight.
+    - **Inferred, not built:** layer 3's own samples could tell whether the character moved, free
+      of light. In its vanilla calibration, `ratio_to_rest` spread 0.757–0.760 (p10–p90) standing
+      and 0.721–0.893 walking. Comparing the walk and sprint phases' spread with the stand phase's
+      would be a memory-side "did it move" check. That idea needs a live test first.
 
   **Consequence:** a scripted S1a is possible, with GRB in front and the maintainer hands-off for
   about a minute. It is written as an option,
