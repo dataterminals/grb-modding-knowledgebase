@@ -9784,6 +9784,26 @@ The hub granted a third window against the same GRB (pid 50792). Details are in
     direction, and untested.
   - The floor and the line are fitted on 14 runs from one machine.
 
+**Later still (16:57–16:59, after S1a in the ninth entry): a daylight pad window.** The maintainer
+asked for it, and the hub granted it: 3 runs of `kilt-motion --input pad` against a GRB the
+maintainer launched for it, on a vanilla install. Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.12.
+- **VERIFIED (live):**
+  - All 3 runs exited 0 `moved`, at 5.72, 3.92 and 9.51. It is the first live use of the median
+    check, and it agrees with the eye.
+  - Every run filmed its turn, and the pad plugged and unplugged cleanly. The guard never tripped.
+  - The picture starts to drift 0.41–0.48 s after the stick goes forward.
+  - **The sprint phase did not sprint.** On the minimap, which scrolls at ground speed under a fixed
+    arrow, sprint moved at 0.83× and 0.98× the walk's pace (D1, D2), while stand, stop and settle
+    read about 0.
+  - The operator was crouched in the stand frames and after the turn, so the walk was a crouched
+    walk.
+- **INFERRED:**
+  - LS held with the stick from a standstill isn't how GRB starts a sprint. It may want a click
+    while already moving, or crouch may block it.
+  - Fixing it needs pad reports chained without the neutral gap between tokens, and a live check.
+  - The hem calibration should start from a standing operator.
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.

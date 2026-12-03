@@ -19,9 +19,9 @@ install was written. The offline parts ran against a test window of the tool's o
 | …`WM_KEYDOWN`? | Yes, with the scan code and the extended bit in `lParam` | **verified offline** | selftest |
 | Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
 | Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
-| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4. In the background, nothing moved and GRB showed no toast | **verified** (live) | §1.8 |
+| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4, then in 3 of 3 full `kilt-motion --input pad` runs in daylight. In the background, nothing moved and GRB showed no toast. LS held with the stick did **not** sprint | **verified** (live) | §1.8, §1.12 |
 | …from the background, if told it's active (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted, then `WM_NCACTIVATE`/`WM_SETFOCUS` too)? | **Partly.** GRB shows its "Input device connected." toast, but the character doesn't move (3 runs of 3). The cursor was never clipped | **verified** (live) | §1.10 |
-| Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0) | **verified** offline on the live frames; pitch dark untested | §1.11 |
+| Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0). Live in daylight: 3 of 3 pad runs `moved` (3.92–9.51) | **verified** offline on the live frames, then live; pitch dark untested | §1.11, §1.12 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
@@ -42,7 +42,7 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | Command | What it is for | Needs |
 | --- | --- | --- |
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7; since §1.11 median-based and brightness-free) | GRB in front |
-| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live once** (A1, §1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21) | GRB in front; ViGEmBus |
+| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live 4 times.** A1 (§1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21). D1–D3 (§1.12), in daylight: exit 0 `moved`, turn filmed, but the sprint phase didn't sprint | GRB in front; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
@@ -408,8 +408,10 @@ option, not the default, and its drive step is this command.
 > The hem metric (§4) still needs light.
 
 > **Not yet verified:**
-> - **A judged pad run.** That means daylight, with the turn on film.
-> - **Sprint on the stick click** (inferred from common controller layouts). The night frames can't
+> - **A judged pad run.** That means daylight, with the turn on film. (Daylight and the turn: done,
+>   §1.12. A hem verdict still needs a baseline.)
+> - **Sprint on the stick click** (inferred from common controller layouts; §1.12: as sent, it
+>   didn't sprint). The night frames can't
 >   show it.
 > - ~~**Whether the bottom-fifth crop** keeps the foliage problem in check.~~ Foliage is handled by the
 >   coarse fingerprint of §1.11; the crop is only for the toasts.
@@ -611,6 +613,59 @@ recorded run. The scoring used scratch scripts that are not in the repo.
 >   on SylDesk. In calm scenes the bar sits at 0.08: between the not-moved runs' highest median
 >   under stress (0.035) and A1's 0.17.
 > - **The bottom-fifth crop** still applies to pad runs. Foliage no longer needs it.
+
+### 1.12 A daylight pad window (live, 2026-12-03, 16:57–16:59)
+
+**The setup.**
+- The maintainer asked for the window, and the hub granted it: up to 3 runs of
+  `run --script kilt-motion --input pad`, with no keys or mouse, nothing written to the install or
+  the saves, and no quit. The install was vanilla.
+- The maintainer launched GRB (pid 49816) for the window, and stood in daylight in a forest clearing
+  with ferns, in third person.
+- The tools matched main at `481411d`. `grb_drive_pad.py probe` found the bus, with no XInput slot
+  in use.
+- Each run waited for GRB to be in front (1.5 s for D1, 5 s for D2 and D3), then ran the 17.3 s
+  sequence with frames every 100 ms. Run folders: `live-pad-day\D1..D3` in the hub's notes folder
+  (outside the repo).
+
+> **Verified (live, SylDesk):**
+>
+> | Run | Exit | Ratio | by_phase | Phases (s) | Frames | Pad |
+> | --- | --- | ---: | --- | --- | ---: | --- |
+> | D1 | 0, `moved` | 5.72 | walk 1.63, sprint 8.37, turn 6.24 | 3.01 / 2.17 / 2.13 / 3.27 / 3.53 / 2.07 / 2.03 | 180 | plugged in 124 ms, unplugged |
+> | D2 | 0, `moved` | 3.92 | walk 1.07, sprint 4.03, turn 8.04 | 3.01 / 2.08 / 2.06 / 3.07 / 3.51 / 1.83 / 2.01 | 180 | 65 ms, unplugged |
+> | D3 | 0, `moved` | 9.51 | walk 2.35, sprint 10.15, turn 14.25 | 3.01 / 2.04 / 2.02 / 3.04 / 3.51 / 1.72 / 2.00 | 180 | 138 ms, unplugged |
+>
+> - **All three runs moved, by §1.11's check and by eye.** It is the first live use of that check.
+> - **Every run filmed its turn.** The `ops_ms` fix holds.
+> - **The guard never tripped,** and no XInput slot was in use afterwards. GRB was left running.
+> - **The picture starts to drift 414–478 ms after the stick goes forward** (A1 at night: 847 ms).
+>   The tool's fingerprint, compared with the frame 0.5 s earlier, measures it.
+> - **The operator was crouched** in every stand frame, and again after the turn (D1 frames 0028,
+>   0150–0179; D3 0029, 0144–0172, by eye). So "stand" was a crouch, and "walk" a crouched walk.
+> - **Sprint on LS did not happen.** The minimap scrolls under a fixed arrow at a fixed scale, so its
+>   shift is ground speed. A 56×56 patch was matched between frames 1 s apart. In px/s:
+>
+>   | Run | Stand | Walk | Stop | Sprint | Settle | Sprint ÷ walk |
+>   | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+>   | D1 | 0.04 | 2.2 | 0.04 | 1.83 | 0.01 | 0.83 |
+>   | D2 | 0.02 | 2.3 | 0.04 | 2.26 | 0.06 | 0.98 |
+>
+>   Stand, stop and settle read about 0, which checks the method. D3's matches are poor: ferns show
+>   through the semi-transparent minimap. The "sprint" moved at the walk's crouched pace, and the
+>   operator stayed crouched.
+> - **Why walk alone reads low** (1.07–2.35): the 0.4–0.5 s start-up, and a crouched pace. The whole
+>   run's call, with sprint and turn, is what decides `moved`.
+
+> **Inferred, not verified:**
+> - **Why LS didn't sprint.** GRB may want the click while the operator is already moving, or a click
+>   (a press and release) rather than a hold. Or crouch blocks it. `KILT_MOTION_PAD` sends the stick
+>   and LS in the same report, from a standstill, and holds both for 3 s.
+> - **What a fix needs.** "Stick held, then a click" can't be written today: each `pad:` token ends in
+>   a neutral report, which would stop the operator between tokens. That needs a way to chain
+>   reports without the neutral gap, then a live window to check it.
+> - **For the hem calibration:** a crouch changes how the kilt hangs. The calibration run should
+>   start with the operator standing, which today the maintainer has to set before "ready".
 
 ## 2. Capture
 

@@ -3534,7 +3534,8 @@ KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3
                "#turn mouse:500,0 wait:1200 mouse:-500,0 #settle2 wait:2000")
 # The same motion and phase names from the virtual pad (--input pad). Live 2026-12-03 (notes §1.8): the
 # left stick full forward walked, the right stick at 20000 for 0.8 s each way turned and came back.
-# Sprint as the left stick held forward with LS (the stick click) held: inferred, not yet seen live.
+# Sprint as the left stick held forward with LS (the stick click) held: live 2026-12-03 (notes §1.12) it
+# did NOT sprint (the minimap scrolled at the walk's pace; the operator was crouched). Phase name kept.
 KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 #sprint pad:ls=0,32767+LS:3000 "
                    "#settle wait:3500 #turn pad:rs=20000,0:800 pad:rs=-20000,0:800 #settle2 wait:2000")
 INPUTS = ("keys", "pad")
