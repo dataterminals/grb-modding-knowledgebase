@@ -8958,7 +8958,9 @@ tell that a repack came out right?
   raced in `OodleDllResolver`. Loading Oodle once up front fixed it.
 - **Headless ATK reads its compiled-in defaults,** not the GUI's `Settings.xml`. That file has
   `EnableCompression = False` and `CompressionRatio = 0`, and it was saved 25 minutes before the
-  S1 GUI repack. A forge repack copies containers verbatim, so neither setting touches it.
+  S1 GUI repack, so that repack ran under them. A forge repack copies containers verbatim, so
+  neither setting touches it. Later the same day the maintainer chose to turn compression back on
+  (`True`, `1`); the notes record this as decision point 4, resolved.
 - **ATK's index constants.** `ForgeEntry`'s info record (192 bytes) holds, after `Name`:
   `SCCStatusData` `+172`, `MetaFileKey` `+176`, `SCCStatusAttributes` `+184`, `IsHidden` `+188`.
   - Every record of every ATK-built forge here has `2, 2, 1`: the GUI's and ours, seven forges'
@@ -8995,8 +8997,10 @@ The notes page lists seven decision points. Among them:
 - whether a harness may ever write a live forge (today: never, no override);
 - which engine the harness uses;
 - how put-in files are numbered, so the tie order is determined;
-- the GUI's compression settings;
 - how strict the harness's check is.
+
+The GUI's compression settings were point 4. The maintainer resolved it on 2026-12-03 by turning
+compression back on.
 
 ### Files
 [`tools/atk_repack.py`](../tools/atk_repack.py) (new) and

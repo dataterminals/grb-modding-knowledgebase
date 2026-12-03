@@ -53,7 +53,9 @@ launch.
   - ATK's Oodle loader isn't thread-safe. A cold repack of a big folder failed once, so the tool
     now loads Oodle first.
   - Headless, ATK runs on its compiled-in setting defaults, not the GUI's `Settings.xml`.
-  - The maintainer's `Settings.xml` has `EnableCompression = False` and `CompressionRatio = 0`.
+  - The maintainer's `Settings.xml` had `EnableCompression = False` and `CompressionRatio = 0`
+    when the S1 GUI repack ran. The maintainer has since turned compression back on (decision
+    point 4, resolved 2026-12-03).
   - ATK writes `SCCStatusData = 2`, `SCCStatusAttributes = 2` and `IsHidden = 1` into every index
     record. Ubisoft's forges carry `4`, `4` and `0`.
 
@@ -321,14 +323,15 @@ that share a number keep whatever order the bag gave. Observed:
     while the 117-entry forge (one chunk) went through. Loading Oodle once up front fixed it.
   - *Inferred:* the GUI can hit it too, if a large repack is the first thing to use Oodle after
     ATK starts. A retry would succeed, because the winning thread leaves the flag set.
-- **The GUI's own settings.** `E:\Anvil Toolkit\Settings.xml` is dated 2026-12-03 11:01 local
+- **The GUI's own settings.** `E:\Anvil Toolkit\Settings.xml` was dated 2026-12-03 11:01 local
   time, 25 minutes before the S1 GUI repack: that ran at 11:26 local, and the forges' `TimeStamp`
-  is 16:26:23 UTC. So the S1 repack ran with these settings. They are `EnableCompression = False`
+  is 16:26:23 UTC. So **the S1 GUI repack ran under the old settings**, `EnableCompression = False`
   and `CompressionRatio = 0`. Either one alone
   makes ATK write uncompressed blocks: `Oodle.Compress` keeps its output only when it is smaller
-  than `ratio × input`. This doesn't touch a forge repack. It does touch any GUI `.data` write: a
-  mesh or texture import, a `.data` repack. The KB's advice is compression on (docs/02,
-  "Compression"). Not changed here; it's a decision point below.
+  than `ratio × input`. This doesn't touch a forge repack, so the S1 forges are unaffected. It does
+  touch any GUI `.data` write: a mesh or texture import, a `.data` repack. The KB's advice is
+  compression on (docs/02, "Compression"). **Since changed:** the maintainer turned compression
+  back on later on 2026-12-03 (decision point 4, resolved).
 - **ATK's own index constants.** ATK's `ForgeEntry` reads four fields after `Name`:
   `SCCStatusData` (`+172`), `MetaFileKey` (`+176`), `SCCStatusAttributes` (`+184`) and `IsHidden`
   (`+188`). It also reads two int32s at `+28` and `+32` and discards them.
@@ -410,9 +413,17 @@ These are written down, not decided.
    text after `_-_`), so a harness could give new entries numbers of their own and make ATK's
    order fully determined. That changes the path hash, which the game is inferred to ignore. Or
    keep `1_-_` and accept the varying order, or use `pinned`.
-4. **The GUI's compression settings.** Turn `EnableCompression` back on and `CompressionRatio`
-   back to 1, or leave them as they are on purpose? This matters for GUI `.data` writes, not for
-   forge repacks.
+4. **The GUI's compression settings. Resolved, the maintainer's choice, 2026-12-03:** "turn
+   compression back on in ATK".
+   - The hub session edited `E:\Anvil Toolkit\Settings.xml` with ATK closed: `EnableCompression =
+     True` and `CompressionRatio = 1`, the `dll.config` defaults.
+   - The pre-change copy is `D:\GRB_Backups\atk-settings\Settings.xml.2026-12-03_before-compression-on`,
+     SHA-256 `FB0D65A3…5067`.
+   - *Verified (read-only, after the change):* the file reads `True` and `1`. Against the backup,
+     only those two lines differ. Both copies are UTF-16 LE with a BOM and 55 CRLF line endings.
+     The backup's hash matches.
+   - The S1 GUI repack ran under the old settings (`False`, `0`). A forge repack copies containers
+     verbatim, so that doesn't change the S1 forges. GUI `.data` writes from now on compress.
 5. **Where Oodle comes from.** By default the tool finds `oo2core_7_win64.dll` in the GRB install:
    a read of the install, loading a DLL. Alternatively, keep a hash-checked copy beside the
    harness. These runs used a copy, `ABC990AA…BDEF`, identical in three earlier sessions' scratch
