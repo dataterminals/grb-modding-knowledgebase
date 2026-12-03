@@ -145,8 +145,8 @@ Absorbed: spncryn's BuildTable tutorial (`#help-with-mods`, 684 messages), Teneb
 3. **What `1377104419531` is.** It's the mesh jur3uk's reticle fix points at, and participants imply the T5XI sliced mesh. Resolve it against `DataPC.forge`.
 4. **Dirt round-trip.** Export → re-import a vanilla LOD0 and a modded LOD0 through ATK, then diff the three colour streams before and after. This tests whether jur3uk's "paint black" and Shadadi_'s "re-import unedited" land on the same data ([`docs/16`](../docs/16-gear-colour-camo-and-dirt.md#where-they-contradict-each-other)).
 5. **`Layer2-Detail2/3/5-Color`.** Search the solid-colour tables for the precomputed CRC32s (`2328411128`, `750760012`, `1332708726`) to confirm the parameter names. Map which `VAR_*_solidColor_*` Index is primary in each slot.
-6. **A third DB hex dump decoded by tool, not eye.** Run a `GR_WeaponDBEntry` through the DB walker and confirm the `CompatibleAttachmentSet` layout and per-category counts ([`hex-item-swaps.md`](../reference/hex-item-swaps.md#what-the-bytes-are-verified-2026-11-30)).
-7. **Tenebrae's DB-as-XML zip** (`1423456750438191154`) — a lane 4 lead. Compare it with `db_inspect.py`'s decoding.
+6. ~~**A third DB hex dump decoded by tool, not eye.**~~ **DONE 2026-12-03.** All 270 `GR_WeaponDBEntry` records walked: 2,430 `CompatibleAttachmentSet`s parse with 0 failures, 9 per weapon, position = category (Barrel … UnderBarrel, then an empty 9th). The Scout's 1/3/7/17 are among its counts ([`weapon-stats.md`](../reference/weapon-stats.md#attachment-sets--lane-1s-check-6)).
+7. ~~**Tenebrae's DB-as-XML zip**~~ **DONE 2026-12-03.** ATK-stamped XML of the AK47 and M4A1 records plus the container's entry index. Both records match today's vanilla bytes field for field, and ATK's hash list names 158 of 171 hashed fields (`v_iRateOfFire`, `v_iOptimalDamage_Pivot`, `v_fReloadDuration` …) ([`weapon-stats.md`](../reference/weapon-stats.md#how-we-know-the-names-check-7)).
 
 ### ~~The one test worth doing before more reading~~ — ANSWERED 2026-09-16, at ATK's repack
 

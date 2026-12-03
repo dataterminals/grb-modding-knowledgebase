@@ -128,6 +128,8 @@ u8 | local ID 0xF8000019    | CompatibleAttachmentSet | count = 1   | Handle: u8
 - **Swapping** an attachment (Tenebrae's trigger, Umbra1-1's suppressor) overwrites one Handle's 8 ID bytes. The file size doesn't change.
 - **Adding** an option (Tenebrae's scope tutorial, [`weapon-attachments.md`](weapon-attachments.md)) bumps the set's `count` by one and inserts a 9-byte Handle at the set's end. His "look backwards until `[##] 00 00 F8`" finds the set's header (its `0xF80000nn` local ID). The "first string after this" is the class hash, followed by the count he increments. The "ID string `[00 ## ## ## ## ## ## 00 00]`" is the Handle encoding: a `00` byte plus the 8-byte ID. It is also, byte for byte, the first 9 bytes of the attachment's own file (`FileHeader` + ID), which is why copying "byte 00 until byte 08" works. Inserting bytes changes the record's length. That this survives repack is field-proven by everyone who has followed the tutorial.
 
+A DB walk over all 270 weapons confirms this set layout: 2,430 sets, 9 per weapon, with position giving the category. The rest of the weapon record (fire rate, damage, reload, calibre, magazines, trigger IDs) is mapped in [`weapon-stats.md`](weapon-stats.md#attachment-sets--lane-1s-check-6).
+
 ## Variant C — re-identify a resource (animation swaps)
 
 > **Source:** *Tier 1 Imports* `#mod-tutorials`, **spncryn**, animation-swap tutorial, thread `1382120711602307112` (2025-06-10, 68 messages through 2026-10-06), with the step screenshots at `1382123356144402573` and `1382124289674711170`. The example mod is spncryn's *Moar Takedowns* (thread `1330333206930522274`).

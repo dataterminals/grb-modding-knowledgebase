@@ -8787,3 +8787,119 @@ here in our own words; no code is copied.
 `meta/coverage-map.md`, `meta/textbook-outline.md`, `reference/buildtable-xml.md`,
 `meta/next-session.md` (lane 1's check 2 only), and this entry. `linkcheck.py` reports 0 problems.
 The probe scripts and the decompile stay in the session scratch.
+
+---
+
+## Entry — 2026-12-03 — Weapon stats (G5): `GR_WeaponDBEntry` field-mapped and named, lane 1's checks 6 and 7 closed
+
+**Question.** Coverage-map row G5 was "mentioned": the forum's weapon-stat edits were hex folklore
+(offsets, "96 45", "the number before damage"). Can the offsets be confirmed by tool, the fields
+named, and the community's claims sorted into verified, field-reported and wrong?
+
+**Sources.** *Tier 1 Imports* `#mod-tutorials`, read in full, replies and screenshots included:
+- White IVORson's stat-hex thread `1343727167598759976`: 705 messages, 2025-02-24 → 2026-10-23.
+  Key replies: Stewart `1344793816904765511` (UI fire rate), `1344805616635482132` (reload is a
+  float), `1345010254773092472` (damage at `1E7`); Nemesis `1348802062057603094` (reload "in the
+  7C0 or 7D0 line"); KrautFritz `1402637239367766056` (fire rate), `1453480326473978018` (big
+  magazines add recoil), `1453688344700649482` (the "Gauss entries"); Neurosaboteur
+  `1403585192593068034` (4AC damage at `173`); AZER0 `1505265661809659954` (magazine capacity).
+- Duke of Shao's M110 trigger swap `1302752877529534575` (33 messages) and hex primer
+  `1302753691023052832` (6 messages).
+- Tenebrae's DB-as-XML zip `1423456750438191154` (6 messages plus `DB_files.zip`, 1,004,358 B,
+  SHA-256 `7c4e90c6…6cda`). It was saved to its own scratch folder and read only in memory
+  (`zipfile`, Python `-I`); nothing in it was run or extracted.
+
+**Method (SylDesk, offline).**
+- **Data.** The staged vanilla patch DB from 2026-11-30: post-2026-10-08 update, 61,462 records,
+  copied to scratch and hash-checked against the staging copy. The staging folder was not touched.
+- **Extraction.** Every weapon-related type was extracted ATK-style (`00` FileHeader + payload)
+  with `db_inspect.records()` and the game's own Oodle DLL.
+- **Survey.** Scratch scripts located fields by anchors (context IDs, handle types, class CRC32s)
+  rather than fixed offsets, because the 270 weapons come in 205 sizes.
+- **Diffs.** `tools/db_inspect.py --diff` ran on `GR_BulletDBEntry`, `ProjectileGeneratorDBEntry`
+  and `DBAmmoType` pairs, with a byte-run diff alongside.
+- **XML alignment.** A scratch aligner walked the XML's typed leaves in order and found each value
+  in today's bytes.
+- **Names.** The XML's hashed names were resolved by CRC32 over ATK 1.3.1's name dictionary
+  (`tools/atk_hashes.py`).
+- **Type codes.** ATK's `PropertyRegistry` was decompiled (ilspycmd) for the dynamic-property
+  type codes.
+
+### VERIFIED (tool output on the vanilla DB)
+- **Damage** is `v_iOptimalDamage_Pivot`, a `ContextualValue_U32`.
+  - Its default is written **after** its three variations (`IsInPVP`, `IsInRaid_IsBossFight`,
+    `IsInFFA`). It sits at `0x1E7` in 179 weapons and `0x173` in 25; it was found in 211 of 270.
+  - Width: `u32`. The variation tag is `0x00070000`, which is `Unsigned_32` in ATK's
+    `PropertyRegistry`, and the XML says `Unsigned32`. Vanilla range 15–180.
+  - The "number before damage" (`0x1E3`) is the FFA override.
+- **Fire rate** is the `u16` `v_iRateOfFire` at `0x0E` in all 270 records. The gunsmith's fire
+  rate is a different float, equal to it in 180 of 222 weapons.
+- **"96 45"** is the upper half of the float `00 00 96 45` = 4800.0. It is written into
+  `v_fAdjustementVariable_Pivot`, a 10-float array: slots 1–4 and 7–8 are the gunsmith bars the
+  community labels accuracy, handling, range, displayed fire rate, mobility and recoil.
+- **Reload** is `v_fReloadDuration`, the float right after the **last** `GR_BulletDBEntry` handle.
+  The handle array is a `u32` count plus handles; the count matches the handles in 269/269.
+  Marksman rifles carry two bullets, so "the float after the bullet ID" misreads on them.
+- **Zero/drop** (silasinator) are `v_fOptimalRange_Pivot` and `v_f0Range_Pivot`. The "speed"
+  float is `v_fMuzzleVelocity_Pivot`; its game-mode variation is ×1.2 in 159 of 203.
+- **Calibre and magazines.**
+  - Calibre is the `v_AmmoTypeDB` handle. The six player calibres share their high ID bytes.
+    Wildcard_Luke's chart is exact.
+  - `DBAmmoType` holds a `u16` at `0x38`: 9mm 250, .45 300, 5.56 350, 7.62 350, .308 120,
+    12g 100.
+  - Magazine capacity is a `u16` at `0x8D` in the 39 records of 161 bytes.
+- **`CompatibleAttachmentSet` (check 6).** 2,430 sets parse with 0 failures, 9 per weapon. In 267
+  of 270 the order is Barrel, Magazine, Muzzle, Rail, Scope, Stock, Trigger, UnderBarrel, then an
+  empty 9th. The trigger IDs `…78/7A/7C/7D 7F 55 D4 2F` are `Single_Burst3`, `Single_Single`,
+  `FullAuto_Burst3` and `FullAuto_Single`.
+- **`GR_BulletDBEntry` is cosmetic.** The 29 bases are tracer `TrailFXPack`s plus shell-casing FX;
+  the 60 children are only a shell-FX handle. The one exception, `Ammo_SNIPER_BASE_MarksmanSkill`,
+  carries a `StatModulation`. Outside raid-boss fights: damage +200, penetration capital +100000
+  ×2, recoil energy ×1.7. In them: damage +500, range +100, armour penetration +100 ×2.
+- **Tenebrae's XML (check 7).**
+  - Names: ATK's dictionary resolves 158 of 171 hashed names, and every resolved prefix agrees with
+    its leaf type.
+  - Order: the AK47 and M4A1 records align with today's bytes leaf for leaf (160 and 191 non-zero
+    leaves; 3 explained misses each). So their values have not changed since 2025-10.
+  - Index: the container XML is `AllEntries` only. 48,966 of its 77,606 references are records in
+    our patch DB; 28,352 point outside it.
+- **Posted files.**
+  - ajaxf50's P320 is byte-identical to vanilla.
+  - Duke of Shao's M110 offsets are still exact.
+  - White IVORson's MPX, AZER0's MK17_CQC and Siki3110's re-points are diffed field by field in
+    `weapon-stats.md`.
+
+### FIELD-REPORTED (not tested here)
+- What each edit does in game: damage, fire rate, zero/drop, reload, ADS speed, aim sensitivity,
+  sound radius, calibre swap.
+- That the "96 45" slots change only the gunsmith display (sirnicholas0, Tenebrae, goodguyblitz).
+- That magazines are shared between weapons (KrautFritz).
+
+### INFERRED
+- The `_Pivot` fields replaced older plain copies (`v_iOptimalDamage` 42 vs `…_Pivot` 30 on the
+  AK47). Evidence: flags named `m_bNeedPostDeprecate*Pivot`, and every effective community edit
+  touches a pivot field or the fire rate.
+- Re-pointing a bullet changes only tracer and casing look, plus the marksman bonus.
+- Launcher damage lives in `GR_DBExplosionParams`.
+
+### Contradictions recorded (in `weapon-stats.md`)
+- Duke of Shao labels `7C` "semi/burst"; it is `FullAuto_Burst3`.
+- Mauricio M's 416 recipe (`7D` → `7C`) runs backwards against vanilla.
+- Mauricio M's "reload" at `0x251` is the muzzle-velocity variation.
+- Damage: byte vs `u32`.
+- Tenebrae's ATK-stamped XML of DB records vs docs/14 §2's finding that no ATK class writes DB
+  records as XML. Both can be true; the code path is open.
+
+### Tool follow-ups (not fixed; `tools/` left alone)
+- `db_inspect.py --diff` reports only float-plausible fields, so integer and ID edits vanish: a
+  posted MP7 differs in 19 bytes with 0 fields listed, and `DBAmmoType` in 6 bytes with 0.
+- It shows the `u16` fire rate at `0x0E` as a float at `@13`.
+- It can't compare two weapons, since `GR_WeaponDBEntry` comes in 205 sizes.
+- A weapon-aware walker should locate fields by anchors as `weapon-stats.md` does: the context IDs,
+  the UI-config handle, the last bullet handle.
+
+### Files
+`reference/weapon-stats.md` (new); one paragraph in `reference/hex-item-swaps.md`;
+`reference/community-tutorials.md` (four rows absorbed, inventory and next picks trimmed);
+`meta/coverage-map.md` (G5 and its ranking row); `meta/next-session.md` (lane 1 checks 6 and 7
+only); this entry. The scratch scripts and the zip stay in the session's scratch folder.
