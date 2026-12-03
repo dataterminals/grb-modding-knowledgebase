@@ -9165,6 +9165,12 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   - The selftest checks the default, the shipped specs and a run with no `ready_timeout`:
     346/346. **Inferred:** 60 s and 45 s fit one morning's numbers, and a slower machine or
     relay may need more.
+  - Part A's run A1 otherwise ran all 7 phases, and the pad plugged and unplugged cleanly. A layer 2
+    bug (`ops_ms` didn't count pad holds) cut its frame burst mid-sprint; it's fixed on layer 2's
+    branch. Part B's fake activation with GRB in the background moved nothing, though GRB showed
+    its "Input device connected" toast.
+  - Night hurts only layer 2's frame checks. The verdict is layer 3's memory reading, so a
+    brightness guard belongs in layer 2, and `s1a-pad`'s cue asks for daylight meanwhile.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;

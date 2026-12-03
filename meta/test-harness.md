@@ -701,6 +701,22 @@ windows' results are below).
     front). The pad goes neutral, then is unplugged, on every exit. On pad runs the motion check
     drops the bottom fifth of the frame, which takes out both toasts. Its selftest is
     `--no-window` 21/21 plus 1 skip, with a stand-in pad.
+  - **Its first live window, Part A and Part B, 2026-12-03, as the hub relayed it:**
+    - Run A1 ran all 7 phases, and the pad plugged and unplugged cleanly.
+    - Its `did_not_arrive` was a false negative, 1.84 at night: the frames show a walk and a sprint.
+    - A layer 2 bug cut the frame burst mid-sprint (`ops_ms` didn't count pad holds). It's fixed on
+      layer 2's branch, for a follow-up merge.
+    - Layer 3's sample missed the run: the cue reached the maintainer about 29 s late, a
+      fresh-launch locate took 30.9 s, and a 30 s fallback started the drive first. The ready wait
+      is now 60 s ([§11](#11-the-orchestrator-one-test-end-to-end)).
+    - Part B posted fake activation to GRB in the background, and the character didn't move. GRB
+      did show its "Input device connected" toast, which a plain background run never does. The
+      cursor was never clipped.
+  - **Darkness touches only the frames.** At night, layer 2's `did_not_arrive` and its camera metric
+    can't judge. The orchestrator's verdict is layer 3's memory reading, which needs no light, and
+    a `did_not_arrive` exit still gets the standing median over the phases reached. So a
+    brightness guard belongs in layer 2's frame checks, where a dark burst could say
+    "indeterminate", not in the orchestrator. Until then, `s1a-pad`'s cue asks for daylight.
 
   **Consequence:** a scripted S1a is possible, with GRB in front and the maintainer hands-off for
   about a minute. It is written as an option,
