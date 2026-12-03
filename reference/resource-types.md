@@ -16,7 +16,19 @@ Typed resources are what live inside `.data` containers (see [`docs/03-data-and-
 | **SoftBodySettings** | 192 B, in every cloth container beside the `Cloth`. | Bytes only. | ⚠️ bytes only |
 | **MeshShape** | Collision mesh with a Havok tagfile bounding tree; see [`havok-meshshape.md`](havok-meshshape.md). | Bytes only. | ⚠️ bytes only |
 | **FacialSolverData** | Facial-animation solver data. | supported (1.3.0) | ✅ |
-| **HairMesh** | Hair geometry (preview re-added in 1.3.1). | Mesh Viewer preview | ✅ |
+| **HairMesh** | Hair geometry. ATK's class is a `Mesh` subclass (preview re-added in 1.3.1, for Unity and Syndicate). | ⚠️ **not for GRB**: `HairMesh.SupportedGames` is {Unity, Syndicate}. For GRB a double-click hands the file to Windows: no Mesh Viewer, no export. Even in its own games ATK only previews hair (Export and Replace are hidden). | ❌ none in ATK's GRB file list |
+
+> **Verified (ATK 1.3.1 decompile, and checked by reflection on the loaded `AnvilToolkit.dll`, 2026-12-03):**
+> - `HairMesh` declares its own `SupportedGames`, {Unity, Syndicate}, which hides `Mesh`'s list (14 games, GRB among them).
+> - `FileHandler.ProcessFile` fetches the `SupportedGames` field by name from the resource's class, and reflection returns `HairMesh`'s own list.
+> - When the active game isn't in that list, `ProcessFile` calls `HandleSchemaXML` instead of the Mesh Viewer. With no GRB schema (see [`docs/11`](../docs/11-cloth-and-physics.md#the-tooling-gap-why-it-cant-be-used-right-now)), `HandleSchemaXML` passes the file to the Windows shell (`OpenInExplorer.OpenFile`, `ShellExecute`).
+> - The Mesh Viewer itself collapses *Export* and *Replace* for a hair mesh (`MeshViewer`'s context menu, `MeshFrame.IsHairMesh`).
+>
+> **Verified (ATK's own GRB file list, offline):** `E:\Anvil Toolkit\Lists\GhostReconBreakpoint.gfl` (SylDesk's ATK; file dated 2025-10-20) stores one record per resource with its type id. It holds **1,053,342 resources over 1,852 type ids**, the same type count as the 2026-09-16 census of SylG5's install. **None** has `HairMesh`'s id `0x7E6BE629`.
+>
+> **Inferred:**
+> - GRB ships no `HairMesh`. The list is ATK's author's, built from one GRB version, and keeps one record per ID.
+> - GRB's hair is drawn by ordinary `Mesh` resources, as the hair mods' LOD0 Mesh-ID swaps imply ([`buildtable-xml.md`](buildtable-xml.md#where-practitioners-disagree-recorded-not-resolved), point 4).
 
 ## Textures & materials
 
@@ -34,7 +46,13 @@ Typed resources are what live inside `.data` containers (see [`docs/03-data-and-
 | **BuildTable** | Node graph assembling an entity/item from parts, meshes, materials, properties — references other resources by ID. | XML export/import; generate from Mesh Viewer | ✅ |
 | **EntityBuilder** | Entity assembly definition. | XML export/import | ✅ |
 | **EntityGroupBuilder** | Group of entities. | XML export/import | ✅ (Anvil-wide) |
-| **LODSelector** | Chooses LOD by distance/criteria. | (resolved/handled) | ✅ (Anvil-wide) |
+| **LODSelector** | Groups an object's LOD meshes and picks one by distance. GRB's has 8 LOD slots. | ⚠️ **not for GRB**: `LODSelector.SupportedGames` is nine AC games (AC2 to Syndicate). No XML and no viewer: a double-click hands the file to Windows. ATK repacks it as bytes. GRB's layout is this KB's own ([`notes-entities`](../meta/notes-entities.md#lodselector), `grw_entities.py`). | ⚠️ bytes only; 23,462 in ATK's GRB file list |
+
+> **Verified (ATK 1.3.1 decompile, and checked by reflection, 2026-12-03):** `LODSelector.SupportedGames` is AC2, Brotherhood, Revelations, AC3, AC3Remastered, BlackFlag, Rogue, Unity and Syndicate. For any other game its `Read` throws, catches the throw and marks the resource `Failed`; its `Write` does the same but only prints the message. The 2026-09-17 sweep saw exactly that on GRB's: `Failed=True`, every LOD null, and `WriteXml` then failing with a `NullReferenceException` (research log, 2026-09-17). In the GUI, `FileHandler.ProcessFile` sends the gated type to `HandleSchemaXML`, which for GRB passes the file to the Windows shell. Even ungated, ATK's reader models **five** LOD slots and per-game flag tails for the AC games only. GRB's layout has **eight** descriptors and a seven-byte flag run ([`notes-entities`](../meta/notes-entities.md#lodselector), 239 twins).
+>
+> **Verified in game (research log 2026-10-10 fourth; coverage map row B3):** ATK-repacked forges carrying this KB's own edited and transplanted `LODSelector`s load, and the tent's edited LOD0 drew the new mesh (W3).
+>
+> **Verified (ATK's GRB file list, offline, 2026-12-03):** 23,462 `LODSelector` records (`0x51DC6B80`), most of them in world-map forges (MaungaNui 9,749, Darkwood 3,693, Golem 2,989) and 6,763 in `DataPC`.
 
 ## Localization & UI
 

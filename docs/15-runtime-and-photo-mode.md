@@ -73,12 +73,20 @@ ACTIVITY_SPECTATE
 
 Type `#3683486083` is **`PhoenixData`**, the UI records' type (CRC32 of the name, checked 2026-12-01).
 
+> **Verified (2026-12-03, offline):** ATK 1.3.1 has no reader for `PhoenixData`. Neither its
+> 322-class registry nor any of its decompiled source names the type or its id, so ATK knows the
+> name only through its CRC32 dictionary. ATK's own GRB file list (`Lists\GhostReconBreakpoint.gfl`)
+> counts 4,916 `PhoenixData` records: 4,907 in `DataPC_extra` and 9 in `DataPC_extra_patch_01`
+> (the list file is dated 2025-10-20, before the 2026-10-08 update; SylDesk's post-update patch
+> holds 68, research log 2026-12-01 second).
+
 > **Inferred:**
 > - The icon names suggest four photo-mode tabs: Camera, Effects, Shutter and World Settings.
 > - `Entity_ObserverCamera` may be the camera entity that photo mode or spectating drives.
 > - No record is named for photo-mode camera limits. If the range limit and collision are
 >   data-driven, they sit inside a record named for something else.
-> - The name of type `#3683486083` is unresolved. It is clearly a UI widget type.
+>
+> *(Until 2026-12-01 this list also called type `#3683486083`'s name unresolved. It is `PhoenixData`.)*
 
 ## Plan: "unchained" vanilla photo mode first
 
@@ -106,7 +114,22 @@ Constraints, because the goal is a public release:
 **A data-side alternative for poses:** write a static pose into an emote's `Animation` clip, so that
 triggering the emote plays the pose. Animation clips have already been edited in place by mods
 installed on SylG5 ([`install-edit-classes.md`](../reference/install-edit-classes.md): 22 clips). The `Animation`
-binary format is not decoded here yet; ATK's source is where to start.
+binary format is not decoded here yet, and **ATK does not read GRB animations**: mods that edit
+clips work on the bytes, not through ATK's reader.
+
+> **Verified (ATK 1.3.1, decompiled and checked by reflection, 2026-12-03):**
+> - ATK has an `Animation` class with a binary reader, a writer and XML both ways, but its
+>   `SupportedGames` list is **empty**. Its `Read` throws for every game, GRB included, and marks the
+>   resource `Failed`.
+> - In the GUI, `FileHandler.ProcessFile` sends `Animation` to `HandleSchemaXML`, which passes any
+>   file with the `Animation` extension to the Windows shell before it even looks for a schema.
+> - The reader has one layout with no per-game branches, and the source doesn't say which game it
+>   was written for.
+> - ATK's own GRB file list (`Lists\GhostReconBreakpoint.gfl`) counts 23,039 `Animation` records
+>   (`0x0FA3067F`), 21,333 of them in `DataPC`.
+>
+> **Inferred:** that reader's layout is a lead for GRB's format, not a description of it. Holding it
+> against one GRB clip's bytes is the first step ([coverage map](../meta/coverage-map.md), row F1).
 
 ## Recon recipe (Phase 0)
 
