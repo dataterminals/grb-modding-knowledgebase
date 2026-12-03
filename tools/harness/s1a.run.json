@@ -1,0 +1,31 @@
+{
+ "contract": 1,
+ "label": "S1a",
+ "lane": "2A",
+ "machine": "SylDesk",
+ "about": "Lane 2A, STEP 1, test S1a. It asks whether a kilt cloth with reversed gravity makes the hem ride up or float (rides up = the modified cloth took effect) or hang normally. A hang at the splash or during the load is itself an answer, and the verdict says so before any probe value.",
+ "hooks": "lane2a-s1.hooks.json",
+ "refs": null,
+ "repack": null,
+ "launch": "steam",
+ "until": "world",
+ "watch_minutes": 30,
+ "in_world": {
+  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"], "optional": true,
+            "ready_file": true, "ready_timeout": 45,
+            "cue_before": "Stand still in third person with the kilt on. No walking, no crouching, until the harness says you may move (about a minute).",
+            "cue_after": "Probe done: you may move. The harness quits the game next.",
+            "note": "Layer 3. Locating the kilt took 12-22 s live before sampling starts; then 40 s of samples. No drive: layer 2's injected input moved the character in only 2 of 6 live runs (2026-12-03) and the maintainer won't keep GRB in front, so the maintainer stands still on cue, which the hub relays from the run's stderr. With no drive the whole-run median decides, and standing still makes it the standing median. Bound: --seconds + 60."}
+ },
+ "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"], "optional": true, "bound": 120,
+         "fallback": "maintainer",
+         "note": "Layer 2's quit: posts WM_CLOSE, needs no focus. Live 2026-12-03: GRB exited in 3.0 s, no dialog, no confirm key. Exit 0 means the game exited; otherwise the maintainer is asked to quit and layer 1 watches for the exit."},
+ "end_wait_minutes": 10,
+ "verdict": {
+  "source": "grb_memprobe.py",
+  "path": "stats.ratio_to_rest.median",
+  "rules": [{"le": 0.3, "say": "rides-up"}, {"ge": 0.6, "say": "hangs-normally"}],
+  "else": "unclear",
+  "note": "S1a has no drive, so the whole-run median decides, and with the maintainer standing still on cue it is a standing median. No cross-check and no segments: both read layer 2's drive, which only the pad option (s1a-pad.run.json) has. Vanilla ratio_to_rest, median (p10-p90), female kilt, rest drop 0.5875 m, reported by layer 3, human-driven vanilla; provisional until a kilt-motion calibration run: idle 0.758 (0.757-0.760); walking 0.836 (0.721-0.893), min 0.512; crouch held 0.303; standing after moving 0.970. Vanilla standing never went below 0.75, so hangs-normally at 0.6 leaves room. A held crouch (0.30) sits on the rides-up line, so kilt-motion has no crouch. About one sample in 800 is a single-frame spike: medians only, never a min or max on its own."
+ }
+}
