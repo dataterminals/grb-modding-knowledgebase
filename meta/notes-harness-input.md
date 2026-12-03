@@ -2,7 +2,7 @@
 
 Working notes for layer 2 of the test harness: how a script can press keys in GRB, grab its
 frames, tell which screen it is on, and turn a burst of frames into a number for the lane 2A kilt
-test ([STEP 1](next-session.md#step-1--the-prerequisite-fork-still-un-run): does a kilt cloth with
+test ([STEP 1](next-session.md#step-1--the-prerequisite-fork): does a kilt cloth with
 reversed gravity make the hem ride up?). The tool is [`tools/grb_drive.py`](../tools/grb_drive.py);
 its docstring has the full usage. The harness design page, [`test-harness.md`](test-harness.md), belongs to layer 1
 and is not edited here. Its §4 recon plan is what the live part below follows.

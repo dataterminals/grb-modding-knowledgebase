@@ -9741,3 +9741,82 @@ The hub granted a third window against the same GRB (pid 50792). Details are in
   lightning (brightness 2 → 56 → 43 → 35 → 2). Every other frame stays at the standing level.
 - **Inferred:** movement needs the real foreground or real keyboard focus. The motion check needs a
   median, or a brightness-normalized measure, to survive flashes.
+
+## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
+
+**Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.
+Both families' kilt cloths get gravity `(0,0,+10)` in all 8 places per cloth, as new entries in
+both patch forges with their prefetch records. Then GRB launches, and the hem is read live.
+
+**Sources and method (SylDesk, live).**
+- **The grant.** The maintainer said "run STEP 1 through the harness", then "Go".
+- **The run.** The hub ran `python tools/grb_harness.py run tools/harness/s1a.run.json` from `main`
+  at 913a584, using the self-paced spec: the maintainer stood still in third person with the kilt
+  on. The put-in copied the forges saved in `S1_repacked\` (no ATK).
+- **The probe, run by hand.** The orchestrator's in-world step never ran, because the launch watch
+  never reached `world?` (harness findings below). So the hub ran layer 3's probe by hand, with the
+  spec's arguments plus the pid: `grb_memprobe.py kilt --pid 54096 --seconds 40 --hz 10`.
+
+### VERIFIED (live, SylDesk)
+- **S1 was in.** `check launch` at 15:59:19–22 found both forges at the S1 hashes, `69B41D46…5BA5`
+  and `EBAFF45E…7AB4`. Both were IN SYNC with their unpack folders, at 2,411 and 117 entries.
+- **GRB loaded into the world with S1 in.** No hang at the splash or the load, and Windows never
+  reported the game not responding.
+  - The watch saw splash at +10.1 s, boot at +18.4 s, `menu?` at +55.1 s (568.9 MB read), and
+    loading from +61.5 s.
+  - The maintainer reported being in the game and standing still.
+  - This is the first kilt cloth override that reached the world. The 2026-10-09 attempt froze on
+    `clothwrap.py`'s old header bug, and July's hang is better explained by that same bug.
+- **The kilt hung normally.**
+  - **Locate:** 27.73 s through `vtable:slot0` (ChangeList 7793716). The `female0` fingerprint
+    matched: `FTP_Pants_Tactical_Kilt` LOD0, 262 particles, rigid 1.0. There were five live
+    buffers, in two cloth instances of 120 and 262 particles.
+  - **Samples:** 16:04:40.7–16:05:20.7, 400 of 400 valid, none reseated or lost.
+  - **`ratio_to_rest`:** median 0.9533 (p10 0.9484, p90 0.961, min 0.9404, max 0.9654). The hem
+    drop's median was 0.5601 m, against a rest drop of 0.5875 m.
+  - **Verdict, by the spec's rule** (≤ 0.3 rides-up, ≥ 0.6 hangs-normally): **hangs-normally.** The
+    reading sits in vanilla's standing-after-moving range (0.95–0.97). It shows no partial effect
+    either: a working flip would put the hem near or above the waist.
+- **The install is back to vanilla.**
+  - At 16:05:29 the watch killed GRB, 8.3 s after the samples ended (harness findings below).
+  - The take-out ran in 11.3 s.
+  - `check end` (16:05:42–45) found both forges at `754F960E…8D75` and `FDC8EF01…84CC`, and both
+    PrefetchInfos at `A3CCBF46…20B3` and `EC888557…1A14`. Both were IN SYNC, at 2,409 and 115
+    entries.
+
+### INFERRED
+- **This is the staging README's "Loads, no visible change" row.** Two explanations fit, and this
+  run can't tell them apart:
+  - gravity is not a field the runtime simulation uses;
+  - the game never read our copy of the cloth.
+
+  E1 can't separate them either, so S1b and E1 stay off; both were gated on the hem riding up. The
+  README's next step for this row is the MaxDistance or wrap-collapse ideas in
+  [`next-session.md`](next-session.md).
+- **A memory read might separate them.** The live cloth-instance object, or what it points to, may
+  hold the asset's gravity, or bytes in which S1 differs from vanilla. On a future S1 launch, those
+  would show whether our copy was read. Layer 3 has been asked whether that's feasible offline.
+
+### Harness findings (verified)
+- **Store Python hides the run folder from PowerShell.** The first try (15:57:35) failed before
+  writing anything. Our `python.exe` is the Microsoft Store build, which redirects writes under
+  `%LOCALAPPDATA%` into its package's `LocalCache`. The default run folder sits there, so the
+  `hook_putin.ps1` it wrote was invisible to `powershell.exe`:
+  ```
+  The argument '...\putin\hook_putin.ps1' to the -File parameter does not exist.
+  ```
+  The put-in and take-out both exited `4294770688` (`0xFFFD0000`) in 0.4 s. I hashed both forges
+  afterwards: vanilla, timestamps unchanged. The try's folder exists only under
+  `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\LocalCache\Local\grb_harness\runs\`.
+  The rerun passed `--run-root D:\GRB_Backups\harness-runs`.
+- **`world?` never fired, and `load-timeout` killed GRB in the world.**
+  - Standing still in the open world, GRB kept reading about 15 MB every 30 s (3,261.9 MB at
+    +120 s, 3,324.4 MB at +242 s). The settle rule asks for under 2 MB in 20 s.
+  - After 301 s of loading, `--kill-on-hang` ended it as `hang: load-timeout` (3,386.5 MB read).
+  - The report's "Outcome: hang" is therefore wrong for this run: the game was in the world and
+    responsive. Only the hand-run probe's timing saved the reading.
+  - Both findings are with layer 1, for a fix on its branch.
+
+### Files
+- `D:\GRB_Backups\harness-runs\20261203-155910_S1a\`: `report.md`, `report.json`, `watch\`,
+  `check-launch\`, `check-end\`, and `probe-by-hand\memprobe_kilt.json` (every sample).

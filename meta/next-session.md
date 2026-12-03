@@ -3,9 +3,11 @@
 > **🧭 Start here (2026-12-03).** The current map of the work is the lane table (*Six lanes*,
 > below) and the latest research-log entries: 2026-11-29 (second) for lane 2B; 2026-11-29 (third)
 > and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30 for lane 1;
-> 2026-12-03 (fourth) to (eighth) for the test harness.
-> Everything below is verified offline only: **nothing this repo's tools wrote for lanes 2A, 2B or 4
-> has been loaded in game.** The staged keyboard tests, all on SylDesk, each need the maintainer at
+> 2026-12-03 (fourth) to (eighth) for the test harness; 2026-12-03 (ninth) for STEP 1's first launch.
+> Everything below is verified offline only, with one exception. **2A's S1a ran on 2026-12-03:** GRB
+> loaded into the world with S1 in, but the kilt's hem hung normally, so whether the game read our
+> cloth is still open ([STEP 1](#step-1--the-prerequisite-fork)). Nothing this repo's tools wrote
+> for lanes 2B or 4 has been in game. The staged keyboard tests, all on SylDesk, each need the maintainer at
 > the keyboard and their explicit yes. Run them in the [keyboard order](#keyboard-order-across-lanes-set-2026-12-01)
 > below, one at a time:
 >
@@ -21,7 +23,10 @@
 > It launches GRB and sorts the outcome, reads the kilt's cloth from the running game's memory,
 > captures frames, drives the operator with a virtual pad while GRB is in front, and repacks forge
 > copies without ATK's GUI. Every run still needs the maintainer at the keyboard and their yes.
-> Its first job is 2A STEP 1 ([below](#step-1--the-prerequisite-fork-still-un-run)).
+> Its first job was 2A STEP 1's S1a, run 2026-12-03 ([below](#step-1--the-prerequisite-fork)). Two
+> harness bugs from that run are with layer 1: Store Python hides the default run folder from
+> PowerShell (pass `--run-root` off `AppData`), and `world?` never fires in GRB's streaming open
+> world.
 >
 > **Never:** repack from `Extracted\DataPC_patch_01.forge.stale-2026-07-03\`; repack SylDesk's stale
 > `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` or
@@ -41,8 +46,10 @@
 One test in the install at a time: a test's take-out runs, and its end check passes, before the next
 test's put-in.
 
-1. **Lane 2A:** [STEP 1](#step-1--the-prerequisite-fork-still-un-run) (S1a, then S1b or C0 if S1a's
-   outcome calls for one) → E1.
+1. **Lane 2A:** [STEP 1](#step-1--the-prerequisite-fork). ~~S1a, then S1b or C0 if S1a's outcome
+   calls for one → E1.~~ S1a ran 2026-12-03 and landed on "loads, no visible change", so S1b, C0 and
+   E1 are off. Next: a test that tells "gravity is not a runtime field" from "the game never read
+   our copy" (STEP 1).
 2. **Lane 2B:** Hill → R1 → R2 ([step 2](#step-2--the-real-work-via-a-andor-b)).
 3. **Lane 4:** MK1 riflemen get `Miter_Omniscience` ([step 2](#lane-4--the-gameplay--ai-database)).
 4. **Lane 6:** the Bolivia builds, w8 → w9c → block9 → block9c → apply `terrain_block9` → block9t
@@ -88,7 +95,7 @@ entry "The container walker was one byte off" is still the one that corrects 202
 | Lane | State | What it is |
 | --- | --- | --- |
 | **1 — Community tutorial absorption** | **resumed 2026-11-30**: 13 threads absorbed (10 new), the forum inventoried (87 threads), spncryn's BuildTable tutorial found in `#help-with-mods` | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
-| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18; **STEP 1 + E1 staged 2026-11-30** | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. The `.data` writer takes any length and is byte-exact on vanilla (2026-11-30). Next: **the launches**, STEP 1 (does a cloth we wrote load?), then E1 (does our encoder's mapping drive the mesh?), staged in `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk). ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
+| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18; **STEP 1 + E1 staged 2026-11-30** | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. The `.data` writer takes any length and is byte-exact on vanilla (2026-11-30). ~~Next: **the launches**, STEP 1 (does a cloth we wrote load?), then E1 (does our encoder's mapping drive the mesh?), staged in `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk).~~ **S1a ran 2026-12-03:** GRB loads with S1 in, but the hem hangs normally (memprobe ratio 0.953). Next: separate "gravity is unused" from "our copy is unread". ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
 | **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE** — read side 2026-09-16; writer 2026-09-20, bone authoring 2026-09-21; **poncho rig generated, Hill → R1 → R2 staged 2026-11-29 (SylDesk), not run** | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
 | **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **restaged for SylDesk 2026-11-30**, not yet run | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
@@ -229,10 +236,33 @@ replaced with an outside-source poncho that keeps the coat's cloth physics. This
 problem (bind vanilla `.cloth` to new geometry), **not** parameter tuning. Parameter tuning is a
 side quest; don't let it become the objective again.
 
-### STEP 1 — the prerequisite fork, still un-run
+### STEP 1 — the prerequisite fork
 
-Can a modified cloth take effect *at all*? Everything in route (A) depends on the answer, and it
-has never been validly tested.
+Can a modified cloth take effect *at all*? Everything in route (A) depends on the answer. S1a was
+its first valid test, and it hasn't answered yet.
+
+> **🔶 2026-12-03 16:05: S1a ran. GRB loads with S1 in, and the kilt's hem hangs normally.**
+> Research-log 2026-12-03 (ninth) has the run in full.
+> - **Run:** the harness, self-paced. Live, SylDesk.
+> - **S1 was in:** `check launch` found the S1 hashes, IN SYNC at 2,411 and 117 entries.
+> - **The game:** it reached the world without a hang.
+> - **The measurement:** the maintainer stood still in third person, and layer 3's probe read the
+>   female kilt for 40 s, 400 of 400 samples valid. `ratio_to_rest` median **0.953** (p10 0.948,
+>   p90 0.961): vanilla's standing range, verdict **hangs-normally**.
+> - **The install:** back to vanilla; `check end` IN SYNC at 2,409 and 115.
+>
+> That is the staging README's **"Loads, no visible change"** row. Either gravity is not a field
+> the runtime uses, or the game never read our copy. S1b and E1 were gated on the hem riding up,
+> and C0 on a hang, so all three are off. **Next:** separate the two explanations.
+> - **(a) A memory read of S1's bytes** on another S1 launch: the asset's gravity, or any byte S1
+>   changed, in the live cloth-instance object or what it points to. Layer 3 is checking
+>   feasibility offline.
+> - **(b) The README's fallbacks:** MaxDistance, or a wrap collapse with §4393 edited to match
+>   ([*Parked leads*](#parked-leads-dont-lose-these), item 3). These change something the
+>   simulation or the render must honour, so a visible change would prove our copy was read.
+>
+> Every re-run needs `--run-root` off `AppData`, and a watch that tolerates the streaming open
+> world. S1a's probe was run by hand because `world?` never fired.
 
 > **⏸️ 2026-12-03: put in, repacked and verified, then taken out before any launch.** The
 > maintainer repacked S1 in ATK's GUI: IN SYNC at 2,411 and 117 entries, both kilt records
