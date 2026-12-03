@@ -8955,7 +8955,11 @@ tell that a repack came out right?
   `E:\Anvil Toolkit\` (138 entries unchanged), nor into `user.config` or `%LOCALAPPDATA%`.
 - **ATK's Oodle loader isn't thread-safe.** A cold repack of the 2,411-file folder failed with "A
   resolver is already set for the assembly": `Serialize` reads in parallel chunks, and two chunks
-  raced in `OodleDllResolver`. Loading Oodle once up front fixed it.
+  raced in `OodleDllResolver`. Loading Oodle once up front fixed it. The GUI never races. Opening
+  a game sets `OodleLocation` to the game exe's folder. Then `GameExplorer`'s constructor resolves
+  Oodle on the UI thread (`new Manager(initialize: true)`) before any forge action. So the race is
+  headless-only, and the fix does what the GUI does. A second-reader subagent found this in the
+  decompile; I re-checked it.
 - **Headless ATK reads its compiled-in defaults,** not the GUI's `Settings.xml`. That file has
   `EnableCompression = False` and `CompressionRatio = 0`, and it was saved 25 minutes before the
   S1 GUI repack, so that repack ran under them. A forge repack copies containers verbatim, so
@@ -8989,8 +8993,8 @@ tell that a repack came out right?
   them all, and modded forges load. Not isolated.
 - The game doesn't care about entry order within a forge, since identity is the ID. Not tested in
   game.
-- The GUI can hit the Oodle race too, when a big repack is the first Oodle use after ATK starts. A
-  retry would pass.
+- *Withdrawn:* the first draft inferred that the GUI could hit the Oodle race too. The decompile
+  says it can't; see VERIFIED above.
 
 ### Open, for the maintainer (written down, not decided)
 The notes page lists seven decision points. Among them:

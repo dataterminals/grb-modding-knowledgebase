@@ -50,8 +50,8 @@ launch.
   writes beside the forge, not in ATK's folder. The tool switches it off in memory and checks
   afterwards that no `Backups\` appeared.
 - **Found on the way:**
-  - ATK's Oodle loader isn't thread-safe. A cold repack of a big folder failed once, so the tool
-    now loads Oodle first.
+  - ATK's Oodle loader isn't thread-safe. A cold headless repack of a big folder failed once, so
+    the tool now loads Oodle first, as the GUI does when a game is opened.
   - Headless, ATK runs on its compiled-in setting defaults, not the GUI's `Settings.xml`.
   - The maintainer's `Settings.xml` had `EnableCompression = False` and `CompressionRatio = 0`
     when the S1 GUI repack ran. The maintainer has since turned compression back on (decision
@@ -179,9 +179,12 @@ itself stays read-only; nothing was added to it. What the GUI would otherwise su
 sets up:
 
 1. **Settings, in memory.** Headless, `Settings.Default` reads its compiled-in defaults (checked
-   with a probe). It doesn't read the GUI's `Settings.xml`: only `MainWindow` loads that, through
-   `DataStorage.ReadSettingsFile`. Nor does it read ATK's own `user.config`. The tool sets the
-   following and never calls `Settings.Save()`:
+   with a probe). It doesn't read the GUI's `Settings.xml`: only GUI code calls
+   `DataStorage.ReadSettingsFile`, namely `MainWindow`'s constructor and the Settings window's close
+   handler. That function opens `Settings.xml` by a **relative** path, so the GUI reads and writes
+   the copy in its working directory: ATK's folder when it is started from there. Nor does it read
+   ATK's own `user.config`; that comes from the probe, since .NET's settings provider decides it,
+   not ATK's code. The tool sets the following and never calls `Settings.Save()`:
 
    | setting | value | why |
    | --- | --- | --- |
@@ -189,15 +192,18 @@ sets up:
    | `CreateDataBackups`, `CreateFileBackups` | `False` | belt and braces |
    | `DisableAsyncDataFileWriting` | `True` | the default; unpack writes each entry before it returns |
    | `EnableCompression` | `True` | as GRB needs |
-   | `VerboseLogging`, `ForceConvert32BitIDsTo64Bit`, `ForceBigEndianReader` | `False` | |
+   | `ForceConvert32BitIDsTo64Bit` | `False` | when on, ATK's `ReadClassID` reads 4 bytes for every game. That would misread GRB's 8-byte class IDs, among them `MetaFileKey` in each index record, and shift the fields after it |
+   | `VerboseLogging`, `ForceBigEndianReader` | `False` | the defaults |
 
-   **A forge repack never compresses anything.** `ForgeFile.Serialize` copies each file's bytes
-   verbatim (`File.ReadAllBytes`), so `EnableCompression` only matters to `DataFile` and `DataBlock`
-   writes.
+   **A forge repack never compresses anything.** Each file's bytes are copied verbatim
+   (`File.ReadAllBytes`, in `FileSet.WriteToFile27`), so `EnableCompression` only matters to
+   `DataFile` and `DataBlock` writes.
 2. **Oodle.** ATK reads each `.data` entry's ID by decompressing the first block of its files
-   region (`DataFile.CreateForgeEntry`). So the tool points `DataStorage.OodleLocation` at
-   `oo2core_7_win64.dll`. Then it touches `Manager.Oodle` once, on its own thread, before ATK
-   runs; the next section explains why.
+   region (`DataFile.CreateForgeEntry`). So the tool points `DataStorage.OodleLocation` at the
+   **folder** holding `oo2core_7_win64.dll`; ATK appends the file name, with version 7 for GRB from
+   `DataStorage.OodleVersions`. The GUI sets the same field to the game exe's folder when a game is
+   opened. Then the tool touches `Manager.Oodle` once, on its own thread, before ATK runs; the
+   next section explains why.
 3. **ATK's console** is captured: ATK prints progress and swallowed errors with `Console.WriteLine`.
    Both methods catch their own exceptions, so success is ATK's "Finished" line, plus the output on
    disk, plus `forge_inspect`'s byte check. An absent exception proves nothing.
@@ -218,9 +224,10 @@ sets up:
   Repack calls it. Its output is ATK's, run-dependent fields included.
 - **`pinned`** (`--pin`, or implied by `--timestamp`, `--umac-root` or `--ties-like`). ATK's own
   code still does the format work:
-  - `DataFile.CreateForgeEntry` reads each file;
-  - ATK's private `ForgeFile.Serialize27` and `FileSet.WriteToFile27` write the forge, invoked by
-    reflection.
+  - `DataFile.CreateForgeEntry` reads each file's headers and first block, for its ID, type and
+    length;
+  - ATK's private `ForgeFile.Serialize27`, invoked by reflection, writes the forge through the
+    public `FileSet.WriteToFile27`, which reads each file's full bytes.
 
   Only the glue `Serialize` puts between them is replayed in Python, about fifteen lines of logic:
 
@@ -266,7 +273,9 @@ byte is classified by where it sits in the oracle's layout (a scratch differ, nu
 
 **The path is exact, case and all.** Every one of the GUI's records maps to a file under that
 folder string (2,411 of 2,411, and 117 of 117). Lower-casing the path, or adding a trailing
-backslash, maps none. ATK hashes `DirectoryInfo.FullName + "\" + file name` in ASCII.
+backslash, maps none. ATK hashes the folder string it is handed, `+ "\" +` the file name, in
+ASCII. It doesn't normalise that string, so a caller's relative path or trailing backslash ends up
+in the hash. The GUI's forge action hands it `DirectoryInfo.FullName`, and so does this tool.
 
 **Why 135 `UMACHash` bytes agree.** This CRC64 is affine. For two paths that share a tail (the file
 name), the XOR of their CRCs depends only on the tail's length. Checked: the 2,411 files have 81
@@ -314,19 +323,27 @@ that share a number keep whatever order the bag gave. Observed:
 ## ATK quirks this surfaced
 
 - **The Oodle loader race.** `ForgeFile.Serialize` reads its files in parallel chunks of 500 to
-  5,000: 5 chunks for 2,411 files, 1 for 117. The first decompress in each chunk calls
-  `OodleDllResolver.TryResolveFrom`, which checks a "resolver set" flag and then sets the
-  resolver. Two threads can both pass the check, and the second
+  5,000 (a tenth of the count, clamped): 5 chunks for 2,411 files, 1 for 117. Every Oodle use
+  goes through `Manager.Oodle`, which calls `OodleDllResolver.TryResolveFrom`. Until a version is
+  initialised, that checks a "resolver set" flag, then sets the resolver, with no lock. Two chunks'
+  first decompresses can both pass the check, and the second
   `NativeLibrary.SetDllImportResolver` throws "A resolver is already set for the assembly". ATK
   prints "Failed to read 0_-_Game Bootstrap Settings.data." and abandons the repack.
   - *Verified:* it happened on the first headless repack of `DataPC_patch_01` in a fresh process,
     while the 117-entry forge (one chunk) went through. Loading Oodle once up front fixed it.
-  - *Inferred:* the GUI can hit it too, if a large repack is the first thing to use Oodle after
-    ATK starts. A retry would succeed, because the winning thread leaves the flag set.
+  - *Verified from the decompile, a second-reader review on 2026-12-03:* **the GUI doesn't hit
+    it.** Opening a game in `MainWindow` sets `ActiveGame` and `OodleLocation` first. Then
+    `GameExplorer`'s constructor runs `new Manager(initialize: true)`, which resolves Oodle on the
+    UI thread before any forge action can run. The race is headless-only, and the tool's warm-up
+    does what the GUI already does. One exception: if that warm-up fails, because the DLL is not
+    found and `InitializeAll` swallows the error, the flag stays unset.
 - **The GUI's own settings.** `E:\Anvil Toolkit\Settings.xml` was dated 2026-12-03 11:01 local
   time, 25 minutes before the S1 GUI repack: that ran at 11:26 local, and the forges' `TimeStamp`
-  is 16:26:23 UTC. So **the S1 GUI repack ran under the old settings**, `EnableCompression = False`
-  and `CompressionRatio = 0`. Either one alone
+  is 16:26:23 UTC. ATK rewrites `Settings.xml` from its in-memory settings at launch (`MainWindow`)
+  and on some `GameExplorer` and `FileHandler` events. So 11:01 is the last time ATK wrote its
+  settings before the repack, most likely when it started. That makes it all but certain that
+  **the S1 GUI repack ran under the old settings**, `EnableCompression = False` and
+  `CompressionRatio = 0`. Either one alone
   makes ATK write uncompressed blocks: `Oodle.Compress` keeps its output only when it is smaller
   than `ratio × input`. This doesn't touch a forge repack, so the S1 forges are unaffected. It does
   touch any GUI `.data` write: a mesh or texture import, a `.data` repack. The KB's advice is
@@ -375,6 +392,21 @@ that share a number keep whatever order the bag gave. Observed:
 > constructor, `DataFile.CreateForgeEntry`, `CRC64`, `OodleDllResolver`, `Manager.Oodle`,
 > `DataStorage.ReadSettingsFile`, and `FileHandler`'s forge actions. Those actions are how the GUI
 > forms the paths it passes: the unpack folder is `<forge's folder>\Extracted\<forge file name>`.
+>
+> **Second-reader review (2026-12-03).** A subagent with no stake in these conclusions
+> decompiled 20 types and scanned the IL of all 13,950 methods for callers, then checked nine
+> claims on this page. Six held, three were partly right, and one inference was contradicted:
+> - **Contradicted:** the GUI Oodle race; corrected above, re-checked here.
+> - **Partly:** the UMACHash input is the folder string as handed, which the GUI makes
+>   `FullName`.
+> - **Partly:** `ReadSettingsFile` has two GUI callers.
+> - **Partly:** "both methods catch their own exceptions" holds for `Serialize` only.
+>   `Deserialize` has three gaps, none of which can fool this tool, which checks the output on
+>   disk:
+> - its backup step sits outside its own try, so a failed copy throws;
+> - an existing unpack folder makes it print "Found unpacked folder, skipping unpacking." and
+>   skip both the backup and any Finished line;
+> - it prints "Finished unpacking" even for a missing forge.
 
 > **Inferred:**
 > - The game doesn't care about entry order inside a forge, so ATK's varying tie order is harmless
@@ -384,7 +416,6 @@ that share a number keep whatever order the bag gave. Observed:
 >   ATK-repacked forges load. Not isolated.
 > - The game ignores `IsHidden` and the two SCC status fields, for the same reason: ATK writes `1`,
 >   `2`, `2` where Ubisoft writes `0`, `4`, `4`, and modded forges load. Not isolated either.
-> - The GUI can hit the Oodle race (above).
 
 ## Decision points for the maintainer
 
@@ -425,8 +456,8 @@ These are written down, not decided.
    - The S1 GUI repack ran under the old settings (`False`, `0`). A forge repack copies containers
      verbatim, so that doesn't change the S1 forges. GUI `.data` writes from now on compress.
 5. **Where Oodle comes from.** By default the tool finds `oo2core_7_win64.dll` in the GRB install:
-   a read of the install, loading a DLL. Alternatively, keep a hash-checked copy beside the
-   harness. These runs used a copy, `ABC990AA…BDEF`, identical in three earlier sessions' scratch
+   a read of the install, loading a DLL. The GUI does the same: it loads Oodle from the game exe's
+   folder. Alternatively, keep a hash-checked copy beside the harness. These runs used a copy, `ABC990AA…BDEF`, identical in three earlier sessions' scratch
    folders.
 6. **Where unpack folders live.** The GUI keeps them in the install's `Extracted\`. The harness can
    keep its own in staging (`D:\GRB_Backups\<date>_<label>\` on SylDesk), so the install never
