@@ -9069,3 +9069,41 @@ The per-run table is in [`notes-harness-input.md`](notes-harness-input.md) §5.
 
 **Also today:** `d4c547b` added wall-clock `phases` (epoch start and end per phase) to
 `kilt-motion`'s run JSON, so the orchestrator can line them up with layer 3's samples.
+
+### Addendum, same day: the pad window (SylDesk, 14:27–14:53)
+
+**Why.** The maintainer doesn't want to keep GRB in front for the harness. So the next route was a
+virtual XInput pad, which is polled rather than routed by focus.
+- `7836105` added [`tools/grb_drive_pad.py`](../tools/grb_drive_pad.py). It talks straight to
+  ViGEmBus's IOCTLs, with stdlib and ctypes.
+- ViGEmBus 1.21.442.0 was already on SylDesk, so nothing was installed.
+
+**The window.** The hub granted it, and GRB ran as pid 50792. There were five runs, each the same
+fixed sequence: plug, stand, walk, stop, turn, settle, unplug. PrintWindow took the frames, so no
+frame needed focus. Per-run table: [`notes-harness-input.md`](notes-harness-input.md) §1.8.
+
+**VERIFIED (live).**
+- **GRB reads the pad only in front.** In the background (P1), nothing moved: walk 1.1, turn 1.05,
+  and GRB showed no toast. In front (P2–P5), the pad walked the operator and turned the camera in all
+  four runs, judged by eye from the frames.
+- **GRB's "Input device connected." toast** appears in every in-front run. In P2 it first showed at
+  the first stick input, not at the plug.
+- **A "Controller Connected / Xbox 360 controller" box** appears from P3 on. It is drawn into GRB's
+  own picture.
+- **Unplugging held.** The pad was unplugged after every run, and XInput showed no slots each time.
+- **The motion check under-reads in dense foliage.** P4 and P5 walked but scored 1.99 and 1.92: the
+  sway of ferns right by the camera raised the still change from about 10 to 17–23.
+
+**INFERRED.**
+- GRB reads XInput only while its window is active.
+- The box looks like Steam's overlay.
+- In front, the pad looks more dependable than the keyboard: 4 of 4 runs, against 2 of 6.
+
+**Unexplained.** In P4, GRB lost the foreground for about 2 s mid-run, with nobody at the keys, and
+then got it back. What took it wasn't logged.
+
+**Not run.** The keyboard cursor test; the maintainer skipped it.
+
+**Next (untested).** A fake activation message (`WM_ACTIVATEAPP`/`WM_ACTIVATE`) to GRB's window,
+to see whether it keeps reading the pad from behind. It needs its own granted window. No drive-path
+code until a route works.

@@ -2,7 +2,8 @@
 
 Why: GRB takes keyboard input only from the front, and then not reliably (meta/notes-harness-input.md
 §1.7). An XInput pad is polled, not routed by focus, so GRB *might* read one in the background. This
-module is the pad; whether GRB reads it is the live test.
+module is the pad. Live result (SylDesk, 2026-12-03, notes §1.8): GRB reads it only while GRB is in
+front. That was 4 in-front runs out of 4; a background run moved nothing.
 
 How: stdlib + ctypes, straight to the ViGEmBus driver's IOCTLs. It follows the protocol of
 nefarius/ViGEmClient (vigem_connect, vigem_target_add, vigem_target_x360_update,

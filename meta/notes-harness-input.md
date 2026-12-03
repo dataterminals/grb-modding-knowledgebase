@@ -19,6 +19,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | …`WM_KEYDOWN`? | Yes, with the scan code and the extended bit in `lParam` | **verified offline** | selftest |
 | Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
 | Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
+| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4. In the background, nothing moved and GRB showed no toast | **verified** (live) | §1.8 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
@@ -218,7 +219,8 @@ Collected by two subagents. Nothing here has been checked in the game yet.
 harness. So scripted input needs another route. The candidates, each a decision for the maintainer
 and the hub:
 - **A virtual XInput pad** (ViGEmBus). A pad is polled rather than routed by focus, so GRB *might*
-  read it in the background. Untested, and it means a driver install.
+  read it in the background. Tried in §1.8: GRB reads it only in front. (The driver turned out to be
+  on SylDesk already, so nothing was installed.)
 - **The harness owning the machine** for the ~30 s of a run, with nobody at it.
 - **Self-paced human motion** with layer 3's probe, which has worked.
 
@@ -244,8 +246,83 @@ operator stood still, so `run --script kilt-motion` now checks its own frames be
 
 > **Inferred:** the line is fitted on five bursts from one spot. A run into a wall, or in a scene that
 > barely shifts, may read as "did not move". That costs a rerun, not a wrong verdict.
+>
+> **Verified (live, the pad window, §1.8):** it does happen. Dense ferns by the camera put two real
+> walks at 1.99 and 1.92.
 
 Not yet tried: the key that passes the title screen, Enter on *Continue*, the gear-menu key.
+
+### 1.8 A virtual pad (live, 2026-12-03, 14:27–14:53)
+
+[`tools/grb_drive_pad.py`](../tools/grb_drive_pad.py) plugs a virtual Xbox 360 pad on the ViGEm bus.
+- **The driver.** SylDesk already had ViGEmBus 1.21.442.0, installed with DS4Windows. HidHide is
+  there too, with nothing hidden. Nothing was installed or reconfigured for this window.
+- **The script.** For each run, a scratch script plugged a pad, ran a fixed sequence, and unplugged:
+  - 2 s plugged, then 1.5 s stand;
+  - the left stick full forward for 2 s (walk), then 1.5 s stop;
+  - the right stick right for 0.8 s, then left for 0.8 s (turn);
+  - 1 s settle.
+- **The frames.** PrintWindow took them at half size, about every 250 ms, so no frame needed focus.
+- **The checks.** Each run went through the motion check of §1.7 (walk and turn, each against
+  stand), and through the frames by eye.
+- **The setup.** The hub granted the window. The maintainer sat at the machine and clicked GRB's
+  title bar themself before the in-front runs. A read-only wait started each run only after GRB had
+  been in front for 2 s. The script never took focus.
+- **Unplugging.** The pad was unplugged after every run, and XInput listed no pad slots afterwards
+  each time.
+
+> **Verified (live, SylDesk):** GRB reads the pad only while it is in front.
+>
+> | Run | Time | GRB | Walk ratio | Turn ratio | By eye |
+> | --- | --- | --- | ---: | ---: | --- |
+> | P1 | 14:27 | background (another app in front) | 1.1 | 1.05 | Nothing moved; no toast |
+> | P2 | 14:32 | in front, after the maintainer's click | 4.99 | 4.6 | Walked; the camera turned and came back |
+> | P3 | 14:51 | in front | 2.57\* | 2.38\* | Walked and turned |
+> | P4 | 14:52 | in front, except 5.5–7.7 s into the run | 1.99 | 2.57 | Walked and turned |
+> | P5 | 14:52 | in front | 1.92 | 2.32 | Walked and turned |
+>
+> \* P3 got only 2 stand frames, and the check needs 3. Its ratios count the plugged frames as
+> still too.
+
+> **Verified (live):** what GRB shows.
+> - **GRB's own toast,** "Input device connected.", appears in every in-front run. In P2 it first
+>   shows at the first stick input (the frame at 4.1 s), not at the plug.
+> - **No toast in P1,** the background run.
+> - **A second box,** "Controller Connected / Xbox 360 controller", appears at the bottom right from
+>   P3 on. PrintWindow captured it, so it is drawn into GRB's own picture.
+
+> **Inferred:**
+> - **GRB reads XInput only while its window is active,** or drops what it reads otherwise. That is
+>   a common game pattern. P1 shows no sign that GRB even noticed the device.
+> - **The "Controller Connected" box** looks like Steam's overlay notification.
+> - **In front, the pad looks reliable:** 4 runs of 4, against 2 of 6 for keyboard input (§1.7).
+>   Four runs are not a rate.
+
+**What the window showed about the tools.**
+- **The motion check under-reads in dense foliage.** P4 and P5 walked by eye but scored 1.99 and
+  1.92.
+  - **The cause.** The change between consecutive frames at neutral stick rose from about 10 in P2
+    to 17–23 in P5, as the operator walked into ferns right by the camera. Their sway counts as
+    still change.
+  - **The cost.** As §1.7 expected, a false "did not move" costs a rerun, not a wrong verdict.
+  - **For `kilt-motion`,** stand on open ground, or make the check sturdier (a median, or a centre
+    crop).
+- **PrintWindow is slower with GRB in front.** Grabs took 300–1200 ms, against about 250 ms in the
+  background.
+
+**Oddities, unexplained.**
+- **In P4,** GRB was not the foreground window for frames 8–14 (5.5–7.7 s into the run), with nobody
+  at the keys. Then it came back on its own. What took the foreground wasn't logged.
+- **In P2,** the script's first foreground check read "not in front" about 0.3 s after the wait had
+  seen GRB in front for 2 s. It didn't recur in P3–P5.
+
+**Not run:** the cursor test for keyboard input (W with the cursor inside the picture against on
+another monitor). The maintainer skipped it.
+
+**For the harness.** The pad gives no input without focus.
+- **The next idea** (untested, a new experiment for a granted window): post a fake activation
+  (`WM_ACTIVATEAPP`/`WM_ACTIVATE`) to GRB's window, so that it keeps reading XInput from behind.
+- **Until a route works,** nothing goes into `grb_drive.py`'s drive path.
 
 ## 2. Capture
 
@@ -493,6 +570,9 @@ it never let an event out while its hooks were down.
 
 **The frames** stayed outside the repo (in the session's scratch space). Layer 3's two samples are in
 its own notes.
+
+**A second window** the same afternoon (14:27–14:53, GRB pid 50792) tried a virtual pad. Its log is in
+§1.8.
 
 ## 6. A slip to record
 
