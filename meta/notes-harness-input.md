@@ -1,0 +1,643 @@
+# Notes: driving and seeing GRB for the test harness (layer 2, 2026-12-03)
+
+Working notes for layer 2 of the test harness: how a script can press keys in GRB, grab its
+frames, tell which screen it is on, and turn a burst of frames into a number for the lane 2A kilt
+test ([STEP 1](next-session.md#step-1--the-prerequisite-fork-still-un-run): does a kilt cloth with
+reversed gravity make the hem ride up?). The tool is [`tools/grb_drive.py`](../tools/grb_drive.py);
+its docstring has the full usage. The harness design page, `meta/test-harness.md`, belongs to layer 1
+(branch `test-harness`) and is not edited here. Its §4 recon plan is what the live part below follows.
+
+Everything was done on **SylDesk** (Windows 11 Pro 26200, GRB on `H:`, Python 3.13). Nothing in the
+install was written. The offline parts ran against a test window of the tool's own.
+
+## Results at a glance
+
+| Question | Answer | Status | How we know |
+| --- | --- | --- | --- |
+| Do `SendInput` scan codes reach a DirectInput 8 keyboard? | Yes: down and up, all six keys tried, arrows included | **verified offline** | selftest: `IDirectInputDevice8::GetDeviceState` in a second process |
+| …raw input (`WM_INPUT`)? | Yes. `MakeCode` = the scan code, `RI_KEY_E0` set for the E0 keys, `hDevice` = 0, `ExtraInformation` = our `dwExtraInfo` | **verified offline** | selftest |
+| …`WM_KEYDOWN`? | Yes, with the scan code and the extended bit in `lParam` | **verified offline** | selftest |
+| Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
+| Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
+| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4. In the background, nothing moved and GRB showed no toast | **verified** (live) | §1.8 |
+| Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
+| Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
+| Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
+| Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
+| Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration*, since no vanilla motion burst landed (§5) | **inferred** for GRB | §4.2 |
+
+## How the harness calls it (contract v1)
+
+The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harness.md` §10.1 (branch
+`test-harness`):
+
+- stdout carries one JSON object, printed last, with `tool`, `cmd`, `contract`, `ok`, `error`, `pid`,
+  `run_dir` and `granted`. Everything else goes to stderr.
+- Exit codes: 0 positive; 1 negative (an abort, no usable frames, the game still up after `quit`);
+  2 usage; 3 no GRB process or window; 4 internal error; 5 refused by a guard, nothing done.
+- `abort_kind` names the case.
+- Refusals and usage errors are raised before anything is written.
+
+| Command | What it is for | Needs |
+| --- | --- | --- |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7) | GRB in front |
+| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Not yet run live end to end** | GRB in front; ViGEmBus |
+| `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
+| `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
+| `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
+| `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
+| `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
+
+**Phases on the wall clock.** The run JSON of `kilt-motion` (and `D/motion/frames.json`) carries
+`phases`, so the orchestrator can line our phases up with layer 3's samples:
+
+```
+"phases": [{"name": "stand", "start_epoch": 1733220000.123, "end_epoch": 1733220003.125}, ...]
+```
+
+- **The anchor.** `burst()` reads `time.time()` beside its `perf_counter()` start (t0). The input
+  log's phase marks are converted with it. `frames.json` also keeps the anchor as `anchor_epoch`, so
+  a frame's wall-clock time is `anchor_epoch + t_ms / 1000`.
+- **One entry per `#name` mark, in order.** Each phase ends where the next begins. The last one ends
+  at the input thread's `end` mark, when the sequence finishes.
+- **On an abort,** the list holds the phases reached so far, and the last of them ends at the abort.
+  Phases never reached are absent. A refusal before anything ran (exit 2, 3 or 5 with no steps)
+  prints the plain error object, with no `phases` key.
+- **The clock.** Epoch seconds, rounded to the millisecond. On Python 3.13 on Windows, `time.time()`
+  is `GetSystemTimePreciseAsFileTime` (0.1 µs resolution). The anchor's two reads sit a few
+  microseconds apart.
+- **Verified offline** in the selftest:
+  - a stubbed log;
+  - a dry burst (no window, no input): the spans are contiguous and lie inside the burst's own
+    `time.time()` window, and the last one ends within 2 ms of the `end` mark;
+  - a capture failure mid-sequence: it keeps the first phase, ended at the abort.
+
+  A stub run also checked that `run.json` keeps `phases` on an abort. **Not yet seen against a live
+  GRB run.**
+
+## 1. Input
+
+### 1.1 What GRB reads (from files, read-only)
+
+> **Verified (file):** `DefaultBindings.map` in the install root (23,232 B, dated 2025-09-30) is an
+> INI of pad-emulation tables. Its `[KeyboardMouse2]` section binds `LeftStickUp=17`,
+> `LeftStickDown=31`, `LeftStickLeft=30`, `LeftStickRight=32`, `Start=1`, `Button1=57` and
+> `RightStickUp=200` / `Down=208` / `Left=203` / `Right=205`. Those are DirectInput `DIK_` numbers:
+> W, S, A, D, Esc, Space, and the four arrows, which are E0 keys (`0x80 | scan code`).
+
+> **Verified (file), by layer 1:** ReShade's log shows GRB opening DirectInput 8 for keyboard and
+> mouse. ReShade (`dxgi.dll`, `InputProcessing=2`) swallows input while its overlay is open; Home
+> toggles it.
+
+> **Inferred:** the map is a legacy Anvil table and may not be what the PC game binds today. The
+> real bindings live in game, and which key opens the gear menu is not in any file read here.
+
+### 1.2 How the tool sends
+
+- **Scan codes, not virtual keys.** Every key goes out through `SendInput` with
+  `KEYEVENTF_SCANCODE`, plus `KEYEVENTF_EXTENDEDKEY` for the E0 keys. Scan codes are positional, so
+  the keyboard layout doesn't matter, and they are what DirectInput keys on. A `vk:KEY` token sends a
+  virtual-key-only event instead, for the A/B question in the recon plan.
+- **Marked.** Every event carries `dwExtraInfo = 0x47524244` (`GRBD`). Raw input passes it through
+  in `RAWKEYBOARD.ExtraInformation` (verified), so a reader can tell our events from anyone else's.
+- **Never into the wrong window.** Before every event the tool checks that the target window is the
+  foreground window and responding, and stops if not (exit 1, `focus_lost` or `window_hung`). It
+  checks again right after the event, and names the window an event may have reached instead
+  (`leaked_to`): the gap between the check and `SendInput` can be narrowed, not closed.
+- **Focus.** It never takes focus by default: the game must already be in front, and the tool waits
+  `--wait-focus` seconds for the maintainer to click it, then refuses (exit 5, `not_in_front`) with
+  nothing sent. `--take-focus` pulls it forward, and only when nobody has touched the keyboard or
+  mouse for 2 s. It never injects input to *get* focus. The guard is armed *before* any of this, and
+  the first event waits for 0.5 s of quiet after the game comes to the front (exit 5, `not_quiet`).
+- **The maintainer can always take over.** While a sequence runs, low-level keyboard and mouse hooks
+  watch for input that isn't ours. Each of these stops the run (exit 1, `real_input`):
+  - a real key or mouse button;
+  - a hand on the mouse, meaning three moves within 0.25 s (one sensor jitter doesn't count);
+  - keys or buttons injected by any other program;
+  - a gamepad, polled through XInput.
+- **Nothing stays held.** Keys and mouse buttons are recorded as held *before* they go out, in
+  memory and in a held file in `%TEMP%`.
+  - Every exit the process lives through lets go of them, Ctrl+Break and a closed console included.
+  - A process killed from outside runs no Python at all. The next input command (or `release`)
+    finds its held file and lets go.
+  - Input stops by itself after `--deadline-s` (100 s; for a path run, its step budget plus
+    60 s), so an outside timeout never has to kill a run with keys down.
+  - Holds over 60 s are refused as a likely typo.
+- **Keys it can't send:** Home (ReShade's overlay), PrintScreen and the Windows keys are not in its
+  table.
+
+### 1.3 Two Windows behaviours found on the way (verified offline, SylDesk)
+
+> **Verified:** a process that registers **keyboard raw input** (`RIDEV_INPUTSINK`) stops receiving
+> its own `WH_KEYBOARD_LL` callbacks. Its mouse hook keeps working. The same hook in a process
+> without that registration saw every key, whether the focused window was its own or another
+> process's. The live tool registers no raw input, so its guard is not affected; the selftest's test
+> window runs in a child process for this reason.
+
+> **Verified:** creating a DirectInput 8 keyboard device takes over the process's keyboard raw-input
+> registration: the test window's `WM_INPUT` keyboard messages stopped while the device existed. The
+> selftest therefore tests DirectInput in a second child round.
+
+### 1.4 A safety review of the input path (2026-12-03)
+
+A subagent reviewed the input path against the code and wrote before/after tests that stub out
+every desktop call. Of 14 findings, these were the ones that mattered:
+
+| # | Finding | Fix | Evidence |
+| --- | --- | --- | --- |
+| 1 | An aborted `lclick` left the left mouse button **down**: GRB's fire button, and drag-select everywhere else | buttons are tracked and let go of like keys | stubbed test: stuck before, released after |
+| 2 | A killed process (an outside timeout, Ctrl+Break) left W or Shift down, system-wide | the held file, `release`, `--deadline-s`, a console handler | stubbed test of the held file; the console handler **not run** |
+| 3 | A failed capture left the input thread driving blind for up to 30 s | `burst()` halts input at once | stubbed test: 3.04 s before, 0.04 s after |
+| 4 | Windows removes a low-level hook that keeps missing `LowLevelHooksTimeout`, **without notice** | re-hook every second; our own events must come back through the hooks within 0.5 s (`guard_lost`) | stubbed deaf hook: stopped in 0.51 s; the re-hook timer **not run** |
+| 5 | `release_all` raced the input thread: a key pressed in between was forgotten | one lock for check, send and release; a halt signal | stubbed test |
+
+> **Verified (Microsoft Learn, `LowLevelKeyboardProc`):** on Windows 7 and later, a low-level hook
+> that times out is removed silently, and the application can't tell. The 300 ms default timeout is
+> **reported** by AutoHotkey's documentation. Our hook callbacks are Python and need the GIL, so a
+> busy process can miss that window, which is why the guard checks itself.
+
+**Still not run:** the re-hook timer, the XInput poll, the console handler, the hung-window check,
+and the selftest's window round against the merged code. All of them need a window or input, so
+they wait for a granted window.
+
+### 1.5 What is known about GRB's keys and menus (from the web)
+
+Collected by two subagents. Nothing here has been checked in the game yet.
+
+| Fact | Status | Source |
+| --- | --- | --- |
+| Shift sprint (hold), N walk mode, Ctrl crouch, C prone, I inventory, L loadout, M TacMap, middle mouse switches shoulder | **reported** | Shacknews' launch-era list, fetched twice |
+| A binding can be a press, a hold or a double-tap, so hold lengths and the gaps between taps carry meaning | **verified** | Ubisoft's accessibility article |
+| Esc opens the menu; Esc → *Exit to Desktop* is the in-game quit; Alt+F4 also closes the game, with no dialog mentioned | **reported** | Steam threads, 2024 |
+| Clothing is changed in *Customize*, which ignores gear level: Appearance, Gear (Head, Vests, Hands, Pants, Shoes), Accessories, Figures. Customize also has a *Reset to default* | **reported** (Reset **verified** from a Ubisoft help excerpt) | two player guides that agree |
+| The kilt fills the Pants slot (build table `TP_PANT_Kilt`, mesh `TP_Pants_Tactical_Kilt`) | **verified** (KB byte work) | this KB |
+| Players report menus that don't close with the key that opened them, and a "Discover AI Teammates" card that can freeze input until Alt+F4 | **reported** | Steam threads |
+| Photo mode is F4 once enabled in Settings › Gameplay | **verified** only from a search excerpt (the page is gone) | Ubisoft's launch briefing |
+
+> **Inferred:** `WM_CLOSE`, which `run --script quit` posts, is what Alt+F4 and the title-bar X end
+> up as, so it should close GRB the same way. Whether a dialog follows is for the live window.
+
+### 1.6 Anti-cheat
+
+> **Verified (file listing, read-only, SylDesk, 2026-12-03):** the install root holds no BattlEye
+> folder, `BEService` or `BE*` file. That agrees with
+> [docs/15](../docs/15-runtime-and-photo-mode.md)'s record that BattlEye was removed from GRB in
+> 2023. The Ubisoft Store page still carries the launch-era line that BattlEye "is automatically
+> installed", which a subagent found and which is stale.
+
+> **Inferred:** with no anti-cheat installed, nothing in the game is placed to treat injected input
+> differently. Whether GRB acts on it at all is the live question in §1.7.
+
+### 1.7 In GRB (live, 2026-12-03)
+
+> **Verified (live, SylDesk):** injected input reaches GRB only some of the time. Every run below
+> checked, before each event, that GRB's window was in front.
+>
+> - **Moved:** scan-code W moved the character twice (B4 and B5 in §5).
+> - **No effect:** four runs did nothing at all (B1–B3, C1b): scan-code and virtual-key Esc, W, Shift+W
+>   and mouse moves.
+> - **Esc** never opened a menu, as a scan code or as a virtual key.
+> - **Cross-check:** in C1b, layer 3's memory probe read the cloth buffer through the same seconds
+>   and saw no motion either. The frames are not hiding a move.
+
+> **Verified (live):** a GRB in the background takes no input from its message queue.
+> `WM_KEYDOWN`/`WM_KEYUP` for W, posted to its window for 1.5 s, moved nothing. And `SendInput` goes
+> only to the window in front, by design. So with Windows-level input, nothing drives GRB unless it is
+> in front.
+
+> **Inferred:**
+> - **Not the focus route.** B1–B3 took focus with `--take-focus`, but C1b failed without it.
+> - **Not a fresh activation.** B4 worked about 1 s after the maintainer's own title-bar click, but B5
+>   worked with no click at all, and C1b failed about 20 s after one.
+> - **Not the cursor.** It sat inside GRB's picture during B5. Its position during C1b wasn't recorded.
+> - **Still unknown.** GRB may gate keyboard input on an internal state, such as the last input device
+>   or a UI layer.
+>
+> Untested: how GRB reads the keyboard (raw input, DirectInput or other). The scan-code and VK runs
+> failed and succeeded alike, so the numbering isn't the problem.
+
+**What this means for the harness.** The maintainer does not want to keep GRB in front for the
+harness. So scripted input needs another route. The candidates, each a decision for the maintainer
+and the hub:
+- **A virtual XInput pad** (ViGEmBus). A pad is polled rather than routed by focus, so GRB *might*
+  read it in the background. Tried in §1.8: GRB reads it only in front. (The driver turned out to be
+  on SylDesk already, so nothing was installed.)
+- **The harness owning the machine** for the ~30 s of a run, with nobody at it.
+- **Self-paced human motion** with layer 3's probe, which has worked.
+
+**A motion check (added after the window, `--min-motion`, default 2.0).** C1b exited 0 while the
+operator stood still, so `run --script kilt-motion` now checks its own frames before it trusts a run.
+- **The measure.** It compares the biggest change in a walk, sprint or turn frame (against the last
+  stand frame) with the biggest change within stand (against the first stand frame).
+- **The rule.** Under 2.0×, the run exits 1 with `did_not_arrive`, so the harness treats it as
+  unjudged. 0 switches the check off.
+
+> **Verified (offline, on the live frames):** all five live bursts with key timings fall on the right
+> side of 2.0.
+>
+> | Run | What happened | Ratio |
+> | --- | --- | ---: |
+> | C1b | ignored | 1.32 |
+> | B3 | ignored | 1.48 |
+> | B6 | ignored | 1.33 |
+> | B4 | walked, 1.5 s of W | 2.61 |
+> | B5 | walked | 4.97 |
+>
+> Replayed through `cmd_run`, C1b now exits 1 `did_not_arrive`.
+
+> **Inferred:** the line is fitted on five bursts from one spot. A run into a wall, or in a scene that
+> barely shifts, may read as "did not move". That costs a rerun, not a wrong verdict.
+>
+> **Verified (live, the pad window, §1.8):** it does happen. Dense ferns by the camera put two real
+> walks at 1.99 and 1.92.
+
+Not yet tried: the key that passes the title screen, Enter on *Continue*, the gear-menu key.
+
+### 1.8 A virtual pad (live, 2026-12-03, 14:27–14:53)
+
+[`tools/grb_drive_pad.py`](../tools/grb_drive_pad.py) plugs a virtual Xbox 360 pad on the ViGEm bus.
+- **The driver.** SylDesk already had ViGEmBus 1.21.442.0, installed with DS4Windows. HidHide is
+  there too, with nothing hidden. Nothing was installed or reconfigured for this window.
+- **The script.** For each run, a scratch script plugged a pad, ran a fixed sequence, and unplugged:
+  - 2 s plugged, then 1.5 s stand;
+  - the left stick full forward for 2 s (walk), then 1.5 s stop;
+  - the right stick right for 0.8 s, then left for 0.8 s (turn);
+  - 1 s settle.
+- **The frames.** PrintWindow took them at half size, about every 250 ms, so no frame needed focus.
+- **The checks.** Each run went through the motion check of §1.7 (walk and turn, each against
+  stand), and through the frames by eye.
+- **The setup.** The hub granted the window. The maintainer sat at the machine and clicked GRB's
+  title bar themself before the in-front runs. A read-only wait started each run only after GRB had
+  been in front for 2 s. The script never took focus.
+- **Unplugging.** The pad was unplugged after every run, and XInput listed no pad slots afterwards
+  each time.
+
+> **Verified (live, SylDesk):** GRB reads the pad only while it is in front.
+>
+> | Run | Time | GRB | Walk ratio | Turn ratio | By eye |
+> | --- | --- | --- | ---: | ---: | --- |
+> | P1 | 14:27 | background (another app in front) | 1.1 | 1.05 | Nothing moved; no toast |
+> | P2 | 14:32 | in front, after the maintainer's click | 4.99 | 4.6 | Walked; the camera turned and came back |
+> | P3 | 14:51 | in front | 2.57\* | 2.38\* | Walked and turned |
+> | P4 | 14:52 | in front, except 5.5–7.7 s into the run | 1.99 | 2.57 | Walked and turned |
+> | P5 | 14:52 | in front | 1.92 | 2.32 | Walked and turned |
+>
+> \* P3 got only 2 stand frames, and the check needs 3. Its ratios count the plugged frames as
+> still too.
+
+> **Verified (live):** what GRB shows.
+> - **GRB's own toast,** "Input device connected.", appears in every in-front run. In P2 it first
+>   shows at the first stick input (the frame at 4.1 s), not at the plug.
+> - **No toast in P1,** the background run.
+> - **A second box,** "Controller Connected / Xbox 360 controller", appears at the bottom right from
+>   P3 on. PrintWindow captured it, so it is drawn into GRB's own picture.
+
+> **Inferred:**
+> - **GRB reads XInput only while its window is active,** or drops what it reads otherwise. That is
+>   a common game pattern. P1 shows no sign that GRB even noticed the device.
+> - **The "Controller Connected" box** looks like Steam's overlay notification.
+> - **In front, the pad looks reliable:** 4 runs of 4, against 2 of 6 for keyboard input (§1.7).
+>   Four runs are not a rate.
+
+**What the window showed about the tools.**
+- **The motion check under-reads in dense foliage.** P4 and P5 walked by eye but scored 1.99 and
+  1.92.
+  - **The cause.** The change between consecutive frames at neutral stick rose from about 10 in P2
+    to 17–23 in P5, as the operator walked into ferns right by the camera. Their sway counts as
+    still change.
+  - **The cost.** As §1.7 expected, a false "did not move" costs a rerun, not a wrong verdict.
+  - **For `kilt-motion`,** stand on open ground, or make the check sturdier (a median, or a centre
+    crop).
+- **PrintWindow is slower with GRB in front.** Grabs took 300–1200 ms, against about 250 ms in the
+  background.
+
+**Oddities, unexplained.**
+- **In P4,** GRB was not the foreground window for frames 8–14 (5.5–7.7 s into the run), with nobody
+  at the keys. Then it came back on its own. What took the foreground wasn't logged.
+- **In P2,** the script's first foreground check read "not in front" about 0.3 s after the wait had
+  seen GRB in front for 2 s. It didn't recur in P3–P5.
+
+**Not run:** the cursor test for keyboard input (W with the cursor inside the picture against on
+another monitor). The maintainer skipped it.
+
+**For the harness.** The pad gives no input without focus.
+- **The next idea** (untested, a new experiment for a granted window): post a fake activation
+  (`WM_ACTIVATEAPP`/`WM_ACTIVATE`) to GRB's window, so that it keeps reading XInput from behind.
+- **In front, it works,** so layer 1 asked for it as an option: §1.9.
+
+### 1.9 `run --script kilt-motion --input pad`
+
+Layer 1 drafted a pad version of S1a (`tools/harness/s1a-pad.run.json` on `test-harness`). It is an
+option, not the default, and its drive step is this command.
+
+- **The sequence** is `KILT_MOTION_PAD`:
+  - The phases are `stand`, `walk`, `stop`, `sprint`, `settle`, `turn` and `settle2`, the same names
+    as the keyboard version. Layer 1 judges the still phases among them.
+  - `walk` holds the left stick full forward for 2 s.
+  - `sprint` holds the stick forward with `LS` (the stick click) held.
+  - `turn` holds the right stick at 20000, 0.8 s each way.
+- **New `pad:` tokens.** `pad:ls=0,32767:2000` holds the left stick forward for 2 s, then sends
+  neutral.
+  - The parts, joined by `+`: the sticks `ls=X,Y` and `rs=X,Y`; the triggers `lt=N` and `rt=N`; and
+    the buttons by name.
+  - **Refused (exit 2):** `GUIDE`, which opens Steam's overlay or the Game Bar, and out-of-range
+    values.
+  - **No mixing.** A sequence is either keys and mouse or pad, never both (exit 2).
+- **The order of a run:**
+  1. Arm the guard.
+  2. Wait for GRB in front, then quiet (unchanged).
+  3. Plug the pad, which settles to a verified neutral.
+  4. Put its XInput slot in the guard's `own_pads`.
+  5. Run the sequence.
+  6. Unplug.
+- **Every report is checked.** Each deflection is checked like a key-down: halt, guard, deadline and
+  GRB in front. So a focus loss stops the run with `focus_lost`, and the phases reached so far stay
+  in the JSON.
+- **Back to neutral.** Neutral follows every hold, and any abort ends at neutral. The unplug comes
+  last, and the driver unplugs on a kill too.
+- **The guard still trips** on the keyboard, the mouse and any other pad. It skips only our own slot.
+- **The motion check skips the bottom fifth of the picture.** That strip holds GRB's "Input device
+  connected." toast and the "Controller Connected" box.
+- **The JSON adds:**
+  - `input` (`keys` or `pad`);
+  - `pad_index` and `pad_unplugged`;
+  - a `pad` step with `index` and `plug_ms`.
+- **Errors.**
+  - An unknown `--input` value, or `--input pad` with another script, is exit 2 before anything is
+    written.
+  - No ViGEm bus, or a pad that won't plug, is exit 4 `pad_unavailable`, with nothing sent.
+
+> **Verified (offline, selftest):**
+> - the token grammar and its refusals, and the keys/pad split;
+> - the phase names match the keyboard sequence;
+> - the guard ignores our own slot moving and trips on another pad's;
+> - with a stand-in pad, every report is followed by neutral, and a deadline abort mid-hold ends at
+>   neutral.
+>
+> Also verified from the command line: an unknown `--input` value, and `--input pad` with `quit`,
+> both exit 2 with nothing written.
+
+> **Not yet verified:**
+> - **The whole command against GRB.** The selftest's own window doesn't pop while GRB runs, and a
+>   real pad plugged now would land on a live GRB outside a granted window.
+> - **Sprint on the stick click** (inferred from common controller layouts, not checked in GRB).
+> - **Whether the bottom-fifth crop** keeps the foliage problem in check.
+
+## 2. Capture
+
+Three methods, all in the tool, all cropped to the window's client area:
+
+| Method | What it reads | Needs | Offline result |
+| --- | --- | --- | --- |
+| `dxgi` | DXGI desktop duplication of the monitor holding the window, cropped on the GPU | window visible and unoccluded; BGRA8 desktop (no HDR) | exact, ~20 ms/frame |
+| `bitblt` | GDI copy of the screen under the client rect | same | exact, ~16 ms/frame |
+| `printwindow` | `PrintWindow(PW_CLIENTONLY \| PW_RENDERFULLCONTENT)`: asks the window | the window's message loop answering | exact, ~15 ms/frame |
+| `wgc` | Windows.Graphics.Capture of the window's own DWM surface, cropped on the GPU, in `tools/grb_drive_wgc.py` | named explicitly (`--method wgc`), never tried by `auto`; Windows may draw a yellow border while it captures | **not run yet**: static checks only |
+
+**Frame size and time.** Measured on SylDesk with synthetic frames, no window:
+
+| Scale | Frame | PNG write | `hem_stats` | One kilt-motion burst (~175 frames) |
+| --- | --- | --- | --- | --- |
+| 1 | 1584×861 | 151 ms a frame | 12 ms a frame | ~950 MB held, ~28 s to save and score |
+| 2 | 792×430 | 24 ms a frame | 3 ms a frame | ~240 MB held, ~5 s |
+
+So `run --script kilt-motion` defaults to `--scale 2`. At full size it would pass the 900 MB in-memory
+budget and spill PNGs to disk *during* the burst, which delays capture. A baseline must come from
+frames of the same size, and `hem` refuses a mismatch.
+
+`auto` keeps the first that returns a non-blank frame, in that order. Every frame gets a cheap
+signature, so `frames.json` marks repeats (`dup`): a game that stops presenting, or drops to
+`BackgroundFpsLimit=20` when it loses focus, shows up as runs of duplicates.
+
+**Windows Graphics Capture (`wgc`).** It reads one window's own surface, so unlike `dxgi` and `bitblt`
+it should not care what lies on top of the window. That is the one thing the other three can't
+offer. A subagent wrote it in ctypes: WinRT activation, a free-threaded frame pool polled without a
+dispatcher, and a client-area crop on the GPU.
+
+> **Verified (static, no capture):** against the Windows SDK 10.0.26100.0 headers, all 14 interface
+> IDs, 30 vtable slots, 30 call sites (argument counts and return types), 24 constants, 2 structs and
+> 10 flat functions match, 142 checks in all. The checking script caught all six errors planted in a
+> copy, so it can fail. On SylDesk, the DLLs export every function used, the four runtime classes are
+> registered, and the OS's own WinMD holds all nine WinRT interface IDs.
+
+> **Inferred, for the live test:**
+> - the image starts at `DWMWA_EXTENDED_FRAME_BOUNDS`' corner (the first frame records it);
+> - polling the pool without an event handler delivers frames;
+> - an unpackaged `python.exe` can turn the yellow border off;
+> - a covered window keeps updating, and a minimised one gives no frames.
+
+`wgc` stays out of `auto` until it has run on a test window, then on GRB, in a granted window.
+
+> **Verified (window query, no capture):** on SylDesk GRB runs **windowed**. `GRB.ini` has
+> `WindowMode=0`, 1584×861. The live window has class `ScimitarEngineWindowClass`, style
+> `0x14CF0000` (caption and frame), window rect (160, 90)–(1760, 990), client 1584×861 at (168, 121) on
+> the primary 1920×1080 monitor. The process is `GRB.exe` (the DX11 exe), not elevated, so there is no
+> UIPI barrier between it and an unelevated harness.
+
+> **Verified (live, 2026-12-03, run A):** all three methods read GRB, each five frames at 200 ms,
+> half size, with GRB in the background. None was blank, and none repeated a frame: a background GRB
+> keeps rendering. PrintWindow is not black on this DX11 window. DXGI reads the screen, so it sees
+> GRB only where nothing covers it. BitBlt and PrintWindow read the window itself.
+
+## 3. Which screen is this? (`ref`, `where`, `run`)
+
+A reference file holds, per named state, luminance thumbnails (32×18 cells by default) of chosen
+regions, given as fractions of the client area so a different window size still lines up. `where`
+scores a frame against every state by the worst region's Pearson correlation and mean absolute
+difference. A state passes at ≥ 0.85 and ≤ 0.10 by default. The answer is the best passing state,
+or `unknown`, or flagged `ambiguous` when two pass within 0.02.
+
+`run PATH` walks a JSON list of steps:
+
+```json
+{"name": "title-to-world", "steps": [
+  {"id": "continue", "expect": ["title"], "send": "ENTER", "until": ["loading", "world"], "timeout_s": 90},
+  {"id": "settle",   "expect": ["loading"], "send": "wait:1000", "until": ["world"], "timeout_s": 180, "retries": 3}
+]}
+```
+
+Each step first confirms the screen is one it `expect`s (or is already in `until`, and skips). Then
+it sends, then waits for `until`. Anything else stops the run with exit 1 (`unknown_screen` before the
+action, `did_not_arrive` after it). The frame it couldn't place is saved beside the step log.
+
+> **Not the same file as layer 1's refs.** Layer 1 (`grb_launch_watch.py ref add`) matches whole
+> screenshots by a 144-bit difference hash, for phases. This tool matches chosen regions by thumbnail,
+> to tell menu pages apart. Use the same state names (`menu`, `loading`, `world`) in both, and
+> `where --frame <png>` can classify layer 1's saved screenshots.
+
+**Path options (added 2026-12-03, from the menu-path subagent's design).** The paths GRB needs led to
+these additions. They were tested offline against a fake game model, 22 checks:
+- **`popups`:** a screen met while waiting is dismissed with its own keys, at most `max` times,
+  without eating the step's time. A rule with `"stop": true` (terms, store, a lost connection) stops
+  the run (`stop_screen`) and presses nothing: accepting terms or buying is a person's call.
+- **`groups`:** a name for a list of states, usable in `expect` and `until`.
+- **`refines`:** child → parent, so a highlighted item wins over its list without reading as
+  ambiguous.
+- **`stable`:** this many polls in a row before a target counts.
+- **Pseudo-states:** `unknown`, and `gone` (the window no longer exists). A path that ends at `gone`
+  then waits `--wait-exit` for the process, as `quit` does.
+- **No blind retries:** a retry presses again only from a screen the step expects. A blind second
+  Esc would close the menu the first one opened.
+- **Waits watch the guard:** a takeover stops a 300 s loading wait at once. They don't stop for a
+  briefly unresponsive window, which loading screens can be.
+- **`click:fx,fy`:** an absolute left click at a fraction of the client area, opt-in per step, for
+  menus keys don't reach. Whether GRB's menu cursor follows an absolute injected move is a live
+  question.
+- **Checked first:** every usage error is raised before anything is sent. A draft step whose send is
+  `TODO:<what>` fails here on purpose.
+
+Three draft paths exist: title to world, equip the kilt, quit through the menu. So does a
+capture-first checklist for the live window. They stay outside the repo until the live window has
+checked them, because every key in them is still a guess. The two keys that could do harm if
+guessed wrong are left as `TODO`, so those paths refuse to run: the Gear sub-tab (Customize has
+*Reset to default*) and the move to *Exit to Desktop*.
+
+*Pending:* the states and regions picked from GRB's real screens, and how far `run` gets.
+
+## 4. The hem metric (v2)
+
+The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
+verdict. This metric is the cross-check, read from frames. A disagreement between the two is
+reported, not resolved. Its one unforgivable failure is a confident `hangs` on a hem that rose,
+because that would "confirm" a wrong "no change".
+
+### 4.1 Method
+
+1. **Calibrate once on vanilla**, from frames of the same size the runs will have. The simplest way
+   is `run --script kilt-motion` without `--baseline`, then
+   `hem --frames <run>/motion --roi x,y,w,h --sample x,y,w,h [--bg x,y,w,h] --save-baseline base.json`.
+   - The **ROI** covers the character from the shoulders to the feet.
+   - The **sample** box sits in the middle of the kilt.
+   - The **bg** box defaults to the bottom 15 % of the ROI.
+2. **Colour model.** A 16×16×16 RGB table, built first from the sample box against the bg box. It
+   is then rebuilt on the kilt that first model finds, against everything else in a search window
+   (the ROI widened by half its width each side). That second pass drops the trouser- and
+   torso-coloured bins, which is what fooled v1.
+3. **Finding the kilt.** The kilt is the most rectangle-like stack of wide rows near where vanilla's
+   was. Legs, grass blades, HUD slivers and a same-coloured background blob are cut away by width
+   and by robust edges. It is re-centred on every frame.
+4. **Per frame:**
+   - the top and hem rows, and the waist width;
+   - **drop** = (hem − top) / width, which holds still when the camera moves sideways or changes
+     distance;
+   - the registered band coverage, the colours just under the hem, and the flare (a skirt is widest
+     at its free edge);
+   - the frame-difference energy around the hem.
+5. **Settled frames only.** Position statistics come from the static phases (everything but walk,
+   sprint, move, run and the camera `turn`). Within those, only frames whose hem energy is near the
+   burst's calmest quarter count, so a sway still dying down doesn't widen the threshold.
+6. **Lighting.** A run's change in brightness and colour temperature is undone by a per-run channel
+   gain, found by search and checked against the kilt's shape.
+7. **Verdict.**
+   - `rides_up`: the drop is shorter than vanilla's by more than max(5 %, 2.5 × vanilla's sway); or
+     the hem sits higher in the ROI by more than max(0.04, 2.5 × sway) plus the scale change; or
+     under half of vanilla's hem band is still covered.
+   - `hangs`: none of that.
+   - `unclear`: for example, the whole kilt moved up with its length and shape intact, which is a
+     camera pitch or a full float that no flare cue tells apart.
+   - `indeterminate`: one of these:
+     - the kilt wasn't found;
+     - it is cut by the frame edge;
+     - the hem sits on the ROI's bottom edge;
+     - the camera distance is off by more than 30 %;
+     - the hem is raised over something that isn't what vanilla had under it (grass, a prop).
+8. **Exit codes.** `hem` exits 0 on `hangs` or `rides_up` and 1 otherwise. In
+   `run --script kilt-motion` the verdict sits in `metric.verdict` and does not set the exit code. A
+   v1 baseline is refused (exit 2): recalibrate.
+
+### 4.2 What it has been checked on (synthetic only)
+
+> **Verified (synthetic):** a subagent drew 53 stress cases across nine groups: shift and scale,
+> lighting, kilt colour, occluders, ride and float, sway, edges, camera pitch, a tall ROI. A second
+> seed gives the same totals.
+>
+> | | v1 | v2 |
+> | --- | ---: | ---: |
+> | right verdict | 33 | 50 |
+> | no verdict (`unclear` / `indeterminate`) | 10 | 3 |
+> | **confident wrong verdict** | **10** | **0** |
+>
+> v1's wrong verdicts included a `hangs` on a 15 % ride when the kilt's colour was close to the
+> trousers', or black. A drab kilt over drab trousers is the most likely real look. They also
+> included a `rides_up` from a ±25 % lighting change, and a `rides_up` from a camera pitched 12 px
+> higher.
+
+> **Verified (synthetic), the boxes:** v1 calibrated with ROI and sample boxes that missed the drawn
+> kilt passed its own two-halves check, then read a ridden-up burst as `hangs`. v2 on the same wrong
+> boxes still passes the self-check. It then answers `indeterminate` for a vanilla burst and
+> `unclear` for the ridden-up one, both exit 1. Wrong boxes now give "can't tell", not a wrong
+> answer. Check `hem_mask.png` after calibrating all the same.
+
+Still missed by v2:
+- Cool, dim light plus a float gives no verdict, because most of the flipped cloth sits above the
+  ROI.
+- A camera pitched 12 px higher reads `unclear`, and from frames alone it can't be told apart from
+  a full float. This is why the camera pitch must be pinned.
+
+Speed: about 19 ms a frame at step 2 on a 300×500 ROI, so about 3 s for a 160-frame burst.
+
+### 4.3 How robust it is (inferred until real vanilla bursts)
+
+Every threshold is a first guess fitted on drawn frames. So is the frame model: flat shading, no
+motion blur or TAA, and lighting as a simple gain. The first live vanilla bursts should give:
+
+1. **A fixed protocol:**
+   - the HUD off;
+   - the camera pitch pinned before `#stand` by a saturating mouse move
+     (`mouse:0,3000 wait:300 mouse:0,-600`);
+   - one time of day;
+   - one flat spot with a contrasting background.
+2. **Three vanilla bursts back to back, and one from another session.** Their spread of `drop`,
+   `hem_rel`, `band_cov` and `below_sim` is the real noise floor to set the thresholds from.
+3. **`hem_mask.png` at stand, mid-sprint and late settle**, to see that the mask is the kilt alone.
+   Add `--per-frame`, to see what the real kilt's flare looks like. Near 0 means the
+   float-vs-pitch rule can't help.
+4. **One burst with a deliberate camera change and one at another time of day**, to test the scale
+   and lighting corrections on real frames.
+5. **Layer 3's hem height for the same frames**, so an on-screen drop maps to a real rise.
+
+## 5. Live window log
+
+**The window.** 2026-12-03, 13:43–14:00, SylDesk, granted by the hub with the maintainer's yes to
+input.
+- **The game:** GRB pid 55120 (DX11, windowed, 1584×861 client). A female operator in the Tactical
+  Kilt, third person, in a jungle spot.
+- **The maintainer** sat at the machine, hands off except where noted.
+- **Frames** were at half size. Change is the mean absolute difference of a pixel sample (0–255)
+  against the burst's first frame. A standing burst sits at about 8–12; a walk climbs to 29–41.
+
+| Run | Time | Sent | GRB in front? | Result |
+| --- | --- | --- | --- | --- |
+| A | 13:43 | nothing: 5 frames each with `dxgi`, `bitblt`, `printwindow` | no | All three read GRB, with no repeats |
+| B1, first try | 13:44 | nothing | taken | The guard thread died on its first 1 s re-hook tick: it read `msg.hwnd`, but ctypes names the field `hWnd`. The input side saw `guard_lost` and refused. Fixed in `b97a288`; a hooks-only check then held, with 3 re-hooks in 3.6 s |
+| B1 | 13:45 | scan-code Esc ×2 (60 ms taps) | yes, taken | No menu. At 4.4 s the guard handed control back on real mouse moves (the maintainer tabbing out) |
+| B2 | 13:48 | vk:Esc (120 ms) | yes, taken | No menu. The guard handed back at 2.7 s (the maintainer again) |
+| B3 | 13:50 | W 1.5 s, Shift+W 2 s, mouse +300/−300 | yes, taken | No movement and no camera turn: change ≤ 10.6 |
+| B4 | 13:52 | W 1.5 s, about 1 s after the maintainer's own click on the title bar | yes, clicked | **Walked**: change up to 29 |
+| C1 | 13:53 | nothing: GRB not in front within 60 s, exit 5 `not_in_front` | no | Layer 3 sampled a standing operator |
+| C1b | 13:55 | the full `kilt-motion`, about 20 s after a title-bar click | yes | **No movement**: change ≤ 15. Layer 3's buffer was flat for 40 s (ratio 0.859–0.865) |
+| B5 | 13:57 | W 1.2 s, no click, cursor inside GRB's picture | yes | **Walked**: change up to 41 |
+| B6 | 13:58 | `WM_KEYDOWN`/`WM_KEYUP` W posted to the window for 1.5 s; PrintWindow frames | no | No movement: change ≤ 10 |
+| Q | 14:00 | `run --script quit --wait-exit 90`: `WM_CLOSE` | no | GRB exited after 3.0 s, with no dialog |
+
+**Not run:**
+- C2 and C3, and with them the vanilla hem baseline: it needs motion that lands.
+- The selftest's window round, WGC, and the draft menu paths.
+
+**The guard.** It did what it is for. Twice it handed control back on a real hand at the mouse, and
+it never let an event out while its hooks were down.
+
+**The frames** stayed outside the repo (in the session's scratch space). Layer 3's two samples are in
+its own notes.
+
+**A second window** the same afternoon (14:27–14:53, GRB pid 50792) tried a virtual pad. Its log is in
+§1.8.
+
+## 6. A slip to record
+
+On 2026-12-03 between 12:00:31 and about 12:05:40, offline selftest and debug runs of this tool
+popped a small topmost window and took focus about seven times, 2–5 s each. They overlapped a GRB
+session that had started at 12:00:25. Every key went to the tool's own window, each one
+focus-checked; nothing was sent to or captured from GRB. The hub was told at once. Since then the
+selftest skips its window parts while any GRB process exists (`--force-window` overrides), and
+`--selftest --no-window` runs only the logic checks, for a desktop someone else is using.
