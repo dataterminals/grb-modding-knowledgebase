@@ -3244,10 +3244,11 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     w1 = time.time()
     dsp = phase_spans(dlog)
     seq_end = next((e["t_ms"] for e in dlog if e["what"] == "end"), None)
+    rnd = 0.0005                     # phase_spans rounds to the ms: a first mark within 0.5 ms of w0 can round
     ok("phases: a dry burst logs the anchor beside t0 and an end mark; spans in order, inside the burst",
-       not derr and [p["name"] for p in dsp] == ["a", "b", "c"]
+       not derr and [p["name"] for p in dsp] == ["a", "b", "c"]          # below it (12 in 60 runs before this)
        and all(x["end_epoch"] == y["start_epoch"] for x, y in zip(dsp, dsp[1:]))
-       and w0 <= dsp[0]["start_epoch"] <= dsp[-1]["end_epoch"] <= w1 + 0.001
+       and w0 - rnd <= dsp[0]["start_epoch"] <= dsp[-1]["end_epoch"] <= w1 + rnd
        and seq_end is not None and seq_end >= 230
        and abs(dsp[-1]["end_epoch"] - (log_anchor(dlog) + seq_end / 1000)) < 0.002,
        spans=dsp, error=derr or None)
