@@ -7,40 +7,58 @@ and a hem-motion metric for the kilt cloth test (lane 2A, STEP 1). Stdlib plus
 ctypes, Windows only. It never reads or writes game files: it sees the screen
 and presses keys, nothing else.
 
-    python tools/grb_drive.py --selftest            # no game needed; takes focus for ~3 s
-    python tools/grb_drive.py find                  # GRB's window: rect, mode, focus, elevation
-    python tools/grb_drive.py capture --out DIR     # one frame (PNG + frames.json)
-    python tools/grb_drive.py capture --out DIR --burst 120 --interval-ms 50
-    python tools/grb_drive.py capture --out DIR --burst 160 --interval-ms 50 \\
+    python tools/grb_drive.py --selftest                     # no game; skips its window while GRB runs
+    python tools/grb_drive.py find [--pid P]                 # GRB's window: rect, mode, focus, elevation
+    python tools/grb_drive.py capture --run-dir D [--burst N --interval-ms M --scale 2]
+    python tools/grb_drive.py capture --run-dir D --burst 160 --interval-ms 50 --granted G \\
         --during "#stand wait:2000 #sprint LSHIFT+W:3000 #settle wait:3000"
-    python tools/grb_drive.py send ESC wait:800 "W:1500"      # keys into GRB (it must be in front)
+    python tools/grb_drive.py send --granted G ESC wait:800 "W:1500"        # GRB must be in front
+    python tools/grb_drive.py run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]
+    python tools/grb_drive.py run --script quit --pid P --run-dir D --granted G [--wait-exit 90]
+    python tools/grb_drive.py run --script path.json --refs refs.json --pid P --run-dir D --granted G
     python tools/grb_drive.py ref add NAME --refs refs.json [--region fx,fy,fw,fh ...]
-    python tools/grb_drive.py where --refs refs.json
-    python tools/grb_drive.py run path.json --refs refs.json --out DIR
+    python tools/grb_drive.py where --refs refs.json [--frame shot.png]
     python tools/grb_drive.py hem --frames DIR --roi x,y,w,h --sample x,y,w,h [--bg x,y,w,h] \\
         --save-baseline base.json                    # calibrate on vanilla
     python tools/grb_drive.py hem --frames DIR --baseline base.json      # verdict for a run
 
-Every command prints ONE JSON object on stdout and exits with:
+The harness contract v1 (meta/test-harness.md section 10.1, branch test-harness): stdout carries
+ONE JSON object, printed last, with tool, cmd, contract, ok, error, pid, run_dir and granted;
+human text goes to stderr. Exit codes:
 
-    0 ok                    4 state not recognised (a step stopped cleanly)
-    1 error / selftest fail 5 aborted: real keyboard or mouse input seen
-    2 usage                 6 GRB not in front (focus lost or never given)
-    3 no GRB window         7 capture failed (blank or no frames)
-                            8 metric indeterminate (kilt not found, misregistered)
+    0 did it, and the result is positive
+    1 ran, negative: a step aborted (real input, focus lost, an unknown screen), no usable
+      frames, the game still up after `quit`, a metric that can't tell
+    2 usage error, nothing done
+    3 no GRB process or window, or access denied
+    4 internal error (the JSON is still printed; the traceback goes to stderr)
+    5 refused by a guard, nothing done: no --granted, or the game not in front at the start
 
-Global options (before the command): --exe NAME (default GRB.exe and GRB_vulkan.exe),
---hwnd N (any window, e.g. Notepad for a dry run), --mem-mb N (Job Object cap, 1536).
+`abort_kind` in the JSON names the case: real_input, focus_lost, unknown_screen, did_not_arrive,
+not_in_front, no_granted, no_capture, still_running, indeterminate, guard_failed, usage.
+
+Shared flags, before or after the command: --pid P (only that process; GRB is never picked by
+name then), --run-dir D (every file goes under D), --granted "<who said yes, when>" (required to
+send input or to close the game), --exe NAME and --hwnd N (aim at another window), --mem-mb N
+(Job Object cap, default 1536). Every wait has a bound: --wait-focus (10 s), --wait-exit (90 s),
+and each path step's timeout_s.
+
+Named scripts for `run`:
+    kilt-motion  from "world loaded": stand 3 s, walk 2 s, stop 2 s, sprint 3 s, settle 3.5 s,
+                 swing the camera and back, settle 2 s; frames every --interval-ms (100) under
+                 D/motion with phases; with --baseline, the hem verdict. Needs GRB in front.
+    quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
+                 the process to exit. No focus or keys needed (--confirm-key adds one press).
 
 INPUT. Keys go out through SendInput as set-1 scan codes (KEYEVENTF_SCANCODE,
 plus EXTENDEDKEY for the E0 keys), the codes GRB's own DefaultBindings.map uses
 (W=17, Esc=1, Up=200 = 0x80|0x48, DirectInput's DIK numbering). Each event
 carries dwExtraInfo 0x47524244 ('GRBD'). Before every event the tool checks
-that the target window is the foreground window and stops (exit 6) if not, so a
-key never lands in someone else's window. While input runs, low-level keyboard
-and mouse hooks watch for REAL input (events without the injected flag): any
-real key or mouse event stops the run (exit 5), and every key this tool holds
-is released on any exit. The maintainer takes control back by touching the
+that the target window is the foreground window and stops if not (exit 1,
+focus_lost), so a key never lands in someone else's window. While input runs,
+low-level keyboard and mouse hooks watch for REAL input (events without the
+injected flag): any real key or mouse event stops the run (exit 1, real_input),
+and every key this tool holds is released on any exit. The maintainer takes control back by touching the
 keyboard or mouse. Sequence tokens:
 
     W            tap (60 ms)            W:2000       hold 2 s
@@ -68,7 +86,7 @@ frames with `ref add`. `where` scores the current frame against each state
 best state that passes, or "unknown". `run` walks a JSON path of steps, each
 {"expect": [...], "send": "...", "until": [...], "timeout_s": N}: confirm the
 state is in `expect`, act, confirm it reached `until`; anything else stops with
-exit 4 and a saved frame.
+exit 1 and a saved frame.
 
 HEM METRIC. A colour model of the kilt (a back-projected 8x8x8 RGB histogram:
 kilt sample box vs. a not-kilt box, blurred one bin) marks kilt pixels inside a
@@ -103,19 +121,20 @@ VERSION = 1
 GRB_EXES = ("grb.exe", "grb_vulkan.exe")
 MARK = 0x47524244                    # 'GRBD': dwExtraInfo on every event this tool injects
 
-EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_NOWINDOW = 0, 1, 2, 3
-EXIT_UNKNOWN_STATE, EXIT_ABORTED, EXIT_FOCUS, EXIT_CAPTURE, EXIT_INDETERMINATE = 4, 5, 6, 7, 8
+# Exit codes: the harness contract v1 (meta/test-harness.md section 10.1, branch test-harness).
+# The detail travels in the JSON as `abort_kind`.
+EXIT_OK, EXIT_NEG, EXIT_USAGE, EXIT_NOGAME, EXIT_INTERNAL, EXIT_REFUSED = 0, 1, 2, 3, 4, 5
 
 TAP_MS = 60
 FRAME_BUDGET = 900 << 20             # bytes of frames held in memory before spilling to disk
 
 
 class Abort(Exception):
-    """A clean stop with an exit code (real input, focus lost, unknown state...)."""
+    """A clean stop: a contract exit code, a reason, and a kind (real_input, focus_lost, ...)."""
 
-    def __init__(self, code, reason, **extra):
+    def __init__(self, code, reason, kind=None, **extra):
         super().__init__(reason)
-        self.code, self.reason, self.extra = code, reason, extra
+        self.code, self.reason, self.kind, self.extra = code, reason, kind, extra
 
 
 # --------------------------------------------------------------------------- Win32 plumbing
@@ -432,8 +451,9 @@ def top_windows():
     return out
 
 
-def find_target(exes=GRB_EXES, hwnd=None):
-    """The target window: --hwnd as given, else the biggest visible window of a GRB process."""
+def find_target(exes=GRB_EXES, hwnd=None, want_pid=None):
+    """The target window: --hwnd as given; else the biggest visible window of --pid (only that
+    process, whatever its name); else of a GRB process found by name."""
     if hwnd:
         return window_info(hwnd) if user32.IsWindow(hwnd) else None
     exes = tuple(e.lower() for e in exes)
@@ -441,9 +461,13 @@ def find_target(exes=GRB_EXES, hwnd=None):
     for h in top_windows():
         pid = wt.DWORD()
         user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
-        img = proc_image(pid.value)
-        if not img or os.path.basename(img).lower() not in exes:
-            continue
+        if want_pid is not None:
+            if pid.value != want_pid:
+                continue
+        else:
+            img = proc_image(pid.value)
+            if not img or os.path.basename(img).lower() not in exes:
+                continue
         c = client_rect_screen(h)
         if c[2] * c[3] > area:
             best, area = h, c[2] * c[3]
@@ -554,7 +578,7 @@ def seq(tokens):
     try:
         return parse_seq(tokens)
     except ValueError as e:
-        raise Abort(EXIT_USAGE, str(e))
+        raise Abort(EXIT_USAGE, str(e), kind="usage")
 
 
 def parse_seq(tokens):
@@ -681,17 +705,19 @@ class Keys:
 
     def check(self):
         if self.guard is not None and self.guard.tripped:
-            raise Abort(EXIT_ABORTED, "real keyboard/mouse input seen: control handed back",
+            raise Abort(EXIT_NEG, "real keyboard/mouse input seen: control handed back", kind="real_input",
                         real=self.guard.real[:5])
         if self.hwnd and not self.dry and foreground() != self.hwnd:
-            raise Abort(EXIT_FOCUS, "target window is no longer in front", foreground=foreground())
+            raise Abort(EXIT_NEG, "target window is no longer in front", kind="focus_lost",
+                        foreground=foreground())
 
     def _raw(self, inp):
         if self.dry:
             return
         n = user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
         if n != 1:
-            raise Abort(EXIT_ERROR, f"SendInput refused the event (error {ctypes.get_last_error()})")
+            raise Abort(EXIT_INTERNAL, f"SendInput refused the event (error {ctypes.get_last_error()})",
+                        kind="sendinput_failed")
         self.sent += 1
 
     def key(self, name, down, check=True, vk=False):
@@ -785,27 +811,6 @@ class Keys:
             self.release_all()
 
 
-def drive(target, ops, wait_s=15.0, dry=False, take=True, guard_mouse=True):
-    """Focus the game (or wait for the maintainer to click it), arm the guard, run ops."""
-    hwnd = target["hwnd"]
-    if not dry:
-        if not (take and take_focus(hwnd)) and not wait_focus(hwnd, wait_s):
-            raise Abort(EXIT_FOCUS, "target window never came to the front", foreground=foreground())
-        time.sleep(0.5)                       # let the click that gave focus finish before arming
-    guard = None
-    if not dry:
-        guard = Guard(mouse=guard_mouse)
-        if not guard.start():
-            raise Abort(EXIT_ERROR, "could not install the real-input guard hooks")
-    keys = Keys(hwnd, guard, dry)
-    try:
-        keys.run(ops)
-    finally:
-        if guard:
-            guard.stop()
-    return keys, guard
-
-
 # --------------------------------------------------------------------------- frames and PNG
 
 class Frame:
@@ -822,6 +827,20 @@ class Frame:
     def crop(self, x, y, w, h):
         rows = [self.data[((y + j) * self.w + x) * 4:((y + j) * self.w + x + w) * 4] for j in range(h)]
         return Frame(w, h, b"".join(rows), self.t, self.dup)
+
+    def downscale(self, n):
+        """Every n-th pixel of every n-th row: cheap, and the metric doesn't need full resolution."""
+        if n <= 1:
+            return self
+        w2, h2 = self.w // n, self.h // n
+        out = bytearray(w2 * h2 * 4)
+        row = self.w * 4
+        for y in range(h2):
+            src = self.data[y * n * row:y * n * row + w2 * n * 4]
+            o = y * w2 * 4
+            for c in range(4):
+                out[o + c:o + w2 * 4:4] = src[c::4 * n]
+        return Frame(w2, h2, bytes(out), self.t, self.dup)
 
     def blank(self):
         g = self.data[1::4 * 61]
@@ -1163,7 +1182,7 @@ def open_grabber(method, target):
             tried[m] = str(e)
             if g:
                 g.close()
-    raise Abort(EXIT_CAPTURE, "no capture method returned a usable frame", tried=tried)
+    raise Abort(EXIT_NEG, "no capture method returned a usable frame", kind="no_capture", tried=tried)
 
 
 # --------------------------------------------------------------------------- state check
@@ -1277,8 +1296,8 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None):
             log.append({"step": sid, "result": "stopped: not where expected", "state": c["state"],
                         "ambiguous": c["ambiguous"], "expected": sorted(expect), "scores": c["scores"],
                         "frame": keep(f, "unexpected")})
-            raise Abort(EXIT_UNKNOWN_STATE, f"step {sid}: screen is {c['state']!r}, expected {sorted(expect)}",
-                        log=log)
+            raise Abort(EXIT_NEG, f"step {sid}: screen is {c['state']!r}, expected {sorted(expect)}",
+                        kind="unknown_screen", log=log)
         tries = 1 + int(step.get("retries", 0))
         for attempt in range(tries):
             keys.run(parse_seq([step.get("send", "")]))
@@ -1292,7 +1311,8 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None):
         if until and c2["state"] not in until:
             log.append({"step": sid, "result": "stopped: did not arrive", "state": c2["state"],
                         "expected": sorted(until), "scores": c2["scores"], "frame": keep(f, "stuck")})
-            raise Abort(EXIT_UNKNOWN_STATE, f"step {sid}: still {c2['state']!r} after the action", log=log)
+            raise Abort(EXIT_NEG, f"step {sid}: still {c2['state']!r} after the action", kind="did_not_arrive",
+                        log=log)
         log.append({"step": sid, "result": "ok", "from": c["state"], "to": c2["state"] if until else None,
                     "attempts": attempt + 1, "frame": keep(f, sid)})
     return log
@@ -1516,23 +1536,23 @@ def mask_png(path, f, roi, lut):
 
 # --------------------------------------------------------------------------- burst capture
 
-def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None):
+def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None, scale=1):
     """Capture n frames on a fixed clock; optionally drive input on a side thread meanwhile."""
     frames, err = [], {}
     keys = guard = None
     if ops:
         guard = None if dry else Guard()
         if guard and not guard.start():
-            raise Abort(EXIT_ERROR, "could not install the real-input guard hooks")
+            raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
         keys = Keys(target["hwnd"], guard, dry)
 
         def work():
             try:
                 keys.run(ops)
             except Abort as e:
-                err.update(code=e.code, reason=e.reason)
+                err.update(code=e.code, reason=e.reason, kind=e.kind)
             except Exception as e:  # noqa: BLE001 - reported in the JSON
-                err.update(code=EXIT_ERROR, reason=repr(e))
+                err.update(code=EXIT_INTERNAL, reason=repr(e), kind="internal")
         th = threading.Thread(target=work, daemon=True)
     t0 = time.perf_counter()
     if keys:
@@ -1545,9 +1565,11 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
             wait = t0 + i * interval_ms / 1000.0 - time.perf_counter()
             if wait > 0:
                 time.sleep(wait)
-            if err.get("code") == EXIT_ABORTED:
+            if err:
                 break
             f = grabber.grab()
+            if scale > 1:
+                f = f.downscale(scale)
             f.t = f.t - t0
             s = f.sig()
             f.dup = f.dup or (s == prev_sig)
@@ -1750,7 +1772,7 @@ def _synth(w=320, h=240, hem=0.70, ride=False, light=1.0, sway=0.0, seed=1, kilt
     return Frame(w, h, d)
 
 
-def selftest(no_input=False, keep_dir=None, force_window=False):
+def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False):
     checks = []
 
     def ok(name, cond, **detail):
@@ -1808,7 +1830,7 @@ def selftest(no_input=False, keep_dir=None, force_window=False):
         run_path(path, refs, lambda: next(seq), fake_keys, poll_s=0.0)
         ok("runner stops on an unrecognised screen", False)
     except Abort as e:
-        ok("runner stops on an unrecognised screen", e.code == EXIT_UNKNOWN_STATE
+        ok("runner stops on an unrecognised screen", e.code == EXIT_NEG and e.kind == "did_not_arrive"
            and [s["result"] for s in e.extra["log"]] == ["ok", "stopped: did not arrive"])
 
     # hem metric on synthetic bursts
@@ -1832,6 +1854,9 @@ def selftest(no_input=False, keep_dir=None, force_window=False):
 
     if not IS_WIN:
         skip("windows parts", "not Windows")
+        return checks
+    if no_window:
+        skip("windows parts", "--no-window: logic checks only, no window, focus, input or capture")
         return checks
     running = grb_running()
     if running and not force_window:
@@ -2004,7 +2029,21 @@ def selftest_child(mode):
     return EXIT_OK
 
 
-# --------------------------------------------------------------------------- CLI
+# --------------------------------------------------------------------------- CLI (harness contract v1)
+
+# The kilt test's motion, from "world loaded", camera behind the operator. Phases label the frames;
+# the hem metric's position statistics use the still ones (stand, stop, settle, settle2) only.
+KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3000 #settle wait:3500 "
+               "#turn mouse:500,0 wait:1200 mouse:-500,0 #settle2 wait:2000")
+MOVING_PHASES = ("walk", "sprint", "move", "run", "turn")
+
+CTX = {"pid": None, "run_dir": None, "granted": None}
+
+
+def log(*parts):
+    """Human text goes to stderr; stdout carries only the one JSON object."""
+    print("[grb_drive]", *parts, file=sys.stderr, flush=True)
+
 
 def _box(s):
     v = [int(round(float(t))) for t in s.split(",")]
@@ -2020,18 +2059,83 @@ def _fbox(s):
     return v
 
 
-def emit(obj, code=EXIT_OK):
-    obj["exit"] = code
-    sys.stdout.write(json.dumps(obj, indent=1, default=str) + "\n")
+def emit(obj, code=EXIT_OK, cmd=None):
+    out = {"tool": "grb_drive", "cmd": cmd, "contract": 1, "ok": code == EXIT_OK, "error": None,
+           "pid": CTX["pid"], "run_dir": CTX["run_dir"], "granted": CTX["granted"]}
+    out.update(obj)
+    out["ok"] = code == EXIT_OK
+    out["exit"] = code
+    sys.stdout.write(json.dumps(out, indent=1, default=str) + "\n")
     sys.stdout.flush()
     return code
 
 
 def _target(a):
-    t = find_target(tuple(a.exe) if a.exe else GRB_EXES, a.hwnd)
+    t = find_target(tuple(a.exe) if a.exe else GRB_EXES, a.hwnd, a.pid)
     if not t:
-        raise Abort(EXIT_NOWINDOW, "no target window (is GRB running? --exe / --hwnd to aim elsewhere)")
+        what = f"process {a.pid} has no visible window (or is gone)" if a.pid else "no GRB window"
+        raise Abort(EXIT_NOGAME, what, kind="no_window")
+    CTX["pid"] = t["pid"]
     return t
+
+
+def _granted(a, what):
+    if not a.granted:
+        raise Abort(EXIT_REFUSED, f"{what} needs --granted \"<who said yes, when>\"", kind="no_granted")
+
+
+def _run_dir(a, required=True):
+    if a.run_dir:
+        os.makedirs(a.run_dir, exist_ok=True)
+        CTX["run_dir"] = os.path.abspath(a.run_dir)
+        return CTX["run_dir"]
+    if required:
+        raise Abort(EXIT_USAGE, "--run-dir is required", kind="usage")
+    return None
+
+
+def _front(t, a):
+    """The game must be in front at the start (the maintainer clicks it), or nothing is done."""
+    hwnd = t["hwnd"]
+    if foreground() != hwnd:
+        if a.take_focus:
+            log("bringing the game window to the front")
+            take_focus(hwnd)
+        if foreground() != hwnd:
+            log(f"waiting up to {a.wait_focus:g} s for the game window to be in front (click it)")
+            wait_focus(hwnd, a.wait_focus)
+    if foreground() != hwnd:
+        raise Abort(EXIT_REFUSED, "the game window is not in front; nothing was sent", kind="not_in_front",
+                    foreground=foreground())
+    time.sleep(0.5)                           # let the click that gave focus finish before arming
+
+
+def _save_frames(frames, d, log_ops=None):
+    """Write a burst as NNNN.png + frames.json under d; returns the per-frame records."""
+    os.makedirs(d, exist_ok=True)
+    out = []
+    for i, f in enumerate(frames):
+        name = f"{i:04d}.png"
+        if f.data:
+            png_write(os.path.join(d, name), f)
+        out.append({"i": i, "file": name, "t_ms": round(f.t * 1000, 1), "dup": f.dup,
+                    "phase": phase_of(f.t * 1000, log_ops) if log_ops else None})
+    return out
+
+
+def ops_ms(ops):
+    """How long a sequence takes, roughly (holds, waits, mouse steps, taps)."""
+    ms = 0
+    for op in ops:
+        if op[0] in ("wait",):
+            ms += op[1]
+        elif op[0] in ("keys", "vkey"):
+            ms += op[-1] + 50
+        elif op[0] == "mouse":
+            ms += 10 * max(1, max(abs(op[1]), abs(op[2])) // 40)
+        elif op[0] in ("click", "wheel"):
+            ms += 80
+    return ms
 
 
 def cmd_find(a):
@@ -2039,62 +2143,78 @@ def cmd_find(a):
     me = proc_elevated()
     t["self_elevated"] = me
     t["uipi_blocked"] = bool(t["elevated"]) and not me
-    return emit({"command": "find", "window": t})
+    return emit({"window": t}, cmd="find")
 
 
 def cmd_capture(a):
-    t = _target(a)
     ops = seq(a.during) if a.during else None
-    os.makedirs(a.out, exist_ok=True)
-    if ops and not a.dry_run:
-        if not (take_focus(t["hwnd"]) or wait_focus(t["hwnd"], a.wait_focus)):
-            raise Abort(EXIT_FOCUS, "target window never came to the front", foreground=foreground())
-        time.sleep(0.5)
+    if ops:
+        _granted(a, "capture --during (it sends input)")   # refused before anything is written
+    rd = _run_dir(a)
+    t = _target(a)
+    if ops:
+        _front(t, a)
         t = _target(a)
     g, tried = open_grabber(a.method, t)
     try:
-        frames, log, err, real = burst(g, a.burst, a.interval_ms, ops, t, a.dry_run, a.out)
+        log(f"capturing {a.burst} frame(s) every {a.interval_ms} ms with {g.name}")
+        frames, ilog, err, real = burst(g, a.burst, a.interval_ms, ops, t, False, rd, a.scale)
     finally:
         g.close()
-    out = []
-    for i, f in enumerate(frames):
-        name = f"{i:04d}.png"
-        if f.data:
-            png_write(os.path.join(a.out, name), f)
-        out.append({"i": i, "file": name, "t_ms": round(f.t * 1000, 1), "dup": f.dup,
-                    "phase": phase_of(f.t * 1000, log) if log else None})
+    recs = _save_frames(frames, rd, ilog)
     blanks = sum(1 for f in frames if f.data and f.blank())
     meta = {"tool": "grb_drive", "version": VERSION, "method": g.name, "fallbacks_tried": tried,
-            "window": t, "rect": t["client"], "interval_ms": a.interval_ms, "frames": out,
-            "input_log": log, "input_error": err or None, "real_input": real,
-            "blank_frames": blanks, "duplicate_frames": sum(1 for f in frames if f.dup),
-            "spilled": sum(1 for f in frames if not f.data)}
-    with open(os.path.join(a.out, "frames.json"), "w", encoding="utf-8") as fh:
+            "window": t, "rect": t["client"], "scale": a.scale, "interval_ms": a.interval_ms,
+            "frames": recs, "input_log": ilog, "input_error": err or None, "real_input": real,
+            "blank_frames": blanks, "duplicate_frames": sum(1 for f in frames if f.dup)}
+    with open(os.path.join(rd, "frames.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=1)
-    code = err.get("code", EXIT_OK) if err else EXIT_OK
-    if not frames or blanks == len(frames):
-        code = EXIT_CAPTURE
-    res = {k: meta[k] for k in ("method", "fallbacks_tried", "rect", "blank_frames", "duplicate_frames", "input_error")}
+    res = {"frames": len(frames), "method": g.name, "fallbacks_tried": tried, "rect": t["client"],
+           "scale": a.scale, "window_mode": t["mode_guess"], "blank_frames": blanks,
+           "duplicate_frames": meta["duplicate_frames"], "aborted": err.get("reason") if err else None,
+           "abort_kind": err.get("kind") if err else None}
     if len(frames) > 1:
-        ts = [f.t for f in frames]
-        res["achieved_interval_ms"] = round((ts[-1] - ts[0]) * 1000 / (len(ts) - 1), 1)
-    return emit(dict(command="capture", out=os.path.abspath(a.out), frames=len(frames), window_mode=t["mode_guess"],
-                     **res), code)
+        res["achieved_interval_ms"] = round((frames[-1].t - frames[0].t) * 1000 / (len(frames) - 1), 1)
+    code, error = EXIT_OK, None
+    if err:
+        code, error = EXIT_NEG, err.get("reason")
+    elif not frames or blanks == len(frames):
+        code, error = EXIT_NEG, "every frame was blank"
+    return emit(dict(res, error=error), code, "capture")
 
 
 def cmd_send(a):
+    _granted(a, "send")
+    ops = seq(a.seq)                       # a bad token is a usage error before the window is even looked up
     t = _target(a)
-    ops = seq(a.seq)
-    keys, guard = drive(t, ops, a.wait_focus, a.dry_run, not a.no_take_focus, not a.keys_only)
-    return emit({"command": "send", "sent_events": keys.sent, "log": keys.log,
-                 "dry_run": a.dry_run, "own_events_seen_by_guard": guard.ours if guard else None})
+    _front(t, a)
+    guard = Guard(mouse=not a.keys_only)
+    if not guard.start():
+        raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
+    keys = Keys(t["hwnd"], guard)
+    aborted = None
+    try:
+        keys.run(ops)
+    except Abort as e:
+        aborted = e
+    finally:
+        guard.stop()
+    res = {"sent_events": keys.sent, "log": keys.log, "own_events_seen_by_guard": guard.ours,
+           "aborted": aborted.reason if aborted else None, "abort_kind": aborted.kind if aborted else None}
+    if aborted:
+        return emit(dict(res, error=aborted.reason), aborted.code, "send")
+    return emit(res, EXIT_OK, "send")
 
 
 def cmd_ref(a):
     refs = refs_load(a.refs)
     if a.action == "list":
-        return emit({"command": "ref list", "states": {n: {"regions": s["regions"], "samples": len(s["samples"])}
-                                                       for n, s in refs["states"].items()}})
+        return emit({"states": {n: {"regions": s["regions"], "samples": len(s["samples"])}
+                                for n, s in refs["states"].items()}}, cmd="ref list")
+    if a.action == "drop":
+        refs["states"].pop(a.name, None)
+        refs_save(a.refs, refs)
+        return emit({"state": a.name}, cmd="ref drop")
     if a.frame:
         f = png_read(a.frame)
     else:
@@ -2104,21 +2224,18 @@ def cmd_ref(a):
             f = g.grab()
         finally:
             g.close()
-    if a.action == "drop":
-        refs["states"].pop(a.name, None)
-        refs_save(a.refs, refs)
-        return emit({"command": "ref drop", "state": a.name})
     regions = [list(r) for r in (a.region or [[0.0, 0.0, 1.0, 1.0]])]
     n = ref_add(refs, a.name, f, regions, (a.grid[0], a.grid[1]), a.corr_min, a.mad_max)
     refs_save(a.refs, refs)
-    frame_dir = os.path.splitext(a.refs)[0] + ".frames"
-    os.makedirs(frame_dir, exist_ok=True)
-    keep = os.path.join(frame_dir, f"{a.name}_{n:02d}.png")
+    keep = None
     if not a.frame:
+        frame_dir = os.path.splitext(a.refs)[0] + ".frames"
+        os.makedirs(frame_dir, exist_ok=True)
+        keep = os.path.join(frame_dir, f"{a.name}_{n:02d}.png")
         png_write(keep, f)
     c = classify(f, refs)
-    return emit({"command": "ref add", "state": a.name, "samples": n, "frame": None if a.frame else keep,
-                 "now_classifies_as": c["state"], "scores": c["scores"]})
+    return emit({"state": a.name, "samples": n, "frame": keep, "now_classifies_as": c["state"],
+                 "scores": c["scores"]}, cmd="ref add")
 
 
 def cmd_where(a):
@@ -2135,86 +2252,216 @@ def cmd_where(a):
     c = classify(f, refs)
     if a.save:
         png_write(a.save, f)
-    return emit(dict(command="where", method=method, **c), EXIT_OK if c["state"] != "unknown" else EXIT_UNKNOWN_STATE)
+    code = EXIT_OK if c["state"] != "unknown" and not c["ambiguous"] else EXIT_NEG
+    return emit(dict(method=method, error=None if code == EXIT_OK else "screen not recognised", **c), code, "where")
 
 
-def cmd_run(a):
-    with open(a.path, encoding="utf-8") as fh:
+# ---- run: named scripts ---------------------------------------------------------------------
+
+def _step(steps, name, ok, shot=None, **extra):
+    steps.append(dict(name=name, ok=bool(ok), shot=shot, **extra))
+
+
+def _shot(rd, name, f):
+    p = os.path.join(rd, f"{name}.png")
+    png_write(p, f)
+    return p
+
+
+def script_kilt_motion(a, t, rd, steps):
+    """From 'world loaded': stand, walk, stop, sprint, settle, swing the camera, settle; frames + metric."""
+    _front(t, a)
+    g, tried = open_grabber(a.method, t)
+    try:
+        f0 = g.grab()
+        ok0 = not f0.blank()
+        _step(steps, "precheck", ok0, _shot(rd, "precheck", f0.downscale(a.scale)), method=g.name,
+              fallbacks_tried=tried)
+        if not ok0:
+            raise Abort(EXIT_NEG, "the first frame is blank: capture can't see the game", kind="no_capture")
+        ops = seq([a.sequence or KILT_MOTION])
+        n = max(2, (ops_ms(ops) + 800) // a.interval_ms)
+        mdir = os.path.join(rd, "motion")
+        os.makedirs(mdir, exist_ok=True)
+        log(f"kilt-motion: {n} frames every {a.interval_ms} ms while the sequence runs (~{ops_ms(ops) / 1000:.1f} s)")
+        frames, ilog, err, real = burst(g, n, a.interval_ms, ops, t, False, mdir, a.scale)
+    finally:
+        g.close()
+    recs = _save_frames(frames, mdir, ilog)
+    with open(os.path.join(mdir, "frames.json"), "w", encoding="utf-8") as fh:
+        json.dump({"tool": "grb_drive", "version": VERSION, "method": g.name, "window": t, "scale": a.scale,
+                   "interval_ms": a.interval_ms, "frames": recs, "input_log": ilog, "input_error": err or None,
+                   "real_input": real}, fh, indent=1)
+    settle = [r for r in recs if r["phase"] == "settle"] or recs
+    shot = os.path.join(mdir, settle[len(settle) // 2]["file"])
+    _step(steps, "motion", not err, shot, frames=len(frames), frames_dir=mdir,
+          duplicate_frames=sum(1 for f in frames if f.dup), aborted=err.get("reason") if err else None)
+    if err:
+        raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
+    metric = None
+    if a.baseline:
+        with open(a.baseline, encoding="utf-8") as fh:
+            base = json.load(fh)
+        full = [f if f.data else png_read(os.path.join(mdir, r["file"])) for f, r in zip(frames, recs)]
+        if [full[0].w, full[0].h] != base["frame_size"]:
+            metric = {"verdict": "indeterminate", "why": f"frame size {full[0].w}x{full[0].h} is not the "
+                      f"baseline's {base['frame_size']} (window size or --scale differ)"}
+        else:
+            phases = [r["phase"] for r in recs]
+            static = {p for p in phases if p and p not in MOVING_PHASES}
+            _per, summ = hem_stats(full, tuple(base["roi"]), base["lut"], phases, static, tuple(base["band"]))
+            verdict, detail = hem_verdict(summ, base)
+            metric = {"verdict": verdict, "detail": detail, "run": summ, "baseline": a.baseline}
+        _step(steps, "metric", metric["verdict"] in ("hangs", "rides_up"), None, verdict=metric["verdict"])
+    else:
+        metric = {"verdict": None, "why": "no --baseline given: frames saved; run `hem` on them after calibration"}
+    return metric
+
+
+def script_quit(a, t, rd, steps):
+    """Ask the game to close as its title-bar X does (WM_CLOSE), then wait for the process to exit."""
+    _sig(user32, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+    _sig(kernel32, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
+    h = kernel32.OpenProcess(0x00100000, False, t["pid"])               # SYNCHRONIZE
+    if not h:
+        raise Abort(EXIT_NOGAME, f"cannot open process {t['pid']} to wait on it", kind="no_window")
+    try:
+        try:
+            f = PrintWindowGrabber(t["hwnd"]).grab()
+            before = _shot(rd, "before-quit", f.downscale(a.scale))
+        except OSError:
+            before = None
+        posted = bool(user32.PostMessageW(t["hwnd"], 0x0010, 0, 0))     # WM_CLOSE
+        _step(steps, "close-request", posted, before, how="WM_CLOSE posted to the game window")
+        if not posted:
+            raise Abort(EXIT_NEG, "WM_CLOSE could not be posted", kind="quit_failed")
+        log(f"quit: WM_CLOSE posted; waiting up to {a.wait_exit:g} s for pid {t['pid']} to exit")
+        end = time.perf_counter() + a.wait_exit
+        confirmed = False
+        while time.perf_counter() < end:
+            if kernel32.WaitForSingleObject(h, 250) == 0:
+                _step(steps, "exit", True, None, seconds=round(a.wait_exit - (end - time.perf_counter()), 1))
+                return None
+            if (a.confirm_key and not confirmed and time.perf_counter() > end - a.wait_exit + a.confirm_after
+                    and user32.IsWindow(t["hwnd"]) and foreground() == t["hwnd"]):
+                log(f"quit: still running, pressing {a.confirm_key} once (a confirmation dialog?)")
+                guard = Guard()
+                guard.start()
+                try:
+                    Keys(t["hwnd"], guard).run(seq([a.confirm_key]))
+                finally:
+                    guard.stop()
+                confirmed = True
+        shot = None
+        if user32.IsWindow(t["hwnd"]):
+            try:
+                shot = _shot(rd, "still-running", PrintWindowGrabber(t["hwnd"]).grab().downscale(a.scale))
+            except OSError:
+                pass
+        _step(steps, "exit", False, shot, seconds=a.wait_exit)
+        raise Abort(EXIT_NEG, f"the game was still running {a.wait_exit:g} s after WM_CLOSE", kind="still_running")
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def script_path(a, t, rd, steps):
+    """A JSON path of verified steps (see run_path) with its reference screens."""
+    with open(a.script, encoding="utf-8") as fh:
         path = json.load(fh)
     refs = refs_load(a.refs or path.get("refs"))
     for st in path["steps"]:
         seq([st.get("send", "")])                           # fail on a typo before touching anything
         for s in st.get("expect", []) + st.get("until", []):
             if s not in refs["states"]:
-                raise Abort(EXIT_USAGE, f"step {st.get('id')}: state {s!r} has no reference")
-    t = _target(a)
-    if a.out:
-        os.makedirs(a.out, exist_ok=True)
-    if not a.dry_run and not (take_focus(t["hwnd"]) or wait_focus(t["hwnd"], a.wait_focus)):
-        raise Abort(EXIT_FOCUS, "target window never came to the front", foreground=foreground())
-    time.sleep(0.5)
+                raise Abort(EXIT_USAGE, f"step {st.get('id')}: state {s!r} has no reference", kind="usage")
+    _front(t, a)
     g, _ = open_grabber(a.method, t)
-    guard = None if a.dry_run else Guard()
-    if guard and not guard.start():
-        raise Abort(EXIT_ERROR, "could not install the real-input guard hooks")
-    keys = Keys(t["hwnd"], guard, a.dry_run)
-    log = []
+    guard = Guard()
+    if not guard.start():
+        raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
+    keys = Keys(t["hwnd"], guard)
+    plog = []
     try:
-        run_path(path, refs, g.grab, keys, a.out, log=log)
-    except Abort as e:
-        e.extra["log"] = log
-        raise
+        run_path(path, refs, g.grab, keys, rd, log=plog)
     finally:
         keys.release_all()
-        if guard:
-            guard.stop()
+        guard.stop()
         g.close()
-    return emit({"command": "run", "path": path.get("name", a.path), "steps": log})
+        for s in plog:
+            _step(steps, s["step"], s["result"] in ("ok", "already there"), s.get("frame"),
+                  result=s["result"], state=s.get("state") or s.get("to"))
+    return None
+
+
+SCRIPTS = {"kilt-motion": script_kilt_motion, "quit": script_quit}
+
+
+def cmd_run(a):
+    _granted(a, "run")                     # refused, or a usage error, before anything is written
+    if a.script not in SCRIPTS and not os.path.isfile(a.script):
+        raise Abort(EXIT_USAGE, f"unknown script {a.script!r}: one of {sorted(SCRIPTS)} or a path JSON file",
+                    kind="usage")
+    t = _target(a)
+    rd = _run_dir(a)
+    steps, aborted, metric, code = [], None, None, EXIT_OK
+    try:
+        metric = (SCRIPTS.get(a.script) or script_path)(a, t, rd, steps)
+    except Abort as e:
+        if e.code in (EXIT_USAGE, EXIT_REFUSED, EXIT_NOGAME) and not steps:
+            raise
+        aborted, code = {"reason": e.reason, "kind": e.kind}, e.code
+    res = {"script": a.script, "steps": steps, "aborted": aborted["reason"] if aborted else None,
+           "abort_kind": aborted["kind"] if aborted else None, "metric": metric,
+           "error": aborted["reason"] if aborted else None}
+    with open(os.path.join(rd, "run.json"), "w", encoding="utf-8") as fh:
+        json.dump(res, fh, indent=1, default=str)
+    return emit(res, code, "run")
 
 
 def cmd_hem(a):
     files, phases, meta = load_burst(a.frames)
     if not files:
-        raise Abort(EXIT_USAGE, f"no frames in {a.frames}")
+        raise Abort(EXIT_USAGE, f"no frames in {a.frames}", kind="usage")
+    rd = _run_dir(a, required=False)
     static = set(a.static.split(",")) if a.static else None
     if static is None and phases and any(phases):
-        static = {p for p in phases if p and p not in ("sprint", "move", "walk", "run")}
+        static = {p for p in phases if p and p not in MOVING_PHASES}
     frames = [png_read(p) for p in files]
+    mask = a.mask or (os.path.join(rd, "hem_mask.png") if rd else None)
     if a.baseline:
         with open(a.baseline, encoding="utf-8") as fh:
             base = json.load(fh)
-        roi, lut = tuple(a.roi or base["roi"]), base["lut"]
+        roi, lut = tuple(a.roi or base["roi"]), _lut(base["lut"])
         if [frames[0].w, frames[0].h] != base["frame_size"]:
-            raise Abort(EXIT_INDETERMINATE, f"frame size {frames[0].w}x{frames[0].h} differs from the baseline's "
-                        f"{base['frame_size']}: same window size, please")
-        lut = [int(c) for c in lut]
+            raise Abort(EXIT_NEG, f"frame size {frames[0].w}x{frames[0].h} differs from the baseline's "
+                        f"{base['frame_size']}: same window size and --scale, please", kind="indeterminate")
         per, summ = hem_stats(frames, roi, lut, phases, static, tuple(base["band"]))
         verdict, detail = hem_verdict(summ, base)
-        if a.mask:
-            mask_png(a.mask, frames[len(frames) // 2], roi, lut)
-        code = EXIT_OK if verdict in ("hangs", "rides_up") else EXIT_INDETERMINATE
-        return emit({"command": "hem", "verdict": verdict, "detail": detail, "run": summ,
+        if mask:
+            mask_png(mask, frames[len(frames) // 2], roi, lut)
+        code = EXIT_OK if verdict in ("hangs", "rides_up") else EXIT_NEG
+        return emit({"verdict": verdict, "detail": detail, "run": summ, "mask": mask,
+                     "error": None if code == EXIT_OK else f"verdict {verdict}",
                      "baseline": {k: base["stats"][k] for k in ("hem_rel", "length_rel", "area", "band_cov")},
                      "per_frame": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in p.items() if k != "rows"}
-                                   for p in per] if a.per_frame else None}, code)
+                                   for p in per] if a.per_frame else None}, code, "hem")
     if not (a.roi and a.sample):
-        raise Abort(EXIT_USAGE, "calibration needs --roi and --sample (and ideally --bg)")
+        raise Abort(EXIT_USAGE, "calibration needs --roi and --sample (and ideally --bg)", kind="usage")
     x, y, w, h = a.roi
     bg = a.bg or [(x, y + int(0.85 * h), w, h - int(0.85 * h))]
     cal = [f for f, p in zip(frames, phases or [None] * len(frames)) if static is None or p in static][:8] or frames[:8]
     lut_s = color_model(cal, a.sample, bg)
-    lut = [int(c) for c in lut_s]
+    lut = _lut(lut_s)
     _per, s0 = hem_stats(frames, a.roi, lut, phases, static)
     if not s0["hem_rel"]:
-        raise Abort(EXIT_INDETERMINATE, "no kilt found with this sample box / ROI", stats=s0)
+        raise Abort(EXIT_NEG, "no kilt found with this sample box / ROI", kind="indeterminate", stats=s0)
     band = (round(s0["hem_rel"]["median"] - 0.3 * s0["length_rel"]["median"], 4),
             round(s0["hem_rel"]["median"] - 0.02, 4))
-    per, summ = hem_stats(frames, a.roi, lut, phases, static, band)
+    _per, summ = hem_stats(frames, a.roi, lut, phases, static, band)
     base = {"tool": "grb_drive", "version": VERSION, "kind": "hem-baseline", "source": os.path.abspath(a.frames),
             "frame_size": [frames[0].w, frames[0].h], "roi": list(a.roi), "sample": [list(b) for b in a.sample],
             "bg": [list(b) for b in bg], "static_phases": sorted(static) if static else None,
             "band": list(band), "lut": lut_s, "stats": summ}
-    # repeatability: the burst's two halves judged against the whole
     half = len(frames) // 2
     checks = {}
     for name, part in (("first_half", frames[:half]), ("second_half", frames[half:])):
@@ -2224,55 +2471,73 @@ def cmd_hem(a):
     if a.save_baseline:
         with open(a.save_baseline, "w", encoding="utf-8") as fh:
             json.dump(base, fh, indent=1)
-    if a.mask:
-        mask_png(a.mask, frames[len(frames) // 2], a.roi, lut)
-    return emit({"command": "hem calibrate", "baseline": a.save_baseline, "stats": summ, "band": band,
+    if mask:
+        mask_png(mask, frames[len(frames) // 2], a.roi, lut)
+    repeat_ok = all(v[0] == "hangs" for v in checks.values())
+    return emit({"baseline": a.save_baseline, "stats": summ, "band": band, "mask": mask,
                  "self_check": {k: {"verdict": v[0], **v[1]} for k, v in checks.items()},
-                 "kilt_bins": lut_s.count("1")})
+                 "kilt_bins": lut_s.count("1"),
+                 "error": None if repeat_ok else "the burst's halves don't both read 'hangs'"},
+                EXIT_OK if repeat_ok else EXIT_NEG, "hem calibrate")
 
 
 def cmd_selftest(a):
-    checks = selftest(a.no_input, a.keep, a.force_window)
+    checks = selftest(a.no_input, a.keep, a.force_window, a.no_window)
     failed = [c["name"] for c in checks if c["ok"] is False]
     skipped = [c["name"] for c in checks if c["ok"] is None]
-    return emit({"command": "selftest", "result": "fail" if failed else "pass", "failed": failed,
-                 "skipped": skipped, "checks": checks}, EXIT_ERROR if failed else EXIT_OK)
+    return emit({"result": "fail" if failed else "pass", "failed": failed, "skipped": skipped, "checks": checks,
+                 "error": f"{len(failed)} check(s) failed" if failed else None},
+                EXIT_NEG if failed else EXIT_OK, "selftest")
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse that reports a usage error as JSON (exit 2) instead of printing and exiting."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        raise Abort(EXIT_USAGE, message, kind="usage")
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="grb_drive.py", description=__doc__.split("\n\n")[0],
+    shared = _Parser(add_help=False)
+    shared.add_argument("--pid", type=int, help="look at exactly this process (never pick GRB by name)")
+    shared.add_argument("--run-dir", help="every file this command writes goes under here")
+    shared.add_argument("--granted", help="\"<who said yes, when>\": required to send input or close the game")
+    shared.add_argument("--exe", action="append", help="process image to target (default GRB.exe, GRB_vulkan.exe)")
+    shared.add_argument("--hwnd", type=lambda s: int(s, 0), help="target this window handle instead")
+    shared.add_argument("--mem-mb", type=int, default=1536, help="Job Object memory cap (default 1536)")
+
+    ap = _Parser(prog="grb_drive.py", description=__doc__.split("\n\n")[0], parents=[shared],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--selftest", action="store_true", help="run the offline selftest (takes focus ~3 s)")
+    ap.add_argument("--selftest", action="store_true", help="the offline selftest (needs no game)")
     ap.add_argument("--no-input", action="store_true", help="selftest: skip the keyboard/mouse part")
+    ap.add_argument("--no-window", action="store_true",
+                    help="selftest: logic checks only (no window, focus, input or capture on this desktop)")
     ap.add_argument("--keep", help="selftest: keep the captured test frames here")
     ap.add_argument("--force-window", action="store_true",
                     help="selftest: pop the test window even while GRB runs (it takes focus)")
     ap.add_argument("--selftest-child", help=argparse.SUPPRESS)
-    ap.add_argument("--exe", action="append", help="process image to target (default GRB.exe, GRB_vulkan.exe)")
-    ap.add_argument("--hwnd", type=lambda s: int(s, 0), help="target this window handle instead")
-    ap.add_argument("--mem-mb", type=int, default=1536, help="Job Object memory cap (default 1536)")
     sub = ap.add_subparsers(dest="cmd")
 
     def common(p, focus=False):
         p.add_argument("--method", default="auto", choices=("auto",) + METHODS)
+        p.add_argument("--scale", type=int, default=1, choices=(1, 2, 4), help="downsample saved frames by this")
         if focus:
-            p.add_argument("--wait-focus", type=float, default=15.0,
-                           help="seconds to wait for GRB to be in front (the maintainer clicks it)")
-            p.add_argument("--dry-run", action="store_true", help="parse and log, send nothing")
+            p.add_argument("--wait-focus", type=float, default=10.0,
+                           help="seconds to wait for the game to be in front at the start (default 10)")
+            p.add_argument("--take-focus", action="store_true", help="try to bring the game to the front first")
 
-    sub.add_parser("find", help="locate GRB's window")
-    p = sub.add_parser("capture", help="grab frames of the game window")
+    sub.add_parser("find", parents=[shared], help="locate GRB's window")
+    p = sub.add_parser("capture", parents=[shared], help="grab frames of the game window")
     common(p, True)
-    p.add_argument("--out", required=True)
     p.add_argument("--burst", type=int, default=1)
     p.add_argument("--interval-ms", type=int, default=100)
-    p.add_argument("--during", nargs="+", help="input sequence to run while capturing")
-    p = sub.add_parser("send", help="send an input sequence to GRB")
+    p.add_argument("--during", nargs="+", help="input sequence to run while capturing (needs --granted)")
+    p = sub.add_parser("send", parents=[shared], help="send an input sequence to GRB (needs --granted)")
     common(p, True)
     p.add_argument("seq", nargs="+")
-    p.add_argument("--no-take-focus", action="store_true", help="only wait for the maintainer to click GRB")
-    p.add_argument("--keys-only", action="store_true", help="guard watches the keyboard only")
-    p = sub.add_parser("ref", help="manage reference screens")
+    p.add_argument("--keys-only", action="store_true", help="the guard watches the keyboard only")
+    p = sub.add_parser("ref", parents=[shared], help="manage reference screens")
     common(p)
     p.add_argument("action", choices=("add", "list", "drop"))
     p.add_argument("name", nargs="?")
@@ -2282,24 +2547,29 @@ def build_parser():
     p.add_argument("--corr-min", type=float, default=0.85)
     p.add_argument("--mad-max", type=float, default=0.10)
     p.add_argument("--frame", help="take the sample from this PNG instead of the screen")
-    p = sub.add_parser("where", help="which reference screen is showing")
+    p = sub.add_parser("where", parents=[shared], help="which reference screen is showing")
     common(p)
     p.add_argument("--refs", required=True)
     p.add_argument("--frame", help="classify this PNG instead of the screen")
     p.add_argument("--save", help="also save the frame here")
-    p = sub.add_parser("run", help="walk a scripted path of verified steps")
+    p = sub.add_parser("run", parents=[shared], help="run a named script (kilt-motion, quit) or a path JSON")
     common(p, True)
-    p.add_argument("path")
-    p.add_argument("--refs")
-    p.add_argument("--out")
-    p = sub.add_parser("hem", help="hem metric: calibrate on vanilla, or judge a run")
+    p.add_argument("--script", required=True, help="kilt-motion | quit | path.json")
+    p.add_argument("--refs", help="reference screens for a path JSON")
+    p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
+    p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion: frame interval (default 100)")
+    p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
+    p.add_argument("--wait-exit", type=float, default=90.0, help="quit: seconds to wait for the exit (default 90)")
+    p.add_argument("--confirm-key", help="quit: press this once if the game is still up (a confirmation dialog)")
+    p.add_argument("--confirm-after", type=float, default=8.0, help="quit: seconds before --confirm-key")
+    p = sub.add_parser("hem", parents=[shared], help="hem metric: calibrate on vanilla, or judge a run")
     p.add_argument("--frames", required=True)
     p.add_argument("--roi", type=_box)
     p.add_argument("--sample", type=_box, action="append")
     p.add_argument("--bg", type=_box, action="append")
     p.add_argument("--baseline")
     p.add_argument("--save-baseline")
-    p.add_argument("--static", help="phases to use for position stats (default: all but sprint/move)")
+    p.add_argument("--static", help="phases to use for position stats (default: all but walk/sprint/turn)")
     p.add_argument("--mask", help="write a debug PNG of the kilt mask on the middle frame")
     p.add_argument("--per-frame", action="store_true")
     return ap
@@ -2307,11 +2577,20 @@ def build_parser():
 
 def main(argv=None):
     ap = build_parser()
-    a = ap.parse_args(argv)
+    try:
+        a = ap.parse_args(argv)
+    except Abort as e:
+        return emit({"error": e.reason, "abort_kind": e.kind}, e.code)
+    except SystemExit as e:                # --help
+        if e.code in (0, None):
+            return EXIT_OK
+        return emit({"error": "usage: see --help", "abort_kind": "usage"}, EXIT_USAGE)
     if not IS_WIN:
-        return emit({"error": "Windows only"}, EXIT_ERROR)
+        return emit({"error": "Windows only"}, EXIT_INTERNAL)
+    CTX["granted"] = a.granted
+    CTX["pid"] = a.pid
     capped = memory_cap(a.mem_mb)
-    dpi = set_dpi_aware()
+    set_dpi_aware()
     try:
         if a.selftest_child:
             return selftest_child(a.selftest_child)
@@ -2319,22 +2598,21 @@ def main(argv=None):
             return cmd_selftest(a)
         if not a.cmd:
             ap.print_help(sys.stderr)
-            return EXIT_USAGE
+            return emit({"error": "no command"}, EXIT_USAGE)
         if a.cmd == "ref" and a.action in ("add", "drop") and not a.name:
-            raise Abort(EXIT_USAGE, "ref add/drop needs a state name")
+            raise Abort(EXIT_USAGE, "ref add/drop needs a state name", kind="usage")
         return {"find": cmd_find, "capture": cmd_capture, "send": cmd_send, "ref": cmd_ref, "where": cmd_where,
                 "run": cmd_run, "hem": cmd_hem}[a.cmd](a)
     except Abort as e:
-        return emit(dict(command=a.cmd or "selftest", error=e.reason, **e.extra), e.code)
+        return emit(dict(error=e.reason, abort_kind=e.kind, **e.extra), e.code, a.cmd)
     except MemoryError:
-        return emit({"command": a.cmd, "error": f"memory cap ({a.mem_mb} MB) reached", "capped": capped}, EXIT_ERROR)
+        return emit({"error": f"memory cap ({a.mem_mb} MB) reached", "capped": capped}, EXIT_INTERNAL, a.cmd)
     except Exception as e:  # noqa: BLE001 - one JSON object on stdout, always
         import traceback
-        return emit({"command": a.cmd, "error": repr(e), "trace": traceback.format_exc().splitlines()[-6:]},
-                    EXIT_ERROR)
+        traceback.print_exc(file=sys.stderr)
+        return emit({"error": repr(e)}, EXIT_INTERNAL, a.cmd)
     finally:
         _release_everything()
-        _ = dpi
 
 
 if __name__ == "__main__":
