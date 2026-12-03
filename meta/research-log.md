@@ -9140,5 +9140,13 @@ The hub granted a third window against the same GRB (pid 50792). Details are in
 - The motion check can't judge night scenes.
 
 **Not run.**
-- A variant with `WM_SETFOCUS`/`WM_NCACTIVATE`, which needs its own window.
 - A layer 3 overlap: its locate took 30.9 s, and its samples began 11.8 s after the drive ended.
+
+**Then B3 (15:41, its own short window).** The B2 sequence, with `WM_NCACTIVATE(TRUE)` and
+`WM_SETFOCUS` posted as well.
+- **Verified (live):** the character didn't move, the toast appeared, the cursor was never clipped,
+  and GRB was never in front.
+- **A false positive:** the raw walk ratio was 22.62, but frames 12–14 are a flash, inferred to be
+  lightning (brightness 2 → 56 → 43 → 35 → 2). Every other frame stays at the standing level.
+- **Inferred:** movement needs the real foreground or real keyboard focus. The motion check needs a
+  median, or a brightness-normalized measure, to survive flashes.

@@ -20,7 +20,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
 | Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
 | Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4. In the background, nothing moved and GRB showed no toast | **verified** (live) | §1.8 |
-| …from the background, if told it's active (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted)? | **Partly.** GRB shows its "Input device connected." toast, but the character doesn't move (2 runs of 2). The cursor was never clipped | **verified** (live) | §1.10 |
+| …from the background, if told it's active (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted, then `WM_NCACTIVATE`/`WM_SETFOCUS` too)? | **Partly.** GRB shows its "Input device connected." toast, but the character doesn't move (3 runs of 3). The cursor was never clipped | **verified** (live) | §1.10 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
@@ -428,6 +428,19 @@ without moving the focus, so that it would keep reading the pad from behind.
 > | P1 (§1.8, no activation) | 0 | 1.1 | not checked | no | in 0 of 32 frames |
 > | B1 | 1 | 0.39 | the whole virtual screen, on all 21 checks | 0 of 21 checks | in 11 of 20 frames, from about 0.75 s after the first stick input |
 > | B2 | 9 (one every 0.5 s) | 0.42 | the whole virtual screen, on all 21 checks | 0 of 21 checks | the same: from frame 8–9, about 0.5–0.75 s after the first stick input |
+> | B3 (15:41), B2 plus `WM_NCACTIVATE(TRUE)` and `WM_SETFOCUS` | 9 | 22.62 raw: a lightning flash. Without it, ~1 | the whole virtual screen, on all 29 checks | 0 of 29 checks | yes, during the walk (by frame 15; frames 12–14 are washed out by the flash) |
+>
+> **B3 in detail.**
+> - **The messages.** It posts them in the order of a real activation: `WM_ACTIVATEAPP`,
+>   `WM_NCACTIVATE`, `WM_ACTIVATE`, `WM_SETFOCUS`. The release is `WM_KILLFOCUS`,
+>   `WM_NCACTIVATE(FALSE)`, `WM_ACTIVATE(WA_INACTIVE)`, `WM_ACTIVATEAPP(FALSE)`.
+> - **A gate.** A focus message might make GRB read the keyboard, so B3 starts only after 3 s with no
+>   keyboard or mouse input.
+> - **The flash.** Frames 12–14 have a mean brightness of 56, 43 and 35 against about 2. That is a
+>   flash fading over 0.75 s, inferred to be lightning in a night storm. Every other walk and stop
+>   frame differs from the last stand frame by 1.0–1.4, as in B1 and B2.
+> - **A second try** was refused by the gate: the keyboard and mouse never went quiet within 60 s.
+>   Nothing was posted.
 >
 > - **What moved.** By eye, the scene and the minimap stayed the same in B1 and B2.
 > - **The toast.** It was measured on every frame: the brightest white pixel in the toast's box. P2
@@ -439,8 +452,12 @@ without moving the focus, so that it would keep reading the pad from behind.
 > - **GRB notices the pad but doesn't move.** With the fake activation, GRB's input-device layer sees
 >   the pad, so the toast appears. Gameplay movement is gated elsewhere, likely on real focus: on
 >   `GetForegroundWindow`, or on `WM_SETFOCUS` and keyboard focus.
-> - **Not tried:** adding `WM_SETFOCUS` or `WM_NCACTIVATE`. Those go beyond the messages the hub
->   granted, so they would need a window of their own.
+> - **`WM_NCACTIVATE` and `WM_SETFOCUS` (B3) don't change that.** So movement seems to need the
+>   real foreground or the real keyboard focus. The tool will not take either behind the
+>   maintainer's back (no `SetFocus`, `AttachThreadInput` or `SetForegroundWindow`).
+> - **A flash fools the motion check.** It takes the most a moving frame differs from standing, so a
+>   single bright frame reads as motion. A sturdier check would take a median, or normalize
+>   brightness first. That's a follow-up, to be re-checked on every recorded burst.
 >
 > So background control stays open. In front, the pad works.
 
