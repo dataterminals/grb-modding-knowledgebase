@@ -8557,18 +8557,32 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   - a primary verdict from layer 3, with layer 2's camera metric as a reported cross-check;
   - S1a's spec, `tools/harness/s1a.run.json`.
 
-### VERIFIED — by selftest on SylDesk (no game, no windows)
+### VERIFIED — by selftest on SylDesk (no game)
 - `grb_launch_watch.py --selftest --no-windows`: **60/60**.
-- `grb_harness.py --selftest`: **240/240** on fake tools, about 29 s. That includes every §11 path,
-  the bound overrun, both ready-file cases and the repack failure.
+- **The full `grb_launch_watch.py --selftest`: 84/84,** after the hub's all-clear, with the
+  stand-ins off-screen. `PrintWindow` does show an off-screen window's updates: the "menu screenshot
+  isn't black" check passes.
+- `grb_harness.py --selftest`: **323/323** on fake tools, about 21 s. That includes every §11 path,
+  the bound overrun, both ready-file cases, the repack failure, every standing-phase and
+  aborted-drive case, and the maintainer cues.
 - `grb_harness.py plan tools/harness/s1a.run.json` (read-only `hook show` only): both pins **MATCH**
   against the real runbooks, no problems. Layers 2 and 3 are noted as skipped until their branches
   merge.
 
 ### REPORTED BY THE LAYER SESSIONS (pinned into §10.2, not re-checked here)
 - **Layer 2:** `grb_drive.py run --script kilt-motion` (about 17 s of motion, half-size frames by
-  default) and `run --script quit`. The quit posts `WM_CLOSE`, and is untested on GRB. Until it is,
-  the spec keeps the maintainer as the fallback.
+  default) and `run --script quit`, which posts `WM_CLOSE`.
+- **Layer 2's live window** (GRB pid 55120):
+  - The quit **worked**: GRB exited 3.0 s after `WM_CLOSE`, with no dialog and no confirm key.
+  - Capture works with GRB in the background.
+  - **Injected keys are unreliable.** With GRB checked to be in front before every event, scan-code W
+    moved the character in **2 runs of 6**. In one failed run, layer 2's frames and layer 3's buffer
+    independently showed no motion. Posting `WM_KEYDOWN` to a background GRB does nothing. What
+    separates the two runs that worked is unknown.
+  - The maintainer doesn't want GRB kept in front.
+  - **So S1a has no drive.** The orchestrator gained `cue_before` and `cue_after` on the probe step,
+    lines said loudly on stderr for the hub to relay. The maintainer stands still in third person
+    while the probe samples, and the whole-run median, which is then a standing median, decides.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;
@@ -8576,19 +8590,39 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   - `--ready-file` is agreed.
 
   So the verdict thresholds (rides-up ≤ 0.3, hangs-normally ≥ 0.6) are placeholders.
+- **Layer 3's vanilla calibration** (a fresh launch, the female kilt, human-driven, 899 of 900
+  samples valid, `rest_drop` 0.5875 m). `ratio_to_rest` medians:
+
+  | Phase | Median | Spread |
+  | --- | --- | --- |
+  | idle as spawned | 0.758 | — |
+  | walking | 0.836 | p10–p90 0.721–0.893 |
+  | crouch, held | 0.303 | — |
+  | standing after moving | 0.970 | — |
+
+  - The hem sits at about 0.49 m in both standing phases, and the waist moves. The frame is anchored
+    at the root, not the pelvis.
+  - About one sample in 800 is a single-frame waist spike.
+  - **So the verdict now judges standing phases only,** by the median. Layer 3 (`30e1b4d`) and
+    layer 2 (`d4c547b`) added wall-clock anchors so the samples line up with the phases. Vanilla
+    standing never went below 0.75, which leaves the ≥ 0.6 line some margin.
+  - **A drive that aborted is judged on the phases it reached,** or is `unclear`. It never falls back
+    to the whole-run median: a mostly idle run would read as "hangs normally" for the wrong reason.
+    Only a run with no drive at all, the maintainer moving the operator, is judged by the whole-run
+    median.
 - **Layer 4:** `atk_repack.py repack` and `compare` on copies. S1's two forges came out equivalent to
   `S1_repacked\`, except for the tie order of three entries. The expected forge must itself be an
   ATK repack.
 
 ### Not done / open
-- **Still never run against GRB.** The full layer-1 selftest (stand-in windows, capture) waits for a
-  moment with no live window on the desktop.
-- **The verdict's thresholds are placeholders** until a vanilla calibration run gives layer 3's
-  number for a normally hanging kilt.
-- Layer 2 and 4's exact commands are theirs to pin; §10.2 lists what the orchestrator needs from them.
+- **Still never run against GRB.** No harness launch yet, and the `check` stages have never hashed
+  the real install. Only the selftests and `plan` (read-only) have run.
+- **The verdict's thresholds are provisional.** Layer 3's human-driven vanilla numbers back them
+  (standing never under 0.75); a scripted calibration run waits on the open decision about driving
+  GRB without focus (`test-harness.md` §8).
 - The notes pages of layers 2–4 are named in code, not linked, until their branches merge.
 
 ### Files
-`meta/test-harness.md` (status, the layer table, §3.5, §3.7, §6, §7, §8, §9, and the new §10–§11),
+`meta/test-harness.md` (status, the layer table, §3.5, §3.7, §3.8, §6, §7, §8, §9, and the new §10–§11),
 `tools/grb_launch_watch.py`, `tools/grb_harness.py`, `tools/harness/lane2a-s1.hooks.json`,
 `tools/harness/s1a.run.json`, and this entry. `tools/README.md` is back to its state at `6ab413b`.

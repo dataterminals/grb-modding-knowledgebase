@@ -276,11 +276,15 @@ It runs [§11](#11-the-orchestrator-one-test-end-to-end)'s sequence with
    - The install is vanilla and IN SYNC.
 2. **Put-in:** S1's two forges are copied in, then the launch checks run (S1's hashes, IN SYNC).
 3. **Launch** through Steam. Layer 1 watches until the world has loaded, killing on a hang.
-4. **In the world:**
-   - Layer 3 samples the hem for 40 s while layer 2 walks, sprints and turns.
-   - Until those tools are on this branch, they are skipped as optional. The maintainer then wears the
-     Tactical Kilt (`GEAR125_Kilt`) and looks.
-5. **Quit:** layer 2's quit script, or the maintainer. Layer 1 watches the game exit.
+4. **In the world.** The test save already has the Tactical Kilt (`GEAR125_Kilt`) on.
+   - The run's stderr says loudly: **stand still in third person, no walking, no crouching**, until it
+     says the maintainer may move. The hub relays it.
+   - Layer 3 then finds the kilt's buffer (12–22 s) and samples the hem for 40 s.
+   - There is no drive: layer 2's injected input moved the character in only 2 of 6 live runs.
+   - Until layer 3's tool is on this branch, the step is skipped as optional, and the maintainer looks
+     instead.
+5. **Quit:** layer 2's quit script (`WM_CLOSE`; it worked live, 3 s, no dialog), or the maintainer.
+   Layer 1 watches the game exit.
 6. **Take-out and the end checks:** vanilla and IN SYNC again.
 7. **The verdict sorts the outcome into the README's own table:**
    - a hang at the splash or the boot → `hang` (`splash-timeout`, `boot-timeout`, `frozen`);
@@ -296,14 +300,14 @@ The thresholds are placeholders until a vanilla calibration run measures a norma
 > - **`--selftest --no-windows`: 60 checks, all pass.** They cover the units, every command's JSON
 >   and exit codes, schema-2 hooks with an outside prelude, pin refusals and `check start`. Nothing
 >   opens a window or captures.
-> - **The stand-in scenarios below are rewritten and not yet re-run.** They now sit off-screen,
->   past the right edge of the virtual desktop, and are no longer topmost. They are captured with
->   `PrintWindow` only. The first version was topmost on the top edge, and the maintainer saw it as
->   colour blocks across their screen.
-> - **The full selftest waits for a moment with no live window** on the desktop. Until it runs, it is
->   unconfirmed that `PrintWindow` shows an off-screen window's updates. If it doesn't, two checks
->   fail and the stand-ins need another approach.
-> - **The orchestrator's selftest: 240 checks on fake tools, all pass,** about 29 s.
+> - **The full `--selftest`: 84 checks, all pass** (SylDesk, after the hub's all-clear). The
+>   stand-ins now sit off-screen, past the right edge of the virtual desktop, and are no longer
+>   topmost. They are captured with `PrintWindow` only, which does show an off-screen window's updates
+>   (the check that a menu screenshot isn't black passes). The first version was topmost on the top
+>   edge, and the maintainer saw it as colour blocks across their screen.
+> - **Covered only by a live run:** the screen-copy fallback, and everything against the real GRB.
+> - **The orchestrator's selftest: 323 checks on fake tools, all pass,** about 21 s. They include
+>   every standing-phase and aborted-drive case, and the maintainer cues.
 >
 > The 33-check run described next is the first version's.
 
@@ -496,7 +500,8 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 | **Where run folders live** | `%LOCALAPPDATA%\grb_harness\runs\` · `D:\GRB_Backups\harness-runs\` | either. `D:` keeps them next to the staging |
 | **Layers 2–4** | — | **decided 2026-12-03:** each has its own session ([§10](#10-who-builds-what-and-the-interface-contract-v1-pinned-2026-12-03)). Layer 4 is a headless ATK repack on copies |
 | **The verdict's thresholds** | placeholders · calibrated | calibrate on a vanilla run first: layer 3's hem number with the kilt worn, unmodded |
-| **Ending a normal run** | layer 2 quits the game · the maintainer quits · the harness kills it | layer 2 or the maintainer. The harness kills only on a hang |
+| **Ending a normal run** | layer 2 quits the game · the maintainer quits · the harness kills it | layer 2's `WM_CLOSE` quit, which worked live (3 s, no dialog), with the maintainer as the fallback. The harness kills only on a hang |
+| **Driving GRB without focus** (open since 2026-12-03) | a virtual gamepad (a driver install) · the harness owning the machine for about 30 s per run · self-paced runs: the maintainer moves on cue while layer 3 samples | **the maintainer decides.** Injected keys moved the character in 2 runs of 6 even with GRB in front, and Esc never opened a menu. Until the maintainer decides, S1a runs self-paced: the probe's cues, no drive. Nothing is built on scripted motion |
 | **A put-in from a fresh headless repack** | allowed, as a pinned hook under `--granted` · put-ins copy only saved forges the maintainer has seen, such as `S1_repacked\` | no recommendation yet. S1a doesn't need it. Layer 4's notes page holds the same question as its decision point 1 |
 
 ## 9. Next, in order
@@ -614,8 +619,31 @@ tested offline, nothing live yet).
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | The end step. It posts `WM_CLOSE` to the game window, as the title bar's X does, then waits for the process | 0 the game exited; 1 `still_running` or `quit_failed`. **Untested on GRB:** a "quit?" dialog would need `--confirm-key`. Until a live window shows it works, the run spec keeps `fallback: maintainer` |
 | `find --pid P` · `capture --pid P …` · `hem --frames DIR …` | Read-only helpers: the window's state, a burst of frames, and the hem metric offline (`--save-baseline` calibrates it on vanilla) | — |
 
-- **The game must be in front when the in-world step starts.** The maintainer clicks into it, and the
-  orchestrator asks them to on stderr.
+- **Since `d4c547b` on layer 2's branch,** the run JSON and `motion\frames.json` carry `phases`:
+  `[{name, start_epoch, end_epoch}]` in wall-clock seconds.
+  - There is one entry per phase mark, in order. Each phase ends where the next begins, and the last
+    one ends with the sequence.
+  - On an abort, the list holds the phases reached so far. It is `[]` if the run stopped before the
+    motion began.
+  - `frames.json` also has `anchor_epoch`, so a frame's time is `anchor_epoch + t_ms / 1000`.
+  - Its selftest: 15 window-free checks.
+- **Layer 2's live window, 2026-12-03, as it reported (GRB pid 55120):**
+  - **Quit works.** `run --script quit --wait-exit 90` posted `WM_CLOSE`, and GRB exited in 3.0 s,
+    with no dialog and no confirm key.
+  - **Capture works in the background.** DXGI, BitBlt and PrintWindow all read GRB while it isn't in
+    front, and it keeps rendering.
+  - **Injected input is unreliable.** With GRB checked to be in front before every event, scan-code W
+    moved the character in **2 runs of 6**. Two of the four failures were confirmed twice over: by
+    layer 2's frames and by layer 3's buffer. What separates the runs that worked is unknown. Posting
+    `WM_KEYDOWN` to a background GRB does nothing.
+  - **So `kilt-motion`'s exit 0 means "the keys were sent", not "the character moved".**
+  - The maintainer doesn't want GRB kept in front for the harness.
+  - A guard fix that surfaced live is `b97a288`.
+
+  **Consequence:** S1a has **no drive** step. The maintainer stands still on cue while layer 3
+  samples ([§11](#11-the-orchestrator-one-test-end-to-end)). The quit stays, as the end step.
+- **The game must be in front when the in-world step starts,** for a run that has a drive. The
+  maintainer clicks into it, and the orchestrator asks them to on stderr.
 - **Its selftest** is `--selftest --no-window` on a shared desktop. Plain `--selftest` opens a window
   and takes focus, so it runs only in a granted window.
 - **The camera metric depends on where its boxes sit.** A box set wrong once gave a confident `hangs`
@@ -636,6 +664,16 @@ tested offline, nothing live yet).
 
 `hem_drop` is waist height minus hem height, in metres; `ratio_to_rest` divides it by the rest drop.
 It goes **below 0** when the hem rises above the waist.
+
+**Since `30e1b4d` on layer 3's branch:**
+- `kilt` also gives `samples_t0_epoch`, the wall-clock start of sampling, so a row's time is
+  `samples_t0_epoch + t_s`. It also gives `samples_file`, the path of `memprobe_kilt.json`. Both are
+  null when the buffer isn't found.
+- **The sample file's rows** are `samples`: `[t_s, hem_z_m, waist_z_m]`. A row that fails the probe's
+  rigid check is `[t_s, null, null]`, so a median over rows matches `stats`.
+- **The formula is `ratio = rest.sign × (waist_z − hem_z) / rest.hem_drop_m`.** The JSON carries it
+  as `rest.ratio`, with `rest.axis` and `rest.sign`. The sign is +1 unless `--up -z` is passed.
+- Its selftest: 35 checks.
 The probe reports numbers only. The verdict's thresholds live in the run spec (§11).
 
 > **Reported by layer 3's session, live on vanilla, 2026-12-03** (GRB.exe DX11, the female kilt, the
@@ -647,6 +685,26 @@ The probe reports numbers only. The verdict's thresholds live in the run spec (�
 >
 > So fixed thresholds are guesses until a vanilla `kilt-motion` run, with no crouch in it, measures
 > the normal spread.
+
+> **Layer 3's vanilla calibration, reported 2026-12-03, not re-checked here.** A fresh launch with
+> the female kilt, a human driving the operator, not `kilt-motion`. 899 of 900 samples valid, at
+> 10 Hz; `rest_drop` 0.5875 m.
+>
+> | Phase | `ratio_to_rest`, median (p10–p90) | Waist z |
+> | --- | --- | --- |
+> | idle, as spawned | 0.758 (0.757–0.760) | 0.936 m |
+> | walking | 0.836 (0.721–0.893), min 0.512 | — |
+> | crouch, held | 0.303 (0.295–0.319) | 0.47 m |
+> | standing again after moving | 0.970 (0.964–0.976) | 1.056 m |
+>
+> - **The hem sits at about 0.49 m in both standing phases; the waist is what moves.** The frame is
+>   anchored at the root, not the pelvis, so a crouch lowers the waist.
+> - **About one sample in 800 is a single-frame spike,** with the waist jumping 0.47 m. Only medians
+>   and p10–p90 are safe to judge by.
+> - **Vanilla standing never read below 0.75.**
+> - Ready file on that launch: 22.4 s.
+>
+> So the verdict judges **standing phases only** ([§11](#11-the-orchestrator-one-test-end-to-end)).
 
 **Layer 4, `atk_repack.py`.** Pinned by its session, 2026-12-03 (commit `e3b810c` on its branch;
 `ce9291e` added to it after a code review, with the commands unchanged).
@@ -736,9 +794,9 @@ when a test needs it:
  "launch": "steam", "until": "world",
  "in_world": {
   "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"],
-            "optional": true, "ready_file": true, "ready_timeout": 45},
-  "drive": {"tool": "grb_drive.py", "args": ["run", "--script", "kilt-motion"],
-            "optional": true, "bound": 60}
+            "optional": true, "ready_file": true, "ready_timeout": 45,
+            "cue_before": "Stand still in third person … until the harness says you may move",
+            "cue_after": "Probe done: you may move. The harness quits the game next."}
  },
  "end": {"tool": "grb_drive.py", "args": ["run", "--script", "quit", "--wait-exit", "90"],
          "optional": true, "fallback": "maintainer"},
@@ -762,6 +820,9 @@ when a test needs it:
 3. **Launch and watch** until `world`, with kill-on-hang on and the watcher's own take-out off. A hang,
    crash or exit goes to step 6.
 4. **In the world.** Both tools get the pid from step 3.
+   - **The probe's `cue_before` is said first**, loudly on stderr, and its `cue_after` once both
+     tools are done. S1a uses them to have the maintainer stand still while the probe samples. Its
+     spec has no drive, because injected input proved unreliable live (§10.2).
    - **The probe starts first** and writes its ready file once it samples. Finding the buffer takes
      12–22 s, longer than the whole walk.
    - **Then the drive starts.** The orchestrator first asks the maintainer to click into GRB.
@@ -786,6 +847,27 @@ spec. The tool's docstring lists every spec key. Choices the sequence above left
 - **A launch watch that times out with the game alive** skips the in-world tools and goes to the end
   step, so the take-out can still run.
 - **A hang in the end watch** decides the verdict only when there is no probe reading.
+- **The verdict judges standing phases only.**
+  - It reads the probe's samples that fall inside layer 2's `stand`, `stop`, `settle` and `settle2`
+    phases, skipping each phase's first 0.5 s while the hem still swings, and takes their median
+    `ratio_to_rest`.
+  - It lines the two up by wall-clock time: layer 3's `samples_t0_epoch` and layer 2's
+    `phases[].start_epoch`/`end_epoch` (layer 3 `30e1b4d`, layer 2 `d4c547b`).
+  - **When the median falls short:**
+
+    | Case | Verdict |
+    | --- | --- |
+    | the drive ran, even if it aborted, and reached some phases | the standing median over those phases. Fewer than 20 samples is `unclear`, never the whole-run fallback |
+    | the drive ran but reached no phases | `unclear`. The whole-run median is reported, not used: a mostly idle run would read as "hangs normally" for the wrong reason |
+    | the probe couldn't time its samples | `unclear` |
+    | **no drive at all** (the maintainer moved the operator) | the whole-run median decides, and `verdict_why` says so |
+
+    The sampling window covers the motion. `kilt-motion` is about 17.5 s and starts within about
+    10.5 s of the ready file (the click prompt, then at most 10 s of focus wait), so it ends within
+    about 28 s of the probe's 40.
+  - The rules stay `≤ 0.3` → rides-up and `≥ 0.6` → hangs-normally. Vanilla standing never went below
+    0.75. A crouch reads 0.30, on the rides-up line, so `kilt-motion` has none. **Provisional** until a
+    `kilt-motion` calibration run.
 - **Tools that overrun their bound are stopped by PID with `/T`,** never by image name. A game started
   with `--launch exe` would be in the watcher's tree, so orchestrated runs launch through Steam.
 

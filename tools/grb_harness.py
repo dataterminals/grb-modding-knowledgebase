@@ -66,7 +66,8 @@ RUN SPEC (tools\\harness\\<test>.run.json; relative paths are relative to the sp
   end: a step, with fallback "maintainer"                      step 5
   end_wait_minutes (10)                                        step 5's watch --max-minutes
   verdict: {source, path, rules: [{le|lt|ge|gt|eq: x, say}], else ("unclear"), note,
-            cross_check: {source, path, map: {raw: say}}}
+            cross_check: {source, path, map: {raw: say}},
+            segments: {from ("<drive>.py"), phases: [names], min_samples (20), skip_first_s (0.5)}}
   bounds: {probe, hook_show, check, hook_run, in_world, end}, seconds (defaults below)
   a step: {tool: "<file>.py in tools\\", args: [...], optional (false), name, bound
            (alias bound_seconds), granted (true), note}. The orchestrator adds --pid, --run-dir
@@ -88,7 +89,27 @@ BOUNDS
 VERDICT
   The outcome comes first. A hang or crash in step 3 makes the verdict "hang" or "crash"; a
   run that never reached the world is "not-run". In the world, the primary reading (the
-  probe's value against the rules) decides. The cross-check (layer 2's camera metric) is
+  probe's value against the rules) decides. With a segments block that value is the STANDING
+  median: the valid rows of the probe's samples_file ("samples": [[t_s, hem_z_m, waist_z_m],
+  ...], ordered by "sample_columns"; layer 3 writes [t_s, null, null] when its rigid check
+  fails, and a null makes a row invalid) whose epoch (samples_t0_epoch + t_s) lies inside one
+  of the named drive phases (layer 2's phases: [{name, start_epoch, end_epoch}]), each phase's
+  first skip_first_s left out while the hem still swings; ratio = rest.sign * (waist_z -
+  hem_z) / rest.hem_drop_m, a missing rest.sign being +1. The result is derived.standing {n,
+  median, p10, p90, phases_used, rest {hem_drop_m, sign, axis, ratio}}. Medians and
+  percentiles only: about one sample in 800 is a single-frame spike, so a min or max never
+  decides. The drive's phases are the ones it REACHED, even when it aborted (exit non-zero:
+  derived.standing.drive_aborted, said in verdict_why). Without a usable standing median:
+    - the probe absent or failed: as with no segments block (cross-check, camera only, eyes);
+    - no drive (absent or skipped): the maintainer moved the operator; the whole-run median
+      decides;
+    - the drive ran but reached no phases: "unclear", the whole-run median reported, not used;
+    - the probe can't time its samples (a null samples_t0_epoch or samples_file: a failed
+      locate): "unclear", no fallback;
+    - fewer than min_samples: "unclear (too few standing samples[; drive aborted])", no
+      fallback.
+  An unclear run is unjudged: the camera is shown but never promoted. The
+  cross-check (layer 2's camera metric) is
   always shown: if it maps to a different answer the verdict reads "<primary> (cross-check
   disagrees: <x>)"; with no primary it gives "<x> (camera only)"; unclear, indeterminate or
   null is shown, never used. Neither -> "loaded, needs eyes" (or "hang"/"crash" if the game
@@ -117,6 +138,7 @@ GUARDS
 import argparse
 import copy
 import json
+import math
 import os
 import re
 import shutil
@@ -171,11 +193,13 @@ CREATE_NO_WINDOW = 0x08000000
 TOP_KEYS = {"contract", "label", "lane", "machine", "about", "note", "hooks", "refs", "repack", "launch",
             "until", "watch_minutes", "in_world", "end", "end_wait_minutes", "verdict", "bounds"}
 STEP_KEYS = {"tool", "args", "optional", "name", "bound", "bound_seconds", "granted", "fallback", "note", "about",
-             "ready_file", "ready_timeout"}
+             "ready_file", "ready_timeout", "cue_before", "cue_after"}
 REPACK_KEYS = {"tool", "optional", "force", "pairs", "max_seconds", "compare_max_seconds", "note", "about"}
 RULE_OPS = {"le": lambda v, x: v <= x, "lt": lambda v, x: v < x, "ge": lambda v, x: v >= x,
             "gt": lambda v, x: v > x, "eq": lambda v, x: v == x}
 NEVER_USED = {None, "unclear", "indeterminate"}       # cross-check values that are shown, never used
+SEGMENT_MIN_SAMPLES, SEGMENT_SKIP_S = 20, 0.5         # verdict.segments defaults
+SAMPLES_MAX_BYTES = 64 << 20                          # a samples file past this is not read (RAM discipline)
 STEP_NAMES = {"probe", "probe-gate", "hook-show-putin", "hook-show-takeout", "check-start", "repack",
               "putin", "check-launch", "watch", "end", "watch-exit", "takeout", "check-end", "harness"}
 FOCUS_LINE = "click into the GRB window now (layer 2 needs it in front)"
@@ -346,6 +370,11 @@ def norm_step(st, where, kind, warnings, role=None):
         raise SpecError(f"{where}.fallback belongs to the end step only")
     if role != "probe" and ("ready_file" in st or "ready_timeout" in st):
         raise SpecError(f"{where}: ready_file and ready_timeout belong to in_world.probe only")
+    # cue_before / cue_after: lines for the maintainer (self-paced motion while the probe samples),
+    # printed loud on stderr, which the hub relays; layer 2's injected input proved unreliable live
+    for key in ("cue_before", "cue_after"):
+        if key in st and (role != "probe" or not isinstance(st[key], str) or not st[key].strip()):
+            raise SpecError(f"{where}.{key} must be a non-empty string, on in_world.probe only")
     ready_timeout = _num(st.get("ready_timeout", READY_TIMEOUT_S), f"{where}.ready_timeout")
     for k in sorted(set(st) - STEP_KEYS):
         warnings.append(f"{where}: unknown key {k!r} ignored")
@@ -355,6 +384,7 @@ def norm_step(st, where, kind, warnings, role=None):
     return {"tool": tool, "args": args, "optional": st.get("optional", False), "granted": st.get("granted", True),
             "bound_seconds": bound, "fallback": fallback, "kind": kind, "role": role, "layer": LAYERS.get(tool),
             "ready_file": st.get("ready_file", False), "ready_timeout": ready_timeout,
+            "cue_before": st.get("cue_before"), "cue_after": st.get("cue_after"),
             "name": safe_name(name or os.path.splitext(tool)[0]), "note": st.get("note")}
 
 
@@ -434,6 +464,24 @@ def norm_verdict(vb):
     out = dict(vb)
     out.setdefault("else", "unclear")
     out["rules"] = rules
+    seg = vb.get("segments")
+    if seg is not None:
+        if not isinstance(seg, dict):
+            raise SpecError("verdict.segments must be an object")
+        _tool_name(seg.get("from"), "verdict.segments.from")
+        ph = seg.get("phases")
+        if not isinstance(ph, list) or not ph or not all(isinstance(p, str) and p for p in ph):
+            raise SpecError("verdict.segments.phases must be a non-empty list of phase names, like [\"stand\", \"stop\"]")
+        ms = seg.get("min_samples", SEGMENT_MIN_SAMPLES)
+        if not isinstance(ms, int) or isinstance(ms, bool) or ms < 1:
+            raise SpecError("verdict.segments.min_samples must be a whole number of at least 1")
+        sk = seg.get("skip_first_s", SEGMENT_SKIP_S)
+        if not is_number(sk) or sk < 0:
+            raise SpecError("verdict.segments.skip_first_s must be a number of seconds, 0 or more")
+        unknown = sorted(set(seg) - {"from", "phases", "min_samples", "skip_first_s", "note"})
+        if unknown:
+            raise SpecError(f"verdict.segments: unknown key {unknown[0]!r}")
+        out["segments"] = {"from": seg["from"], "phases": list(ph), "min_samples": ms, "skip_first_s": float(sk)}
     return out
 
 
@@ -487,6 +535,9 @@ def load_spec(path):
         for where, vb in (("verdict", verdict), ("verdict.cross_check", verdict.get("cross_check"))):
             if vb and vb["source"] not in tools_in_world:
                 warnings.append(f"{where} reads {vb['source']}, which no in_world step runs")
+        seg = verdict.get("segments")
+        if seg and seg["from"] not in tools_in_world:
+            warnings.append(f"verdict.segments takes its phases from {seg['from']}, which no in_world step runs")
     return ({"path": path, "contract": CONTRACT, "label": label.strip(), "lane": raw.get("lane"),
              "machine": raw.get("machine"), "about": raw.get("about"), "hooks": rel(raw["hooks"]),
              "refs": rel(refs) if refs else None, "launch": raw["launch"], "until": until,
@@ -746,8 +797,8 @@ def base_result(cmd, granted=None):
 
 # =========================================================================== the verdict
 
-def reading(steps, source, path):
-    """(value, why-not) from the first in_world step of `source` that finished clean."""
+def step_json(steps, source):
+    """(json, why-not) of the first in_world step of `source` that finished clean."""
     why = f"no in_world step runs {source}"
     for r in steps:
         if r.get("kind") != "in_world" or r["tool"] != source:
@@ -757,26 +808,214 @@ def reading(steps, source, path):
         elif not r["ok"]:
             why = f"{source} did not finish clean ({r.get('error')})"
         else:
-            v = dig(r["json"], path)
-            return v, (None if v is not None else f"{source}'s JSON has no {path}")
+            return r["json"], None
     return None, why
+
+
+def reading(steps, source, path):
+    """(value, why-not) from the first in_world step of `source` that finished clean."""
+    j, why = step_json(steps, source)
+    if j is None:
+        return None, why
+    v = dig(j, path)
+    return v, (None if v is not None else f"{source}'s JSON has no {path}")
+
+
+def _quantile(sorted_vals, q):
+    """Linear interpolation between the closest ranks (numpy's default)."""
+    if not sorted_vals:
+        return None
+    pos = q * (len(sorted_vals) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+
+
+def _r4(v):
+    return None if v is None else round(v, 4)
+
+
+SAMPLE_COLUMNS = ("t_s", "hem_z_m", "waist_z_m")
+
+
+def load_samples(path):
+    """(rows, column indices for t_s/hem_z_m/waist_z_m, why-not) from layer 3's samples file:
+    {"samples": [[t_s, hem_z_m, waist_z_m], ...], "sample_columns": [...]}. "rows" for "samples" and
+    a bare list are accepted too; without sample_columns the order is the one above."""
+    try:
+        size = os.path.getsize(path)
+        if size > SAMPLES_MAX_BYTES:
+            return None, None, f"the samples file {path} is {size >> 20} MB, over {SAMPLES_MAX_BYTES >> 20} MB; not read"
+        with open(path, encoding="utf-8-sig") as f:
+            doc = json.load(f)
+    except OSError as e:
+        return None, None, f"the samples file could not be read ({e})"
+    except ValueError as e:
+        return None, None, f"the samples file is not JSON ({e})"
+    if isinstance(doc, list):
+        return doc, (0, 1, 2), None
+    rows = next((doc[k] for k in ("samples", "rows") if isinstance(doc, dict) and isinstance(doc.get(k), list)), None)
+    if rows is None:
+        return None, None, f"the samples file {path} has no \"samples\" list"
+    cols = doc.get("sample_columns")
+    if cols is None:
+        return rows, (0, 1, 2), None
+    if not isinstance(cols, list) or not all(c in cols for c in SAMPLE_COLUMNS):
+        return None, None, f"the samples file's sample_columns {cols!r} lack one of {', '.join(SAMPLE_COLUMNS)}"
+    return rows, tuple(cols.index(c) for c in SAMPLE_COLUMNS), None
+
+
+def standing_stats(rows, t0, rest, phases, names, skip, sign=1, idx=(0, 1, 2)):
+    """Ratios sign * (waist_z - hem_z) / rest for the valid samples inside the named phases, each
+    phase's first `skip` seconds left out. `idx` picks t_s, hem_z_m and waist_z_m out of a row; a row
+    with a null there (layer 3 writes [t_s, null, null] when its rigid check fails) is invalid.
+    Medians and percentiles only: a single-frame spike (about 1 in 800) must not decide anything."""
+    wins = []
+    for p in phases:
+        if not isinstance(p, dict) or p.get("name") not in names:
+            continue
+        s, e = p.get("start_epoch"), p.get("end_epoch")
+        if is_number(s) and is_number(e) and s + skip <= e:
+            wins.append((p["name"], s + skip, e))
+    per = [[] for _ in wins]
+    vals, invalid = [], 0
+    it, ih, iw = idx
+    for row in rows:
+        if (not isinstance(row, (list, tuple)) or len(row) <= max(idx)
+                or not all(is_number(row[i]) and math.isfinite(row[i]) for i in idx)):
+            invalid += 1
+            continue
+        ep = t0 + row[it]
+        for i, (_, a, b) in enumerate(wins):
+            if a <= ep <= b:
+                r = sign * (row[iw] - row[ih]) / rest
+                vals.append(r)
+                per[i].append(r)
+                break
+    vals.sort()
+    return {"n": len(vals), "median": _r4(_quantile(vals, 0.5)), "p10": _r4(_quantile(vals, 0.1)),
+            "p90": _r4(_quantile(vals, 0.9)), "phases_used": [w[0] for w, v in zip(wins, per) if v],
+            "per_phase": [{"name": w[0], "n": len(v), "median": _r4(_quantile(sorted(v), 0.5))} for w, v in zip(wins, per)],
+            "phases_found": len(wins), "rows": len(rows), "rows_invalid": invalid, "skip_first_s": skip}
+
+
+def step_record(steps, source):
+    """The first in_world record of `source`, ran or skipped; None when no in_world step runs it."""
+    return next((r for r in steps if r.get("kind") == "in_world" and r["tool"] == source), None)
+
+
+def derive_standing(vb, steps):
+    """None without a segments block. Otherwise {"case", "use", "standing", "why_not", "detail",
+    "forced", "drive_aborted"}; `use` says what decides, `forced` is the verdict of an unjudged run:
+      probe-missing  the probe absent or failed: use whole-run, whose reading fails too, so the
+                     cross-check (camera only) or "loaded, needs eyes" decides, as without segments
+      no-drive       the drive absent or skipped: the maintainer moved the operator, and the
+                     whole-run median decides
+      no-phases      the drive ran (any exit) but reached no phases: unjudged, "unclear"
+      untimed        the drive has phases but the probe's samples can't be placed in them (a null
+                     samples_t0_epoch or samples_file, ...): unjudged, "unclear"; no fallback
+      too-few        under min_samples standing samples: unjudged, "unclear (too few standing
+                     samples[; drive aborted])"; no fallback
+      standing       the standing median over the phases the drive reached decides. Since layer
+                     2's d4c547b its JSON carries the phases it reached even on an abort, so an
+                     aborted drive is judged too (drive_aborted: true)."""
+    seg = (vb or {}).get("segments")
+    if not seg:
+        return None
+    src, dsrc = vb["source"], seg["from"]
+    out = {"case": None, "use": "whole-run", "standing": None, "why_not": None, "detail": None,
+           "forced": None, "drive_aborted": None}
+    pj, why = step_json(steps, src)
+    if pj is None:
+        out.update(case="probe-missing", why_not=f"the probe is missing: {why}")
+        return out
+    drec = step_record(steps, dsrc)
+    if drec is None or drec["status"] != "ran":
+        out.update(case="no-drive", why_not="no drive: the maintainer moved the operator",
+                   detail=f"{dsrc} was skipped ({drec.get('note')})" if drec else f"no in_world step runs {dsrc}")
+        return out
+    aborted = drec.get("exit") != 0 or bool(drec.get("stopped_by_orchestrator"))
+    out.update(use="unjudged", forced="unclear", drive_aborted=aborted)
+    if aborted:
+        out["detail"] = (f"drive aborted ({dsrc} exit {drec.get('exit')}"
+                         + (f": {drec['error']}" if drec.get("error") else "") + ")")
+    dj = drec.get("json") if isinstance(drec.get("json"), dict) else {}
+    phases = dj.get("phases")
+    if not isinstance(phases, list) or not phases:
+        out.update(case="no-phases", why_not="drive ran but reached no phases (abort before motion?)")
+        return out
+
+    def absent(key):                          # layer 3 always writes these keys; null = a failed locate
+        return f"no {key} in {src}'s JSON" + (" (null: a failed locate?)" if key in pj else "")
+
+    t0, sf = pj.get("samples_t0_epoch"), pj.get("samples_file")
+    rb = pj.get("rest") if isinstance(pj.get("rest"), dict) else {}
+    rest, sign = rb.get("hem_drop_m"), rb.get("sign", 1)
+    bad = rows = idx = None
+    if not is_number(t0):
+        bad = absent("samples_t0_epoch")
+    elif not is_number(rest) or rest <= 0:
+        bad = f"no rest.hem_drop_m in {src}'s JSON"
+    elif sign not in (1, -1) or isinstance(sign, bool):
+        bad = f"rest.sign in {src}'s JSON is {sign!r}, not +1 or -1"
+    elif not isinstance(sf, str) or not sf:
+        bad = absent("samples_file")
+    else:
+        rows, idx, bad = load_samples(sf)
+    if bad:
+        out.update(case="untimed", why_not=f"{bad}; the probe's samples can't be placed in the drive's phases, "
+                                           f"so the run is unjudged")
+        return out
+    st = out["standing"] = standing_stats(rows, t0, rest, phases, seg["phases"], seg["skip_first_s"], int(sign), idx)
+    st.update(samples_file=sf, drive_aborted=aborted,
+              phases_reached=[p.get("name") for p in phases if isinstance(p, dict)],
+              rest={"hem_drop_m": rest, "sign": int(sign), "sign_given": "sign" in rb,
+                    "axis": rb.get("axis"), "ratio": rb.get("ratio")})
+    if st["n"] < seg["min_samples"]:
+        none = f"; the drive reached none of {', '.join(seg['phases'])}" if st["phases_found"] == 0 else ""
+        out.update(case="too-few", why_not=f"too few standing samples: {st['n']} < min_samples {seg['min_samples']}{none}",
+                   forced="unclear (too few standing samples" + ("; drive aborted)" if aborted else ")"))
+        return out
+    out.update(case="standing", use="standing", forced=None)
+    return out
 
 
 def decide_verdict(spec, ctx, steps):
     vb = spec.get("verdict") or {}
     prim = cross = None
+    forced = None
+    derived = derive_standing(vb, steps) if vb else None
     if vb:
-        val, why = reading(steps, vb["source"], vb["path"])
-        prim = {"source": vb["source"], "path": vb["path"], "value": val, "says": None, "why": why}
-        if is_number(val):
-            prim["says"], prim["why"] = vb["else"], f"{vb['path']} = {fmt_num(val)}: no rule matched"
+        whole, wwhy = reading(steps, vb["source"], vb["path"])
+        case = derived["case"] if derived else None
+        prim = {"source": vb["source"], "path": vb["path"], "basis": "whole-run", "case": case,
+                "value": whole, "says": None, "why": wwhy}
+        label = f"{vb['path']} = {fmt_num(whole)}" if is_number(whole) else None
+        if case == "standing":
+            st = derived["standing"]
+            prim.update(path="derived.standing.median", basis="standing", value=st["median"], why=None)
+            label = (f"standing median {fmt_num(st['median'])} (n {st['n']}, p10 {fmt_num(st['p10'])}, "
+                     f"p90 {fmt_num(st['p90'])}; {', '.join(st['phases_used'])}, first {fmt_num(st['skip_first_s'])} s "
+                     f"of each skipped" + (f"; {derived['detail']}, over the phases it reached" if derived["drive_aborted"] else "")
+                     + ")")
+        elif derived and derived["use"] == "unjudged":
+            forced, label = derived["forced"], None
+            prim.update(basis="unjudged", why="; ".join(x for x in (derived["why_not"], derived["detail"]) if x)
+                        + f"; the whole-run median {fmt_num(whole) if is_number(whole) else '(none)'} is reported, not used")
+        elif case == "no-drive" and label:
+            label = f"{derived['why_not']}; whole-run median {fmt_num(whole)}"
+        val = prim["value"]
+        if label and is_number(val):
+            prim["says"], prim["why"] = vb["else"], f"{label}: no rule matched"
             for rule in vb["rules"]:
                 op = next(o for o in RULE_OPS if o in rule)
                 if RULE_OPS[op](val, rule[op]):
-                    prim["says"], prim["why"] = rule["say"], f"{vb['path']} = {fmt_num(val)} ({op} {fmt_num(rule[op])})"
+                    prim["says"], prim["why"] = rule["say"], f"{label} ({op} {fmt_num(rule[op])})"
                     break
-        elif val is not None:
+        elif not forced and val is not None:
             prim["why"] = f"{vb['path']} is not a number ({val!r})"
+        if case == "no-drive":
+            prim["why"] = (prim["why"] or derived["why_not"]) + f"; {derived['detail']}"
         cc = vb.get("cross_check")
         if cc:
             val, why = reading(steps, cc["source"], cc["path"])
@@ -784,7 +1023,7 @@ def decide_verdict(spec, ctx, steps):
             mapped = cc["map"].get(val) if usable else None
             cross = {"source": cc["source"], "path": cc["path"], "value": val, "mapped": mapped,
                      "why": why if val is None else (None if mapped else f"{val!r}: shown, never used")}
-    out = {"verdict": "not-run", "why": None, "primary": prim, "cross_check": cross}
+    out = {"verdict": "not-run", "why": None, "primary": prim, "cross_check": cross, "derived": derived}
     lo, eo = ctx.get("launch_outcome"), ctx.get("exit_outcome")
     if lo in ("hang", "crash"):
         out.update(verdict=lo, why=f"layer 1's launch watch: {lo} (the outcome comes first)")
@@ -795,7 +1034,9 @@ def decide_verdict(spec, ctx, steps):
     p = prim["says"] if prim else None
     m = cross["mapped"] if cross else None
     cc_txt = f"{cross['source']} {cross['path']} = {cross['value']!r}" if cross else None
-    if p is not None:
+    if forced:                            # an unjudged run: the camera is shown, never promoted
+        out.update(verdict=forced, why=prim["why"] + (f"; {cc_txt} -> {m}, shown, not used" if m is not None else ""))
+    elif p is not None:
         if m is not None and m != p:
             out.update(verdict=f"{p} (cross-check disagrees: {m})", why=f"{prim['why']}; but {cc_txt} -> {m}")
         else:
@@ -808,7 +1049,7 @@ def decide_verdict(spec, ctx, steps):
     else:
         out.update(verdict="loaded, needs eyes",
                    why=(prim["why"] if prim else "the run spec has no verdict block") or "no reading")
-    if eo in ("hang", "crash") and (p is not None or m is not None):
+    if eo in ("hang", "crash") and (forced or p is not None or m is not None):
         out["why"] += f"; then the game {'hung' if eo == 'hang' else 'crashed'} at the end (exit_outcome)"
     return out
 
@@ -892,10 +1133,17 @@ def in_world(H, spec, G, ctx):
     probe, drive = iw.get("probe"), iw.get("drive")
     info = {"probe": probe["name"] if probe else None, "drive": drive["name"] if drive else None,
             "ready_file": None, "probe_ready": None, "probe_not_ready": False, "probe_exited_before_ready": False,
-            "ready_after_s": None, "drive_started_after_s": None}
+            "ready_after_s": None, "drive_started_after_s": None, "cues": []}
     ctx["in_world"] = info
     t0 = time.time()
     H.threads = []
+
+    def cue(text):
+        info["cues"].append({"at_s": round(time.time() - t0, 1), "text": text})
+        H.say(f"MAINTAINER: {text}", loud=True)
+
+    if probe and probe.get("cue_before"):
+        cue(probe["cue_before"])
     if probe:
         extra = []
         if probe["ready_file"]:
@@ -930,6 +1178,8 @@ def in_world(H, spec, G, ctx):
     for t in H.threads:
         while t.is_alive():
             t.join(0.5)                   # a short join keeps Ctrl+C deliverable
+    if probe and probe.get("cue_after"):
+        cue(probe["cue_after"])
 
 
 def end_and_wait(H, spec, G, ctx):
@@ -1015,6 +1265,7 @@ def cmd_run(spec_path, granted, run_root=None, H=None):
     res = base_result("run", granted or None)
     res.update({"label": None, "spec": os.path.abspath(spec_path), "outcome": None, "verdict": "not-run",
                 "verdict_why": None, "probe_value": None, "verdict_primary": None, "verdict_cross_check": None,
+                "derived": None,
                 "watch_outcome": None, "exit_outcome": None, "quit_by": None, "staged": None,
                 "in_world": None, "probe_not_ready": False, "putin_ran": False,
                 "takeout": {"ran": False, "ok": None, "end_checks_ok": None}, "install": "untouched",
@@ -1173,7 +1424,7 @@ def cmd_run(spec_path, granted, run_root=None, H=None):
                       "restored" if tk["ran"] and tk["ok"] and tk["end_checks_ok"] else "NOT restored")
     v = decide_verdict(spec, ctx, H.steps)
     res.update(verdict=v["verdict"], verdict_why=v["why"], verdict_primary=v["primary"],
-               verdict_cross_check=v["cross_check"],
+               verdict_cross_check=v["cross_check"], derived=v["derived"],
                probe_value=v["primary"]["value"] if v["primary"] and is_number(v["primary"]["value"]) else None)
     if spec["verdict"] and spec["verdict"].get("note"):
         res["verdict_note"] = spec["verdict"]["note"]
@@ -1218,6 +1469,24 @@ def write_reports(H, res):
             said = r.get("says") if key == "verdict_primary" else r.get("mapped")
             L.append(f"- {label}: {r['source']} `{r['path']}` = {r['value']!r} -> {said}"
                      + (f" ({r['why']})" if r.get("why") else ""))
+    d = res.get("derived")
+    if d:
+        st = d.get("standing")
+        tail = {"standing": "**used for the verdict**", "no-drive": "the whole-run median decided",
+                "probe-missing": "no probe reading"}.get(d.get("case"), f"the run is unjudged: {d.get('forced')}")
+        if st:
+            L.append(f"- standing ({', '.join(st['phases_used']) or 'no listed phase had samples'}; first "
+                     f"{fmt_num(st['skip_first_s'])} s of each skipped): median {st['median']}, p10 {st['p10']}, "
+                     f"p90 {st['p90']}, n {st['n']} of {st['rows']} rows ({st['rows_invalid']} invalid)"
+                     + (f"; rest.sign {st['rest']['sign']:+d}{'' if st['rest']['sign_given'] else ' (assumed)'}, "
+                        f"axis {st['rest']['axis']}" if st.get("rest") else "")
+                     + (f"; {d['detail']}" if d.get("detail") else "") + "; "
+                     + (tail if d.get("case") == "standing" else f"not used: {d['why_not']}; {tail}"))
+            L.append("  - per phase: " + ", ".join(f"{p['name']} n {p['n']} median {p['median']}" for p in st["per_phase"])
+                     + f" (the drive reached: {', '.join(str(x) for x in st.get('phases_reached') or []) or 'none'})")
+        else:
+            L.append(f"- standing: not computed ({d.get('why_not')}" + (f"; {d['detail']}" if d.get("detail") else "")
+                     + f"); {tail}")
     if res.get("verdict_note"):
         L.append(f"- verdict note: {res['verdict_note']}")
     iw = res.get("in_world")
@@ -1451,6 +1720,15 @@ def main():
            "error": None if code == 0 else b.get("error", "fake failure"),
            "pid": int(flag("--pid")) if flag("--pid") else None, "run_dir": rd, "granted": flag("--granted")}
     out.update(b.get("json", {}))
+    rows = b.get("samples_rows")
+    if rows is not None and rd:
+        sf = os.path.join(rd, "memprobe_kilt.json")
+        doc = {b.get("samples_key", "samples"): rows}
+        if b.get("samples_columns", True):
+            doc["sample_columns"] = b.get("samples_columns") or ["t_s", "hem_z_m", "waist_z_m"]
+        with open(sf, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        out["samples_file"] = sf
     print("progress on stdout {not json} that a reader must skip")
     print(json.dumps(out), flush=True)
     sys.exit(code)
@@ -1508,10 +1786,58 @@ SELFTEST_SPEC = {
             "bound": 120, "fallback": "maintainer"},
     "end_wait_minutes": 10,
     "verdict": {"source": "grb_memprobe.py", "path": "stats.ratio_to_rest.median",
-                "rules": [{"le": 0.5, "say": "rides-up"}, {"ge": 0.85, "say": "hangs-normally"}], "else": "unclear",
+                "rules": [{"le": 0.3, "say": "rides-up"}, {"ge": 0.6, "say": "hangs-normally"}], "else": "unclear",
                 "cross_check": {"source": "grb_drive.py", "path": "metric.verdict",
-                                "map": {"hangs": "hangs-normally", "rides_up": "rides-up"}}},
+                                "map": {"hangs": "hangs-normally", "rides_up": "rides-up"}},
+                "segments": {"from": "grb_drive.py", "phases": ["stand", "stop", "settle", "settle2"],
+                             "min_samples": 20, "skip_first_s": 0.5}},
 }
+
+# kilt-motion fixtures for the standing-median cases: epochs, phases and hem samples at 10 Hz
+T0_EPOCH, REST_DROP = 1764000000.0, 0.5875
+STANDING = ("stand", "stop", "settle", "settle2")
+KILT_PHASES = (("stand", 0, 3), ("walk", 3, 8), ("stop", 8, 10), ("sprint", 10, 14), ("settle", 14, 16),
+               ("turn", 16, 19), ("settle2", 19, 21))
+SHORT_PHASES = tuple((n, i, i + 1) for i, n in enumerate(("stand", "walk", "stop", "sprint", "settle", "turn", "settle2")))
+
+
+def kilt_fixture(standing, moving, phases=KILT_PHASES, until=None, swing=None, spike_at=None, nulls=()):
+    """(rows, the drive's phases JSON, whole-run median). Samples sit at x.x5 s, so none lands on a
+    phase edge; `swing` fills each standing phase's first 0.5 s; `spike_at` is one frame at 0.02."""
+    rows, ratios, end = [], [], phases[-1][2] if until is None else until
+    i = 0
+    while True:
+        t = round(i * 0.1 + 0.05, 3)
+        if t >= end:
+            break
+        name, s, _ = next(p for p in phases if p[1] <= t < p[2])
+        r = standing if name in STANDING else moving
+        if swing is not None and name in STANDING and t - s < 0.5:
+            r = swing
+        r += 0.004 * ((i % 5) - 2)
+        if spike_at is not None and abs(t - spike_at) < 1e-6:
+            r = 0.02
+        if i in nulls:
+            rows.append([t, None, None])            # layer 3's row when its rigid check fails
+        else:
+            hem = round(1.0 - r * REST_DROP, 6)
+            rows.append([t, hem, 1.0])
+            ratios.append((1.0 - hem) / REST_DROP)  # from the row, as layer 3's own stats are
+        i += 1
+    phases_json = [{"name": n, "start_epoch": T0_EPOCH + s, "end_epoch": T0_EPOCH + e} for n, s, e in phases]
+    return rows, phases_json, round(_quantile(sorted(ratios), 0.5), 4)
+
+
+def kilt_over(rows, phases_json, whole, key="samples", cam="hangs", with_phases=True):
+    probe = {"ready_after": 0.05, "samples_rows": rows, "samples_key": key,
+             "json": {"locator": {"fake": True}, "samples_t0_epoch": T0_EPOCH,
+                      "rest": {"hem_drop_m": REST_DROP, "axis": "z", "sign": 1,
+                               "ratio": "sign * (waist_z - hem_z) / hem_drop_m"},
+                      "stats": {"ratio_to_rest": {"median": whole}}}}
+    drive = {"json": {"steps": ["stand", "walk"], "aborted": None, "metric": {"verdict": cam}}}
+    if with_phases:
+        drive["json"]["phases"] = phases_json
+    return {PROBE: probe, DRIVE: drive}
 
 
 def _match_calls(keys, expected):
@@ -1545,9 +1871,10 @@ def selftest():
             sys.stderr.flush()
         return cond
 
-    full, lwonly, nomem = (os.path.join(tmp, d, "tools") for d in ("full", "lwonly", "nomem"))
+    full, lwonly, nomem, nodrive = (os.path.join(tmp, d, "tools") for d in ("full", "lwonly", "nomem", "nodrive"))
     for d, tools in ((full, ("grb_launch_watch", "grb_drive", "grb_memprobe", "atk_repack")),
-                     (lwonly, ("grb_launch_watch",)), (nomem, ("grb_launch_watch", "grb_drive"))):
+                     (lwonly, ("grb_launch_watch",)), (nomem, ("grb_launch_watch", "grb_drive")),
+                     (nodrive, ("grb_launch_watch", "grb_memprobe"))):
         os.makedirs(d)
         for t in tools:
             with open(os.path.join(d, t + ".py"), "w", encoding="utf-8") as f:
@@ -1569,9 +1896,12 @@ def selftest():
     with open(os.path.join(specdir, "fake.hooks.json"), "w", encoding="utf-8") as f:
         json.dump(hk, f)
     G = "selftest grant, " + now_iso()
+    # the happy path is a kilt-motion run that rides up: standing 0.1 while the walk reads 0.4
+    happy = copy.deepcopy(HAPPY)
+    happy.update(kilt_over(*kilt_fixture(0.1, 0.4), cam="rides_up"))
 
     def scenario(name, over=None, edit=None, tools=None, granted=G, run_root=None, explode=None, cmd="run"):
-        beh = copy.deepcopy(HAPPY)
+        beh = copy.deepcopy(happy)
         beh.update(over or {})
         logdir = os.path.join(tmp, "calls", name)
         os.makedirs(logdir)
@@ -1640,7 +1970,10 @@ def selftest():
            "bound: the default")
         ok(step_bound({"bound_seconds": None, "args": ["kilt", "--seconds", "40"], "kind": "in_world", "role": "probe"},
                       DEFAULT_BOUNDS) == 40.0 + PROBE_LOCATE_S, "bound: the probe's --seconds + 60 for the locate")
-        vspec = {"until": "world", "verdict": norm_verdict(copy.deepcopy(SELFTEST_SPEC["verdict"]))}
+        # the rules and the cross-check on their own (no segments block: the whole-run value decides)
+        vspec = {"until": "world", "verdict": norm_verdict(copy.deepcopy(
+            {k: x for k, x in SELFTEST_SPEC["verdict"].items() if k != "segments"}))}
+        vseg = {"until": "world", "verdict": norm_verdict(copy.deepcopy(SELFTEST_SPEC["verdict"]))}
 
         def vsteps(probe=None, cam=None, probe_ok=True):
             out = []
@@ -1654,7 +1987,7 @@ def selftest():
 
         W = {"world": True, "launch_outcome": "reached"}
         for probe, cam, want in ((0.3, "rides_up", "rides-up"), (0.9, "hangs", "hangs-normally"),
-                                 (0.7, None, "unclear"), (0.3, "hangs", "rides-up (cross-check disagrees: hangs-normally)"),
+                                 (0.45, None, "unclear"), (0.3, "hangs", "rides-up (cross-check disagrees: hangs-normally)"),
                                  (None, "rides_up", "rides-up (camera only)"), (None, "unclear", "loaded, needs eyes"),
                                  (None, "indeterminate", "loaded, needs eyes"), (0.9, "unclear", "hangs-normally"),
                                  (None, False, "loaded, needs eyes")):
@@ -1667,6 +2000,91 @@ def selftest():
         got = decide_verdict(vspec, {"world": True, "launch_outcome": "reached", "exit_outcome": "crash"}, vsteps(None, None))["verdict"]
         ok(got == "crash", "verdict: no reading and a crash at the end -> crash")
         ok(guard_run_dir(os.path.join(REPO, "x")) is not None, "guard: a run folder inside the repo is refused")
+
+        # ---- the standing median, unit by unit (the scenarios below take it end to end)
+        udir = os.path.join(tmp, "units")
+        os.makedirs(udir)
+        rows, ph, _ = kilt_fixture(0.8, 0.5)
+
+        def sfile(name, doc):
+            p = os.path.join(udir, name)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(doc, f)
+            return p
+
+        good = sfile("good.json", {"samples": rows, "sample_columns": list(SAMPLE_COLUMNS)})
+
+        def dsteps(pj=None, dj=None, drive_exit=0, **probe):
+            pj = dict({"samples_t0_epoch": T0_EPOCH, "samples_file": good, "rest": {"hem_drop_m": REST_DROP}}, **probe) if pj is None else pj
+            out = [] if pj is False else [{"kind": "in_world", "tool": "grb_memprobe.py", "status": "ran", "ok": True,
+                                           "exit": 0, "json": pj}]
+            if dj is not False:
+                out.append({"kind": "in_world", "tool": "grb_drive.py", "status": "ran", "ok": drive_exit == 0,
+                            "exit": drive_exit, "error": None if drive_exit == 0 else "focus lost",
+                            "json": {"phases": ph} if dj is None else dj})
+            return out
+
+        vb = vseg["verdict"]
+        d = derive_standing(vb, dsteps())
+        ok(d["case"] == "standing" and d["why_not"] is None and d["drive_aborted"] is False and d["standing"]["n"] == 70
+           and d["standing"]["median"] == 0.8
+           and d["standing"]["rest"] == {"hem_drop_m": REST_DROP, "sign": 1, "sign_given": False, "axis": None, "ratio": None},
+           f"standing: four phases, 0.5 s skipped each -> n 70, median 0.8, a missing rest.sign taken as +1 ({d})")
+        walk_only = {"phases": [{"name": "walk", "start_epoch": T0_EPOCH, "end_epoch": T0_EPOCH + 21}]}
+        for why, case, use, steps in (
+                ("the probe is missing", "probe-missing", "whole-run", dsteps(pj=False)),
+                ("no drive: the maintainer moved the operator", "no-drive", "whole-run", dsteps(dj=False)),
+                ("drive ran but reached no phases (abort before motion?)", "no-phases", "unjudged", dsteps(dj={"steps": []})),
+                ("drive ran but reached no phases", "no-phases", "unjudged", dsteps(dj={"phases": []}, drive_exit=1)),
+                ("no samples_t0_epoch in grb_memprobe.py's JSON", "untimed", "unjudged",
+                 dsteps(pj={"samples_file": good, "rest": {"hem_drop_m": REST_DROP}})),
+                ("no samples_t0_epoch in grb_memprobe.py's JSON (null: a failed locate?)", "untimed", "unjudged",
+                 dsteps(samples_t0_epoch=None)),
+                ("no samples_file in grb_memprobe.py's JSON (null: a failed locate?)", "untimed", "unjudged",
+                 dsteps(samples_file=None)),
+                ("rest.sign in grb_memprobe.py's JSON is 0", "untimed", "unjudged",
+                 dsteps(rest={"hem_drop_m": REST_DROP, "sign": 0})),
+                ("the samples file's sample_columns", "untimed", "unjudged",
+                 dsteps(samples_file=sfile("nocol.json", {"samples": rows, "sample_columns": ["t_s", "z"]}))),
+                ("too few standing samples: 0 < min_samples 20; the drive reached none of", "too-few", "unjudged",
+                 dsteps(dj=walk_only))):
+            d = derive_standing(vb, steps)
+            ok((d["why_not"] or "").startswith(why) and d["case"] == case and d["use"] == use,
+               f"standing not used: {d['case']}/{d['use']}, {d['why_not']!r} (want {case}/{use}, {why!r}...)")
+        d = derive_standing(vb, dsteps(pj={"samples_file": good, "rest": {"hem_drop_m": REST_DROP}}))
+        ok("null" not in d["why_not"], "standing: an absent samples_t0_epoch is not called a null")
+        d = derive_standing(vb, dsteps(drive_exit=1))
+        ok(d["case"] == "standing" and d["drive_aborted"] is True and d["standing"]["drive_aborted"] is True
+           and "drive aborted (grb_drive.py exit 1: focus lost)" == d["detail"],
+           f"standing: an aborted drive with phases is still judged, and says so ({d['detail']!r})")
+        # e: the probe could not time its samples while the drive has phases -> unclear, no fallback
+        v = decide_verdict(vseg, W, dsteps(samples_t0_epoch=None, stats={"ratio_to_rest": {"median": 0.8}}))
+        ok(v["verdict"] == "unclear" and "(null: a failed locate?)" in v["why"]
+           and "the whole-run median 0.8 is reported, not used" in v["why"] and v["primary"]["basis"] == "unjudged",
+           f"verdict: an untimed probe is unjudged, not the whole run's 0.8 -> {v['verdict']!r}: {v['why']}")
+        v = decide_verdict(vseg, W, dsteps(dj={"phases": [], "metric": {"verdict": "hangs"}},
+                                           stats={"ratio_to_rest": {"median": 0.8}}))
+        ok(v["verdict"] == "unclear" and "shown, not used" in v["why"],
+           f"verdict: an unjudged run never becomes 'camera only' -> {v['verdict']!r}: {v['why']}")
+        v = decide_verdict(vseg, W, dsteps(dj=False, stats={"ratio_to_rest": {"median": 0.8}}))
+        ok(v["verdict"] == "hangs-normally" and v["why"].startswith("no drive: the maintainer moved the operator; whole-run median 0.8"),
+           f"verdict: no drive -> the whole-run median decides -> {v['verdict']!r}: {v['why']}")
+        # layer 3's --up -z: the hem sits above the waist on the flipped axis, rest.sign -1 turns it back
+        flipped = sfile("flipped.json", {"samples": [[r[0], None, None] if r[1] is None else [r[0], 2.0 - r[1], 1.0] for r in rows],
+                                         "sample_columns": list(SAMPLE_COLUMNS)})
+        d = derive_standing(vb, dsteps(samples_file=flipped, rest={"hem_drop_m": REST_DROP, "sign": -1, "axis": "-z",
+                                                                   "ratio": "sign * (waist_z - hem_z) / hem_drop_m"}))
+        ok(d["why_not"] is None and d["standing"]["median"] == 0.8 and d["standing"]["rest"]["sign"] == -1
+           and d["standing"]["rest"]["axis"] == "-z" and d["standing"]["rest"]["ratio"].startswith("sign *"),
+           f"standing: rest.sign -1 applied, axis and formula recorded ({d['standing']})")
+        swapped = sfile("swapped.json", {"samples": [[r[0], r[2], r[1]] for r in rows], "sample_columns": ["t_s", "waist_z_m", "hem_z_m"]})
+        d = derive_standing(vb, dsteps(samples_file=swapped))
+        ok(d["why_not"] is None and d["standing"]["median"] == 0.8, "standing: rows read by sample_columns, not by position")
+        srows, sph, _ = kilt_fixture(0.8, 0.5, phases=SHORT_PHASES, swing=0.1)
+        no_skip = standing_stats(srows, T0_EPOCH, REST_DROP, sph, STANDING, 0)
+        skip = standing_stats(srows, T0_EPOCH, REST_DROP, sph, STANDING, 0.5)
+        ok(no_skip["n"] == 40 and 0.3 < no_skip["median"] < 0.6 and skip["n"] == 20 and skip["median"] == 0.8,
+           f"standing: without the skip the swing drags the median to {no_skip['median']}; with it {skip['median']}")
 
         # ---- the scenarios: independent, so they run four at a time (each fake is a Python start)
         blocks = []
@@ -1683,7 +2101,8 @@ def selftest():
             expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
             ok(res["outcome"] == "completed" and res["install"] == "restored" and res["verdict"] == "rides-up",
                f"{n}: completed, restored, verdict {res['verdict']!r} (probe and camera agree)")
-            ok(res["verdict_primary"]["value"] == 0.3 and res["verdict_cross_check"]["mapped"] == "rides-up", f"{n}: the report shows both readings")
+            ok(res["verdict_primary"]["basis"] == "standing" and res["verdict_primary"]["value"] == 0.1
+               and res["verdict_cross_check"]["mapped"] == "rides-up", f"{n}: the report shows both readings")
             wl = argv_of(calls, WL)
             ok(all(x in wl for x in ("--launch", "steam", "--until", "world", "--kill-on-hang", "--takeout-after", "never", G))
                and wl[wl.index("--run-dir") + 1] == os.path.join(res["run_dir"], "watch"), f"{n}: the launch watch's argv")
@@ -1779,7 +2198,7 @@ def selftest():
         @block
         def _():
             n = "verdict-disagree"
-            res, code, calls, H = scenario(n, {"grb_drive run kilt-motion": {"json": {"aborted": None, "metric": {"verdict": "hangs"}}}})
+            res, code, calls, H = scenario(n, {DRIVE: dict(happy[DRIVE], json=dict(happy[DRIVE]["json"], metric={"verdict": "hangs"}))})
             expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
             ok(res["verdict"] == "rides-up (cross-check disagrees: hangs-normally)", f"{n}: {res['verdict']!r}")
 
@@ -1796,7 +2215,7 @@ def selftest():
         @block
         def _():
             n = "probe-ready-delayed"
-            res, code, calls, H = scenario(n, {PROBE: dict(HAPPY[PROBE], ready_after=0.6)})
+            res, code, calls, H = scenario(n, {PROBE: dict(happy[PROBE], ready_after=0.6)})
             expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
             iw = res["in_world"]
             with open(iw["ready_file"], encoding="utf-8") as f:
@@ -1811,7 +2230,7 @@ def selftest():
         @block
         def _():
             n = "probe-never-ready"
-            res, code, calls, H = scenario(n, {PROBE: dict(HAPPY[PROBE], ready_after=None, sleep=2.0)},
+            res, code, calls, H = scenario(n, {PROBE: dict(happy[PROBE], ready_after=None, sleep=2.0)},
                                            edit=lambda s: s["in_world"]["probe"].update(ready_timeout=0.5))
             expect(n, res, code, calls, H, 0, PRE + PUT + [WL] + INW + [QUIT] + OUT)
             iw = res["in_world"]
@@ -1829,11 +2248,16 @@ def selftest():
         # ---- more paths
         @block
         def _():
+            # case b: the drive aborted before the motion, so it reached no phases
             n = "drive-aborts"
-            res, code, calls, H = scenario(n, {"grb_drive run kilt-motion": {"exit": 1, "error": "aborted",
-                                               "json": {"aborted": "focus lost", "abort_kind": "focus_lost"}}})
+            res, code, calls, H = scenario(n, {DRIVE: {"exit": 1, "error": "aborted",
+                                                       "json": {"aborted": "focus lost", "abort_kind": "focus_lost", "phases": []}}})
             expect(n, res, code, calls, H, 1, PRE + PUT + [WL] + INW + [QUIT] + OUT)
-            ok(res["verdict"] == "rides-up" and res["install"] == "restored", f"{n}: a layer-2 abort fails its step, the run goes on")
+            why = res.get("verdict_why") or ""
+            ok(res["verdict"] == "unclear" and res["install"] == "restored"
+               and why.startswith("drive ran but reached no phases (abort before motion?); drive aborted (grb_drive.py exit 1: aborted)")
+               and "the whole-run median" in why and "is reported, not used" in why,
+               f"{n}: a layer-2 abort fails its step, the run goes on, unjudged: {res['verdict']!r}: {why}")
 
         @block
         def _():
@@ -1998,6 +2422,152 @@ def selftest():
             expect(n, res, code, calls, H, 2, [], reports=False)
             ok("in_world is an object" in (res["error"] or ""), f"{n}: says what the shape is now")
 
+        # ---- the standing median end to end: layer 2's phases, layer 3's samples file
+        def standing_run(n, over, edit=None, tools=None, want=0, want_calls=None):
+            res, code, calls, H = scenario(n, over, edit=edit, tools=tools)
+            expect(n, res, code, calls, H, want, want_calls or PRE + PUT + [WL] + INW + [QUIT] + OUT)
+            rd = res.get("run_dir") or ""
+            md = ""
+            if os.path.isfile(os.path.join(rd, "report.md")):
+                with open(os.path.join(rd, "report.md"), encoding="utf-8") as f:
+                    md = f.read()
+            return (res, (res.get("derived") or {}).get("standing") or {}, res.get("verdict_primary") or {},
+                    res.get("verdict_why") or "", md, read_json(os.path.join(rd, "report.json")) or {})
+
+        @block
+        def _():
+            n = "standing-used"
+            rows, ph, whole = kilt_fixture(0.8, 0.5, nulls=(10, 50))
+            res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole))
+            ok(whole < 0.6 and res["verdict"] == "hangs-normally" and pr.get("basis") == "standing"
+               and pr.get("path") == "derived.standing.median" and st.get("median") == 0.8 and st.get("n") == 69
+               and st.get("rows_invalid") == 2 and st.get("phases_used") == list(STANDING)
+               and why.startswith("standing median 0.8 (n 69"),
+               f"{n}: the walk pulls the whole-run median to {whole} (unclear), the standing median "
+               f"{st.get('median')} (n {st.get('n')}) decides -> {res['verdict']!r}: {why}")
+            ok(dig(rj, "derived.standing.median") == 0.8 and dig(rj, "derived.standing.rest.axis") == "z"
+               and "**used for the verdict**" in md, f"{n}: derived.standing in report.json and report.md")
+
+        @block
+        def _():
+            n = "standing-rides-up"
+            rows, ph, whole = kilt_fixture(0.1, 0.4)
+            res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole, key="rows", cam="rides_up"))
+            ok(0.3 < whole < 0.6 and res["verdict"] == "rides-up" and pr.get("basis") == "standing"
+               and st.get("median") == 0.1 and "agrees" in why,
+               f"{n}: whole run {whole} (unclear), standing {st.get('median')} -> {res['verdict']!r}: {why}")
+
+        @block
+        def _():
+            # case b with a clean exit: no phases at all -> unclear, the whole run reported only
+            n = "standing-no-phases"
+            rows, ph, whole = kilt_fixture(0.8, 0.5)
+            res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole, with_phases=False))
+            ok(res["verdict"] == "unclear" and pr.get("basis") == "unjudged" and pr.get("value") == whole and not st
+               and why.startswith("drive ran but reached no phases (abort before motion?); the whole-run median ")
+               and "is reported, not used" in why and "-> hangs-normally, shown, not used" in why
+               and "standing: not computed (drive ran but reached no phases" in md and "the run is unjudged: unclear" in md,
+               f"{n}: unjudged, the whole-run {whole} only reported -> {res['verdict']!r}: {why}")
+
+        @block
+        def _():
+            n = "standing-too-few"
+            rows, ph, whole = kilt_fixture(0.8, 0.5, until=1.2)
+            res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole))
+            ok(res["verdict"] == "unclear (too few standing samples)" and pr.get("basis") == "unjudged" and st.get("n") == 7
+               and why.startswith("too few standing samples: 7 < min_samples 20; the whole-run median ")
+               and "is reported, not used" in why and "not used: too few" in md,
+               f"{n}: n {st.get('n')}, no fallback to the whole-run {whole} -> {res['verdict']!r}: {why}")
+
+        @block
+        def _():
+            # case a: the drive aborted after stop; layer 2 still reports the phases it reached
+            n = "standing-drive-aborted"
+            rows, ph, whole = kilt_fixture(0.8, 0.5, phases=KILT_PHASES[:3])
+            over = kilt_over(rows, ph, whole)
+            over[DRIVE].update(exit=1, error="focus lost")
+            over[DRIVE]["json"]["aborted"] = "focus lost"
+            res, st, pr, why, md, rj = standing_run(n, over, want=1)
+            ok(res["verdict"] == "hangs-normally" and pr.get("basis") == "standing" and st.get("drive_aborted") is True
+               and st.get("n") == 40 and st.get("phases_used") == ["stand", "stop"] and st.get("median") == 0.8
+               and "drive aborted (grb_drive.py exit 1: focus lost), over the phases it reached" in why
+               and st.get("phases_reached") == ["stand", "walk", "stop"],
+               f"{n}: judged over stand and stop -> {res['verdict']!r}: {why}")
+
+        @block
+        def _():
+            n = "standing-drive-aborted-too-few"
+            rows, ph, whole = kilt_fixture(0.8, 0.5, phases=(("stand", 0, 1.2),))
+            over = kilt_over(rows, ph, whole)
+            over[DRIVE].update(exit=1, error="focus lost")
+            res, st, pr, why, md, rj = standing_run(n, over, want=1)
+            ok(res["verdict"] == "unclear (too few standing samples; drive aborted)" and pr.get("basis") == "unjudged"
+               and st.get("n") == 7 and st.get("drive_aborted") is True
+               and why.startswith("too few standing samples: 7 < min_samples 20; drive aborted (grb_drive.py exit 1: focus lost); "
+                                  "the whole-run median ") and "is reported, not used" in why,
+               f"{n}: no fallback to the whole-run {whole} -> {res['verdict']!r}: {why}")
+
+        @block
+        def _():
+            # case c: no drive on this branch: the maintainer moved the operator, the whole run decides
+            n = "standing-no-drive"
+            rows, ph, whole = kilt_fixture(0.8, 0.8)
+            res, st, pr, why, md, rj = standing_run(n, {PROBE: kilt_over(rows, ph, whole)[PROBE]}, tools=nodrive,
+                                                    want_calls=PRE + PUT + [WL, PROBE, WX] + OUT)
+            ok(res["verdict"] == "hangs-normally" and pr.get("basis") == "whole-run" and not st
+               and (res.get("derived") or {}).get("case") == "no-drive"
+               and why.startswith(f"no drive: the maintainer moved the operator; whole-run median {fmt_num(whole)} (ge 0.6)")
+               and "grb_drive.py was skipped (tool not on this branch)" in why and "the whole-run median decided" in md,
+               f"{n}: whole run {whole} -> {res['verdict']!r}: {why}")
+
+        @block
+        def _():
+            # S1a's shape since layer 2's live input proved unreliable: no drive, the maintainer stands
+            # still on cue while the probe samples, and the cues are said in order around the probe
+            n = "maintainer-cues"
+            cb, ca = "stand still, no crouch", "done sampling, you may move"
+            res, code, calls, H = scenario(n, tools=nodrive, edit=lambda s: s["in_world"]["probe"].update(
+                cue_before=cb, cue_after=ca))
+            said = [m for m in H.said if m.startswith("MAINTAINER: ")]
+            cues = (res.get("in_world") or {}).get("cues") or []
+            ok(code == 0 and said[:2] == [f"MAINTAINER: {cb}", f"MAINTAINER: {ca}"]
+               and [c["text"] for c in cues] == [cb, ca] and cues[0]["at_s"] <= cues[1]["at_s"],
+               f"{n}: cues said before and after the probe, in order: {said[:2]}, {cues}")
+            for k, edit in (("cue on the drive", lambda s: s["in_world"]["drive"].update(cue_before="x")),
+                            ("empty cue", lambda s: s["in_world"]["probe"].update(cue_after="  "))):
+                res, code, calls, H = scenario(f"{n}-{k}", edit=edit)
+                ok(code == 2 and not calls, f"{n}: {k} is a spec error (exit 2, no calls): exit {code}")
+
+        @block
+        def _():
+            n = "standing-spike"
+            rows, ph, whole = kilt_fixture(0.8, 0.5, spike_at=1.55)
+            res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole))
+            ok(res["verdict"] == "hangs-normally" and pr.get("basis") == "standing" and st.get("n") == 70
+               and st.get("median") == 0.8 and (st.get("p10") or 0) >= 0.75,
+               f"{n}: one frame at 0.02 moves nothing: median {st.get('median')}, p10 {st.get('p10')}")
+
+        @block
+        def _():
+            n = "standing-skip-window"
+            rows, ph, whole = kilt_fixture(0.8, 0.5, phases=SHORT_PHASES, swing=0.1)
+            res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole))
+            ok(res["verdict"] == "hangs-normally" and pr.get("basis") == "standing" and st.get("n") == 20
+               and st.get("median") == 0.8 and st.get("skip_first_s") == 0.5,
+               f"{n}: each phase's swinging first 0.5 s left out: n {st.get('n')}, median {st.get('median')}")
+
+        @block
+        def _():
+            # layer 3's own selftest: a median over its rows reproduces stats.ratio_to_rest.median
+            n = "standing-mirrors-layer3"
+            rows, ph, whole = kilt_fixture(0.8, 0.5, nulls=(10, 50))
+
+            def everything(s):
+                s["verdict"]["segments"].update(phases=[p[0] for p in KILT_PHASES], skip_first_s=0)
+            res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole), edit=everything)
+            ok(pr.get("basis") == "standing" and st.get("n") == len(rows) - 2 and st.get("median") == whole,
+               f"{n}: all seven phases, nothing skipped: standing median {st.get('median')} = the probe's whole-run {whole}")
+
         # ---- plan
         @block
         def _():
@@ -2027,7 +2597,7 @@ def selftest():
                 f.result()
             except Exception as e:
                 ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
-        ok(len(blocks) == 40, f"all {len(blocks)} scenario blocks ran")
+        ok(len(blocks) == 51, f"all {len(blocks)} scenario blocks ran")
     except Exception as e:
         ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
     secs = round(time.time() - t0, 1)
