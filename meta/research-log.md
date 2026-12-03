@@ -9051,3 +9051,19 @@ by this probe at the known address. The ready file came 0.15 s and 0.22 s after 
 - **Consequence:** the scripted motion baseline is still missing. Next time the orchestrator
   should start the probe itself and wait for the ready file before any motion, with no timeout
   counted from a chat message.
+
+**Follow-up (offline): can memory show which cloth data loaded?** S1a's probe reading, ratio 0.953,
+was the "loads, no visible change" case.
+- **VERIFIED (bytes):** S1 differs from vanilla in exactly 8 bytes per cloth file: the gravity Z
+  sign byte (`c1`→`41`) at §4357 +13 and §4398 +11, ×2 each, in LOD0 and LOD1. Nothing else
+  changed.
+- **VERIFIED (launch 1's anchor capture, offline arithmetic):** the decompressed cloth package is
+  resident as raw bytes. In memory the female LOD0 name and rest-pose hit were 121,219 B apart, and
+  the LOD1 pair 48,704 B apart: in both cases the payload distance, byte for byte. One rest hit is
+  at an odd address.
+- **Consequence:** the probe can read the four sign bytes per LOD at fixed offsets from the body
+  name and so tell "vanilla data loaded" (`c1`) from "our copy loaded" (`41`). The offsets are
+  tabled in `meta/notes-harness-memory.md`.
+- **INFERRED:** the package is still resident on a fresh launch; only launch 1 looked. The asset
+  bytes don't show what the solver uses. A third reading, gravity applied but held by constraints,
+  needs the solver's own copy, which a vanilla window would look for.

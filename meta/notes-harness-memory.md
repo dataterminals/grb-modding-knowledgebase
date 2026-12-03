@@ -344,6 +344,52 @@ same time and ran a full locate, because a new launch has no known address.
 | 6 | Second launch: L0 and L2 still find it | ✅ 2026-12-03, fresh process, ChangeList read live |
 | — | Male kilt seen live | ⏳ not run; its fingerprint shares the female's sizes |
 
+## Which cloth data did the game load? (S1 and beyond)
+
+STEP 1 (S1a, 2026-12-03) put gravity `(0, 0, +10)` in the kilt's cloths in both patch forges. The
+probe then read a standing ratio of 0.953, inside vanilla's standing-after-moving range, so the hem
+hung. That leaves two readings:
+- the game never read our copy; or
+- it read it, and the authored gravity doesn't drive the runtime sim.
+
+There's also a third possibility: gravity *is* applied, but the constraints (MaxDistance, skinning)
+hold the hem in place anyway.
+
+> **Verified (offline, staged files):** S1 differs from vanilla in exactly **8 bytes per cloth
+> file**.
+> - Each is the sign byte of gravity's Z, `c1` → `41` (−10 → +10).
+> - They sit at §4357 `+13` and §4398 `+11`, two copies of each, in LOD0 and in LOD1.
+> - The same holds for the male and female cloths, in `DataPC_patch_01` and
+>   `Bootstrap_Split_patch_01`. Nothing else changed.
+>
+> **Verified (the first launch's `--anchors` capture, with offline arithmetic): the decompressed
+> cloth package is resident in memory as raw bytes.**
+> - The female LOD0 body name and a rest-pose hit sat 121,219 bytes apart in memory, exactly
+>   their distance in the decompressed payload (129,774 − 8,555).
+> - For LOD1 both distances are 48,704 bytes.
+> - That rest hit sits at an odd address: serialized bytes, not an aligned C++ array.
+> - One copy per LOD; each LOD's package sits in its own block.
+
+**So the probe can tell whether the game loaded our copy.** It finds the body name, then reads the
+sign bytes at fixed offsets from it: `c1` means vanilla data was loaded, `41` means our S1 data was.
+
+| Cloth | Sign bytes, relative to the body name string |
+| --- | --- |
+| female LOD0 | +692, +822, +120151, +120281 |
+| female LOD1 | +421, +551, +47924, +48054 |
+| male LOD0 | +686, +816, +114876, +115006 |
+| male LOD1 | +686, +816, +72027, +72157 |
+
+More generally, the probe can diff the whole resident package against a reference `.data`. That
+works for any cloth mod, not just S1.
+
+> **Inferred / not yet checked:**
+> - That the raw package is still resident on a fresh launch. Only launch 1 ran the anchors pass.
+> - Where the *solver's* own gravity lives, if anywhere: in the cloth-instance object or one
+>   pointer from it. The raw package is the loaded asset, not the solver state. If S1 reads `41`
+>   and the hem still hangs, the solver's copy separates "ignored" from "applied but held by
+>   constraints".
+
 ## What's left
 
 - [x] **Step 6:** relaunch check. Done on the second launch (see above).
@@ -356,3 +402,7 @@ same time and ran a full locate, because a new launch has no known address.
       instances list (`cloth_instances` in the JSON) already shows every simulated cloth's V and
       buffers.
 - [ ] The Vulkan exe (`GRB_vulkan.exe`) has no RVA. L2 and L3 still apply there.
+- [ ] **Which data loaded** (see the section above). Build a probe command that diffs the resident
+      cloth package against a reference `.data`. Run it once on vanilla, to check the package is
+      resident on a fresh launch and to look for the solver's gravity, then in the next S1
+      launch.
