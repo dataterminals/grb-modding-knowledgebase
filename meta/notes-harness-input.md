@@ -37,7 +37,7 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 
 | Command | What it is for | Needs |
 | --- | --- | --- |
-| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict | GRB in front |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict | GRB in front |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Untested on GRB**: until the live window, the harness keeps the maintainer quitting as the fallback | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
@@ -107,6 +107,17 @@ Three methods, all in the tool, all cropped to the window's client area:
 | `dxgi` | DXGI desktop duplication of the monitor holding the window, cropped on the GPU | window visible and unoccluded; BGRA8 desktop (no HDR) | exact, ~20 ms/frame |
 | `bitblt` | GDI copy of the screen under the client rect | same | exact, ~16 ms/frame |
 | `printwindow` | `PrintWindow(PW_CLIENTONLY \| PW_RENDERFULLCONTENT)`: asks the window | the window's message loop answering | exact, ~15 ms/frame |
+
+**Frame size and time.** Measured on SylDesk with synthetic frames, no window:
+
+| Scale | Frame | PNG write | `hem_stats` | One kilt-motion burst (~175 frames) |
+| --- | --- | --- | --- | --- |
+| 1 | 1584×861 | 151 ms a frame | 12 ms a frame | ~950 MB held, ~28 s to save and score |
+| 2 | 792×430 | 24 ms a frame | 3 ms a frame | ~240 MB held, ~5 s |
+
+So `run --script kilt-motion` defaults to `--scale 2`. At full size it would pass the 900 MB in-memory
+budget and spill PNGs to disk *during* the burst, which delays capture. A baseline must come from
+frames of the same size, and `hem` refuses a mismatch.
 
 `auto` keeps the first that returns a non-blank frame, in that order. Every frame gets a cheap
 signature, so `frames.json` marks repeats (`dup`): a game that stops presenting, or drops to

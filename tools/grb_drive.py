@@ -46,8 +46,10 @@ and each path step's timeout_s.
 
 Named scripts for `run`:
     kilt-motion  from "world loaded": stand 3 s, walk 2 s, stop 2 s, sprint 3 s, settle 3.5 s,
-                 swing the camera and back, settle 2 s; frames every --interval-ms (100) under
-                 D/motion with phases; with --baseline, the hem verdict. Needs GRB in front.
+                 swing the camera and back, settle 2 s; half-size frames (--scale 2) every
+                 --interval-ms (100) under D/motion with phases; with --baseline, the hem verdict
+                 (calibrate that baseline on kilt-motion frames too, so the sizes match). Needs
+                 GRB in front. Worst case ~33 s: 10 s focus wait, 17.5 s motion, ~5 s saving.
     quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
                  the process to exit. No focus or keys needed (--confirm-key adds one press).
 
@@ -2522,7 +2524,8 @@ def build_parser():
 
     def common(p, focus=False):
         p.add_argument("--method", default="auto", choices=("auto",) + METHODS)
-        p.add_argument("--scale", type=int, default=1, choices=(1, 2, 4), help="downsample saved frames by this")
+        p.add_argument("--scale", type=int, default=None, choices=(1, 2, 4),
+                       help="downsample saved frames by this (default 1; 2 for run --script kilt-motion)")
         if focus:
             p.add_argument("--wait-focus", type=float, default=10.0,
                            help="seconds to wait for the game to be in front at the start (default 10)")
@@ -2590,6 +2593,10 @@ def main(argv=None):
         return emit({"error": "Windows only"}, EXIT_INTERNAL)
     CTX["granted"] = a.granted
     CTX["pid"] = a.pid
+    if hasattr(a, "scale") and a.scale is None:
+        # kilt-motion at full size holds ~950 MB of frames and spends ~26 s writing PNGs (151 ms a frame at
+        # 1584x861 on SylDesk); at 2 it is ~240 MB and ~4 s, well inside the orchestrator's 60 s bound.
+        a.scale = 2 if a.cmd == "run" and getattr(a, "script", None) == "kilt-motion" else 1
     capped = memory_cap(a.mem_mb)
     set_dpi_aware()
     try:
