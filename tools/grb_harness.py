@@ -15,8 +15,9 @@ THE LAYERS (each run as `python tools\\<tool> ...` from the repo root; stdout pa
 
 THE SEQUENCE (§11)
   0  pre-flight, nothing written: probe (known build, no GRB, no ATK) -> hook show putin and
-     takeout (both pins match) -> check start. A failed guard refuses (exit 5); a failed check
-     stops the run (exit 1).
+     takeout (both pins match) -> the spec's own preflight steps, if any (read-only, such as
+     `grb_drive_pad.py probe`: is the pad's bus there?) -> check start. A failed guard refuses
+     (exit 5); a failed check or required preflight step stops the run (exit 1).
   1  repack, only if the spec has one (layer 4), one pair at a time: `atk_repack.py repack
      <folder> --run-dir <run>\\repack --max-seconds 600` (exit 0 = IN SYNC; its JSON names
      forge_out, the staging forge), then `atk_repack.py compare <forge_out> --expected <forge>
@@ -59,6 +60,10 @@ RUN SPEC (tools\\harness\\<test>.run.json; relative paths are relative to the sp
   contract 1, label, hooks, launch steam|none|exe              required
   lane, machine, about, note                                   for people (machine: a mismatch
                                                                with COMPUTERNAME is a note)
+  preflight: [step, ...] (none)                                step 0, after the pins and before
+                                                               check start; read-only checks, no
+                                                               --pid, never --granted (a step
+                                                               saying granted: true is an error)
   until world|menu (world), watch_minutes (30), refs (null)    step 3's watch
   repack: null, or {tool ("atk_repack.py"), optional, force (false), max_seconds (600),
           compare_max_seconds (300), pairs: [{folder, expected}, ...]}       step 1
@@ -68,7 +73,7 @@ RUN SPEC (tools\\harness\\<test>.run.json; relative paths are relative to the sp
   verdict: {source, path, rules: [{le|lt|ge|gt|eq: x, say}], else ("unclear"), note,
             cross_check: {source, path, map: {raw: say}},
             segments: {from ("<drive>.py"), phases: [names], min_samples (20), skip_first_s (0.5)}}
-  bounds: {probe, hook_show, check, hook_run, in_world, end}, seconds (defaults below)
+  bounds: {probe, hook_show, preflight, check, hook_run, in_world, end}, seconds (defaults below)
   a step: {tool: "<file>.py in tools\\", args: [...], optional (false), name, bound
            (alias bound_seconds), granted (true), note}. The orchestrator adds --pid, --run-dir
            and --granted itself (--granted unless the step says granted: false), so a spec may
@@ -80,7 +85,7 @@ RUN SPEC (tools\\harness\\<test>.run.json; relative paths are relative to the sp
 BOUNDS
   Every call has one: a step's bound, else (the probe) its --seconds + 60 for the locate, else
   its own --seconds / --timeout / --max-minutes, else the bounds default: probe 120 s, hook
-  show 120 s, check 1800 s, hook run = the hooks file's timeout (else 900 s), in_world 600 s,
+  show 120 s, preflight 120 s, check 1800 s, hook run = the hooks file's timeout (else 900 s), in_world 600 s,
   end 300 s. A repack is bounded by its --max-seconds. The watches get the --max-minutes the
   orchestrator passes them. A tool still running 60 s past its bound is stopped with
   `taskkill /PID <its pid> /T /F`, never by image name, and its step records
@@ -179,18 +184,18 @@ except Exception as _e:      # layer 1 mid-edit or broken: keep the contract and
 TOOL = "grb_harness"
 CONTRACT = 1
 LW = "grb_launch_watch.py"
-LAYERS = {LW: 1, "grb_drive.py": 2, "grb_memprobe.py": 3, "atk_repack.py": 4}
+LAYERS = {LW: 1, "grb_drive.py": 2, "grb_drive_pad.py": 2, "grb_memprobe.py": 3, "atk_repack.py": 4}
 RESERVED_FLAGS = ("--pid", "--run-dir", "--granted")
 GRACE_S = 60.0                  # §10.1: a tool is stopped 60 s past its bound
 UNKNOWN_SETTLE_S = 60.0         # a launch watch with no usable result: let a launch in flight show itself
-DEFAULT_BOUNDS = {"probe": 120.0, "hook_show": 120.0, "check": 1800.0, "hook_run": 900.0,
+DEFAULT_BOUNDS = {"probe": 120.0, "hook_show": 120.0, "preflight": 120.0, "check": 1800.0, "hook_run": 900.0,
                   "in_world": 600.0, "end": 300.0}
 PROBE_LOCATE_S = 60.0           # layer 3 locates the kilt (12-22 s live) before its --seconds of samples
 READY_TIMEOUT_S = 45.0
 REPACK_MAX_S, COMPARE_MAX_S = 600.0, 300.0
 EXIT_STALL_S = 600.0            # the exit watch's --stall: a static pause menu is not a hang
 CREATE_NO_WINDOW = 0x08000000
-TOP_KEYS = {"contract", "label", "lane", "machine", "about", "note", "hooks", "refs", "repack", "launch",
+TOP_KEYS = {"contract", "label", "lane", "machine", "about", "note", "hooks", "refs", "repack", "preflight", "launch",
             "until", "watch_minutes", "in_world", "end", "end_wait_minutes", "verdict", "bounds"}
 STEP_KEYS = {"tool", "args", "optional", "name", "bound", "bound_seconds", "granted", "fallback", "note", "about",
              "ready_file", "ready_timeout", "cue_before", "cue_after"}
@@ -514,6 +519,19 @@ def load_spec(path):
     def rel(p):
         return os.path.normpath(p if os.path.isabs(p) else os.path.join(d, p))
 
+    pf_raw = raw.get("preflight") or []
+    if not isinstance(pf_raw, list):
+        raise SpecError("preflight must be a list of steps")
+    preflight, seen = [], set()
+    for i, st in enumerate(pf_raw):
+        if isinstance(st, dict) and st.get("granted") is True:
+            raise SpecError(f"preflight[{i}]: a pre-flight step acts on nothing, so it never gets --granted")
+        s = norm_step(st, f"preflight[{i}]", "preflight", warnings)
+        s.update(granted=False, name="pre-" + s["name"])
+        if s["name"] in seen:
+            raise SpecError(f"preflight[{i}]: two pre-flight steps are named {s['name']}; give one a name")
+        seen.add(s["name"])
+        preflight.append(s)
     in_world = norm_in_world(raw.get("in_world"), warnings)
     end = norm_step(raw["end"], "end", "end", warnings) if raw.get("end") is not None else None
     if end:
@@ -543,12 +561,13 @@ def load_spec(path):
              "refs": rel(refs) if refs else None, "launch": raw["launch"], "until": until,
              "watch_minutes": _num(raw.get("watch_minutes", 30), "watch_minutes"),
              "end_wait_minutes": _num(raw.get("end_wait_minutes", 10), "end_wait_minutes"),
-             "repack": repack, "in_world": in_world, "end": end, "verdict": verdict, "bounds": bounds},
+             "repack": repack, "preflight": preflight, "in_world": in_world, "end": end, "verdict": verdict,
+             "bounds": bounds},
             warnings)
 
 
 def spec_steps(spec):
-    return (([spec["repack"]] if spec["repack"] else []) + list(spec["in_world"].values())
+    return (list(spec["preflight"]) + ([spec["repack"]] if spec["repack"] else []) + list(spec["in_world"].values())
             + ([spec["end"]] if spec["end"] else []))
 
 
@@ -1359,6 +1378,20 @@ def cmd_run(spec_path, granted, run_root=None, H=None):
     if bad:
         return done(5, "refused", f"refused: the {' and '.join(bad)} hook's pin does not match, or its block was not "
                                   f"found: re-review the runbook and re-pin; nothing was done")
+    for st in spec["preflight"]:
+        # the spec's own read-only checks, cheap ones before check start's hashing: a pad run asks
+        # grb_drive_pad.py probe whether the bus is there, before anything is put in
+        if not H.have(st["tool"]):
+            H.skip(st, "tool not on this branch")      # only an optional step gets here (refused above)
+            continue
+        r = H.call(st["name"], st["tool"], st["args"] + ["--run-dir", H.sub(st["name"])], step_bound(st, H.bounds),
+                   "preflight")
+        if not r["ok"]:
+            if st["optional"]:
+                H.notes.append(f"pre-flight {st['name']} failed ({r['error']}); it is optional, so the run goes on")
+                continue
+            return done(1, "preflight-failed", f"pre-flight {st['name']} ({st['tool']}) failed: {r['error']}; "
+                                               f"nothing was put in")
     cs = H.call("check-start", LW, ["check", spec["hooks"], "start", "--run-dir", H.sub("check-start")],
                 H.bounds["check"], "preflight")
     if not cs["ok"]:
@@ -1582,6 +1615,9 @@ def cmd_plan(spec_path, run_root=None, H=None):
     add("0 pre-flight", "probe", LW, ["probe"], b["probe"])
     add("0 pre-flight", "hook-show-putin", LW, ["hook", "show", hooks, "putin"], b["hook_show"])
     add("0 pre-flight", "hook-show-takeout", LW, ["hook", "show", hooks, "takeout"], b["hook_show"])
+    for st in spec["preflight"]:
+        add_step("0 pre-flight", st, False, note="the spec's own check; a failure stops the run before the put-in"
+                 if not st["optional"] else "the spec's own check; optional")
     add("0 pre-flight", "check-start", LW, ["check", hooks, "start", "--run-dir", f"{R}\\check-start"], b["check"])
     rp = spec["repack"]
     if rp:
@@ -1872,7 +1908,7 @@ def selftest():
         return cond
 
     full, lwonly, nomem, nodrive = (os.path.join(tmp, d, "tools") for d in ("full", "lwonly", "nomem", "nodrive"))
-    for d, tools in ((full, ("grb_launch_watch", "grb_drive", "grb_memprobe", "atk_repack")),
+    for d, tools in ((full, ("grb_launch_watch", "grb_drive", "grb_drive_pad", "grb_memprobe", "atk_repack")),
                      (lwonly, ("grb_launch_watch",)), (nomem, ("grb_launch_watch", "grb_drive")),
                      (nodrive, ("grb_launch_watch", "grb_memprobe"))):
         os.makedirs(d)
@@ -2560,6 +2596,46 @@ def selftest():
 
         @block
         def _():
+            # a pad run's pre-flight: grb_drive_pad.py probe (read-only: opens the bus, plugs nothing)
+            # after the pins and before check start, so a missing ViGEm bus stops the run before the put-in
+            n = "preflight-pad"
+            PAD = "grb_drive_pad probe"
+            pad_pf = lambda **kw: (lambda s: s.update(preflight=[dict({"tool": "grb_drive_pad.py", "args": ["probe"]}, **kw)]))
+            res, code, calls, H = scenario(n, edit=pad_pf())
+            keys = [c["key"] for c in calls]
+            av = argv_of(calls, PAD)
+            ok(code == 0 and PAD in keys and keys.index(_k("hook show takeout")) < keys.index(PAD) < keys.index(_k("check start")),
+               f"{n}: the pad probe runs after the pins and before check start: {keys[:6]}")
+            ok("--granted" not in av and "--pid" not in av and "--run-dir" in av,
+               f"{n}: a pre-flight step gets --run-dir, never --pid or --granted: {av}")
+            res, code, calls, H = scenario(n + "-no-bus", {PAD: {"exit": 3, "error": "no compatible ViGEm bus found"}},
+                                           edit=pad_pf())
+            keys = expect(n + "-no-bus", res, code, calls, H, 1, PRE[:3] + [PAD])
+            ok(res["outcome"] == "preflight-failed" and not res["putin_ran"]
+               and "grb_drive_pad.py" in (res.get("error") or ""),
+               f"{n}: no bus -> preflight-failed, no check start, no put-in: {res.get('error')}")
+            res, code, calls, H = scenario(n + "-optional", {PAD: {"exit": 3, "error": "no bus"}}, edit=pad_pf(optional=True))
+            # the run goes on to the end; like a failed optional drive, the failed step makes it exit 1
+            ok(code == 1 and res["outcome"] == "completed" and res["takeout"]["ran"]
+               and _k("hook run putin") in [c["key"] for c in calls]
+               and any("optional, so the run goes on" in x for x in H.notes),
+               f"{n}: an optional pre-flight step that fails is a note, the run completes, and exits 1 "
+               f"(exit {code}, outcome {res['outcome']})")
+            res, code, calls, H = scenario(n + "-missing", tools=nodrive, edit=pad_pf())
+            ok(code == 5 and not calls and "grb_drive_pad.py" in (res.get("error") or ""),
+               f"{n}: a required pre-flight tool that isn't there refuses before any call: {res.get('error')}")
+            for k, edit in (("granted", pad_pf(granted=True)),
+                            ("not a list", lambda s: s.update(preflight={"tool": "grb_drive_pad.py"})),
+                            ("same name twice", lambda s: s.update(preflight=[{"tool": "grb_drive_pad.py", "args": ["probe"]}] * 2))):
+                res, code, calls, H = scenario(f"{n}-{k}", edit=edit)
+                ok(code == 2 and not calls, f"{n}: {k} is a spec error (exit 2, no calls): exit {code}, {res.get('error')}")
+            res, code, calls, H = scenario(n + "-plan", edit=pad_pf(), cmd="plan")
+            names = [st["step"] for st in res.get("steps", [])]
+            ok(code == 0 and names[:5] == ["probe", "hook-show-putin", "hook-show-takeout", "pre-grb_drive_pad", "check-start"],
+               f"{n}: plan lists it in the same place: {names[:5]}")
+
+        @block
+        def _():
             n = "standing-spike"
             rows, ph, whole = kilt_fixture(0.8, 0.5, spike_at=1.55)
             res, st, pr, why, md, rj = standing_run(n, kilt_over(rows, ph, whole))
@@ -2617,7 +2693,7 @@ def selftest():
                 f.result()
             except Exception as e:
                 ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
-        ok(len(blocks) == 51, f"all {len(blocks)} scenario blocks ran")
+        ok(len(blocks) == 52, f"all {len(blocks)} scenario blocks ran")
     except Exception as e:
         ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
     secs = round(time.time() - t0, 1)

@@ -9106,13 +9106,15 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
 - **The full `grb_launch_watch.py --selftest`: 84/84,** after the hub's all-clear, with the
   stand-ins off-screen. `PrintWindow` does show an off-screen window's updates: the "menu screenshot
   isn't black" check passes.
-- `grb_harness.py --selftest`: **328/328** on fake tools, 21–40 s depending on load. That includes
+- `grb_harness.py --selftest`: **341/341** on fake tools, 21–60 s depending on load. That includes
   every §11 path, the bound overrun, both ready-file cases, the repack failure, every
   standing-phase and aborted-drive case, and the maintainer cues. It also loads every shipped
   `tools/harness/*.run.json`. On its first run that caught `s1a.run.json` with two warnings: its
   cross-check and segments read `grb_drive.py`, which no in-world step of a no-drive spec runs.
   Both moved to the pad option.
-- `plan` on `s1a.run.json` and `s1a-pad.run.json`: both pins **MATCH**, no problems.
+- `plan` on `s1a.run.json`: both pins **MATCH**, no problems. On `s1a-pad.run.json`: both pins
+  MATCH, and one problem, as intended: its pre-flight tool `grb_drive_pad.py` arrives with layer
+  2's branch.
 - `grb_harness.py plan tools/harness/s1a.run.json` (read-only `hook show` only): both pins **MATCH**
   against the real runbooks, no problems. Layers 2 and 3 are noted as skipped until their branches
   merge.
@@ -9145,9 +9147,13 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   - In dense foliage `did_not_arrive` under-read two real walks (1.99, 1.92).
   - A "Controller Connected" box was drawn into the frames in three runs.
   - One run lost the foreground for about 2 s.
-  - The tool at `7836105` is the pad alone, with no `run` command, so the pad-driven `kilt-motion`
-    in the option spec `s1a-pad.run.json` is **proposed**, and asked of layer 2. S1a's default
-    stays self-paced until the maintainer chooses.
+  - Layer 2 then pinned `grb_drive.py run --script kilt-motion --input pad` (`050fa24`). It uses
+    the same phase names and JSON, its guard skips its own pad's slot, and it exits 4
+    `pad_unavailable` with no bus. It has been tested offline only. The option spec
+    `s1a-pad.run.json` uses it. S1a's default stays self-paced until the maintainer chooses.
+  - The orchestrator gained a spec-level `preflight` list, read-only steps run before `check
+    start`. `s1a-pad` uses it for `grb_drive_pad.py probe`, so a machine without the ViGEm bus
+    stops before the put-in, not after a launch.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;

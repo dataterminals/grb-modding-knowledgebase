@@ -304,8 +304,13 @@ changes:
 - Once layer 3 is sampling, the drive runs `kilt-motion` on the pad. The verdict is the standing
   median over its stand, stop, settle and settle2 phases, with layer 2's camera metric as the
   cross-check.
-- The drive's command is **proposed** until layer 2 pins it. Until then `plan` shows it skipped,
-  and an unknown flag reaches no phases, so the run is unjudged rather than wrong.
+- The drive is `grb_drive.py run --script kilt-motion --input pad`, as layer 2 pinned it at
+  `050fa24`. It has been tested offline only, never against GRB.
+- **A pre-flight pad probe** (`grb_drive_pad.py probe`, which opens the ViGEm bus and plugs
+  nothing) runs before `check start`. A machine without the bus stops there, before anything is put
+  in. Without it, the drive would exit 4 `pad_unavailable` only once GRB had loaded.
+- **`s1a-pad` can't run on this branch alone.** Its pre-flight tool comes with layer 2's branch, so
+  `plan` reports it missing until the merge.
 
 ### 3.8 Verified by the selftest vs untested
 
@@ -319,7 +324,7 @@ changes:
 >   (the check that a menu screenshot isn't black passes). The first version was topmost on the top
 >   edge, and the maintainer saw it as colour blocks across their screen.
 > - **Covered only by a live run:** the screen-copy fallback, and everything against the real GRB.
-> - **The orchestrator's selftest: 328 checks on fake tools, all pass,** in 21–40 s depending on
+> - **The orchestrator's selftest: 341 checks on fake tools, all pass,** in 21–60 s depending on
 >   load. They include every standing-phase and aborted-drive case, and the maintainer cues. They
 >   also check that every shipped run spec in `tools/harness/` loads with no warnings.
 >
@@ -625,12 +630,15 @@ So attaching to a game already in the world can't fire `boot-timeout`. The orche
 quit isn't killed as `frozen`; `not-responding` still catches a real hang.
 
 **Layer 2, `grb_drive.py`.** Pinned by its session, 2026-12-03 (commit `da356dd` on its branch,
-then `6854500`, `d4c547b`, `b97a288` and `62f49eb`; its live window's results are below).
+then `6854500`, `d4c547b`, `b97a288`, `62f49eb`, `7836105`, `4ffe757` and `050fa24`; its live
+windows' results are below).
 
 | Command | What it does | Exit |
 | --- | --- | --- |
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | The in-world step. About 17 s from "world loaded", third person: stand, walk, stop, sprint, settle, a camera swing. A frame every 100 ms, at half size by default (`--scale 2`: about 240 MB and 33 s at worst, where full size would take about 950 MB and 56 s), goes under `D\motion\`. JSON: `script`, `steps`, `aborted`, `abort_kind`, `metric` (`verdict`: `hangs`, `rides_up`, `unclear` or `indeterminate`; null without `--baseline`). The orchestrator's bound: 60 s | 0 the motion ran clean. **The hem verdict doesn't set the exit code.** 1 aborted (`real_input`: someone touched the keys or mouse; `focus_lost`; `no_capture`; since `62f49eb`, `did_not_arrive`: the frames show no motion). 3 the pid has no window. 5 no `--granted`, or the game wasn't in front within `--wait-focus` (10 s); nothing is sent |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | The end step. It posts `WM_CLOSE` to the game window, as the title bar's X does, then waits for the process | 0 the game exited; 1 `still_running` or `quit_failed`. **Worked live** (2026-12-03): GRB exited in 3.0 s, with no dialog, so no `--confirm-key`. The run spec keeps `fallback: maintainer` for a run where it fails |
+| `run --script kilt-motion --input pad …` (`050fa24`) | The same phases, from a virtual Xbox 360 pad on the ViGEm bus: stand 3 s, walk 2 s (left stick full forward), stop 2 s, sprint 3 s (stick forward + LS held; **inferred**, not seen live), settle 3.5 s, turn 0.8 + 0.8 s (right stick ±20000), settle2 2 s. The same JSON, plus `input`, `pad_index`, `pad_unplugged` and a `pad` step. The guard skips its own pad's XInput slot. GRB must stay in front. Worst case about 33 s. **Tested offline only** | as the keyboard version, plus 4 `pad_unavailable` (no bus, or no plug: nothing sent, no phases). `--input pad` with any other script, or an unknown `--input`: 2 |
+| `grb_drive_pad.py probe` | Opens the ViGEm bus and checks its version; plugs nothing. The pad run's pre-flight | 0 the bus is there; 3 no bus |
 | `find --pid P` · `capture --pid P …` · `hem --frames DIR …` | Read-only helpers: the window's state, a burst of frames, and the hem metric offline (`--save-baseline` calibrates it on vanilla) | — |
 
 - **Since `d4c547b` on layer 2's branch,** the run JSON and `motion\frames.json` carry `phases`:
@@ -683,11 +691,12 @@ then `6854500`, `d4c547b`, `b97a288` and `62f49eb`; its live window's results ar
     centre crop); the contract and exit codes stay.
   - One run lost the foreground for about 2 s mid-run and got it back by itself. The cause wasn't
     logged.
-  - **At `7836105` the tool is the pad only** (`probe`, `--selftest`), with no `run` command. A
-    pad-driven `kilt-motion` with the same JSON and phase names is asked of layer 2. The option
-    spec assumes `grb_drive.py run --script kilt-motion --input pad`, marked **proposed** until
-    layer 2 pins it. Layer 2's `real_input` guard polls XInput for a pad, so it has to ignore its
-    own pad's slot.
+  - **Pinned at `050fa24`:** `grb_drive.py run --script kilt-motion --input pad`, in the table
+    above. Its guard skips its own pad's XInput slot, but still trips on the keyboard, the mouse
+    and any other pad. Every non-neutral report is checked first (halt, guard, deadline, GRB in
+    front). The pad goes neutral, then is unplugged, on every exit. On pad runs the motion check
+    drops the bottom fifth of the frame, which takes out both toasts. Its selftest is
+    `--no-window` 21/21 plus 1 skip, with a stand-in pad.
 
   **Consequence:** a scripted S1a is possible, with GRB in front and the maintainer hands-off for
   about a minute. It is written as an option,
@@ -862,6 +871,7 @@ when a test needs it:
    - ATK and GRB are closed.
    - The build string is the known one.
    - Both hooks' pins match.
+   - The spec's own `preflight` steps pass, if it has any (`s1a-pad`: the pad's bus is there).
    - `check start` passes.
 
    Any failure stops the run here, with nothing written.
@@ -890,7 +900,7 @@ when a test needs it:
 > end checks. The one exception is a game that is still alive, and then the report says the test is
 > still in.
 
-**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (328
+**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (341
 checks on fake tools). [`tools/harness/s1a.run.json`](../tools/harness/s1a.run.json) is the first run
 spec. The tool's docstring lists every spec key. Choices the sequence above left open:
 - **The take-out gate:** the take-out runs only when the last watch's `alive` is not true **and** a
@@ -898,6 +908,10 @@ spec. The tool's docstring lists every spec key. Choices the sequence above left
 - **A launch watch that times out with the game alive** skips the in-world tools and goes to the end
   step, so the take-out can still run.
 - **A hang in the end watch** decides the verdict only when there is no probe reading.
+- **A spec's own pre-flight steps** (`preflight: [step, …]`) run after the pins and before `check
+  start`. They are read-only: never `--pid`, never `--granted`. A required one that fails stops the
+  run (`preflight-failed`) with nothing put in. An optional one that fails is a note, and the run
+  goes on, exiting 1 like any run with a failed step.
 - **The verdict judges standing phases only.**
   - It reads the probe's samples that fall inside layer 2's `stand`, `stop`, `settle` and `settle2`
     phases, skipping each phase's first 0.5 s while the hem still swings, and takes their median
