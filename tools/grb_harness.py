@@ -2606,8 +2606,9 @@ def selftest():
             av = argv_of(calls, PAD)
             ok(code == 0 and PAD in keys and keys.index(_k("hook show takeout")) < keys.index(PAD) < keys.index(_k("check start")),
                f"{n}: the pad probe runs after the pins and before check start: {keys[:6]}")
-            ok("--granted" not in av and "--pid" not in av and "--run-dir" in av,
-               f"{n}: a pre-flight step gets --run-dir, never --pid or --granted: {av}")
+            ok("--granted" not in av and "--pid" not in av and "--run-dir" in av and av[:1] == ["probe"],
+               f"{n}: a pre-flight step gets --run-dir, never --pid or --granted, and its own args come first "
+               f"(grb_drive_pad.py matches argv[:1] == ['probe']): {av}")
             res, code, calls, H = scenario(n + "-no-bus", {PAD: {"exit": 3, "error": "no compatible ViGEm bus found"}},
                                            edit=pad_pf())
             keys = expect(n + "-no-bus", res, code, calls, H, 1, PRE[:3] + [PAD])
