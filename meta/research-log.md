@@ -9314,3 +9314,139 @@ compression back on.
 [`meta/notes-harness-repack.md`](notes-harness-repack.md) (new), with the method, the byte-diff
 tables, the backup control and the decision points; this entry. `tools/atk_bridge.py` is
 unchanged. Scratch scripts and forges stay in the session's scratch folder.
+
+---
+
+## Entry — 2026-12-03 — The harness memory probe: the kilt's particle buffer read live, and the cloth-instance object behind it
+
+**Question.** The in-game test harness (layer 3) needs STEP 1's outcome as a number, not a
+judgement by eye. Can a read-only probe find the worn Tactical Kilt's cloth particles in the
+running game, and report how far the hem hangs below the waist?
+
+**Method.**
+- `tools/grb_memprobe.py`: new; stdlib + ctypes; read-only.
+  - `OpenProcess(VM_READ | QUERY_INFORMATION)` only.
+  - Reads only pages resident in the game's working set, in 8 MB chunks.
+  - Capped at 1.5 GB by a Job Object.
+  - Its selftest (32/32 at first, 34/34 after the review) scans a child process holding a fake,
+    animated kilt.
+- The fingerprint was decoded offline with `motioncloth.py` from the staged vanilla cloths
+  (`D:\GRB_Backups\2026-11-30_lane2a\source\`).
+- One live session on SylDesk, with the maintainer in game: `GRB.exe` DX11, vanilla install, a
+  female Ghost in the kilt, solo. Commands: `regions`, `kilt --locate-only`, `read`, `scan --ptr`,
+  `scan --u64`, and sampling while the character stood, walked and crouched.
+
+### VERIFIED (bytes, offline)
+- §4363 is `Vector4[]`, padded to a multiple of 16 with zero entries.
+- On the male cloth, `w = −1` marks the 32 (LOD0) and 16 (LOD1) topmost particles, the waist.
+  They are not the MaxDistance paint (111 zeros on LOD0).
+- The female cloth carries no `w` flags.
+- Gravity is `(0, 0, −10)` in all four copies of all four bodies, and `BodyTransform` is the identity.
+- **The eight staged STEP 1 cloths keep the vanilla rest pose and triangles byte for byte**, with
+  gravity `(0, 0, +10)` in every copy. So one locator measures both the vanilla run and STEP 1.
+- A cloth resource's header carries its 64-bit file ID at byte 1.
+
+### VERIFIED (live, one launch, build 7793716)
+- **The particle buffer is `Vector4[]`, cloth-local, Z up.**
+  - Walking doesn't translate it; crouching lowers the waist by ~0.3 m.
+  - The waist particles stay rigid (score 1.0 in every sample).
+  - `hem_drop` read 0.44–0.56 m standing, down to 0.10 m in a crouch.
+- **Every simulated cloth is an object with a vtable pointer to GRB.exe+0x4B28850.**
+  - That address is in a read-only image section and points into GRB.exe code.
+  - The object has `(1, V)` at `+0x08`, then five `{ptr, count}` slots (three × V rounded up to
+    16, two × V).
+  - **Slot 0 is the particle buffer.** It held one address for 1,111 reads over 3 s.
+  - Ten instances in that scene: V = 262 (the kilt's LOD0), 120 (its LOD1, static all session),
+    368 ×2, 319 ×2, 168 ×2, 88 ×2.
+- **The `u64` before each buffer is its byte size + `0x13`** (5/5 buffers).
+- **Five live copies** of the kilt's LOD0 positions exist; their hem drops agree within 5–8 mm.
+- **Only the worn gender's cloth is resident.**
+- The male `w`-lane signature matched 3,073 times on unrelated memory: none of them a cloth.
+- **Locate time** fell from 322 s to 12–22 s (L0 vtable + L2 header, LOD0 fingerprints).
+  `kilt --seconds 10` runs in 32 s end to end.
+
+### INFERRED
+- "vtable" and "allocation header" are readings of the structure; the probe uses them as byte
+  patterns behind a shape check.
+- The RVA and the `0x13` flag will survive a relaunch of the same build. Not yet checked: the
+  stable-locator check needs a second launch.
+- Slots 1–4 hold other solver stages (previous or predicted positions). Not needed for the number.
+- The male kilt's instance looks the same (V = 262). Not seen live.
+
+### Consequence for STEP 1
+Vanilla's standing ratio varied from 0.76 to 0.95 with the idle pose, and a crouch pulled it down
+to ~0.2. A STEP 1 reading needs a vanilla run under the same walk script, without crouching. The
+probe reports numbers only; the thresholds sit in the harness's run spec.
+
+### Files
+`tools/grb_memprobe.py` (new); `meta/notes-harness-memory.md` (new: method, the fingerprint, the
+live structure, the locators, the readings, what's left); a pointer in
+`docs/15-runtime-and-photo-mode.md`; this entry. `tools/README.md` and `meta/test-harness.md` are
+left to the hub and the integrator.
+
+### Addendum, same day: a second launch, a review, and the calibration
+The maintainer gave a second live window: a fresh `GRB.exe`, the female operator in the kilt.
+
+Before that window, two read-only subagents went over the probe:
+- **A code review.** Its main catch: the L3 geometry fallback read a window outside its region
+  list, which could take in a thread's stack `PAGE_GUARD` page. **Inferred:** reading a guard page
+  from outside clears the guard, and the thread then crashes when its stack next grows. Cheat Engine
+  skips guard pages for this reason. Fixed: every read now refuses guard, uncommitted and
+  unreadable pages. The other real findings were fixed too:
+  - no unbounded reads;
+  - a static-only locate exits 1;
+  - sampling re-checks the cloth instance every sample;
+  - a male/female tie-break;
+  - NaN becomes null in the JSON;
+  - usage exit codes.
+- **A KB sweep.** It found that the vtable RVA wasn't tied to a build. The probe now reads the
+  running image's own `ChangeList:` string and gates L0 on it.
+
+**VERIFIED (live, second launch, a fresh process):**
+- **The build, from memory.** `ChangeList:7793716;Version:E450_1.24;` sits at RVA `0x50AA990`,
+  which is docs/15's file offset `0x50A8F90` mapped through the PE section table. TimeDateStamp is
+  `0x64FF3174` (2023-09-11 15:25:40 UTC); SizeOfImage is `0x2038E000`.
+- **The stable-locator check passes (step 6).**
+  - The vtable is at the same RVA, GRB.exe+0x4B28850. Its guard and the ChangeList gate both pass.
+  - The `size + 0x13` header matched 52 and 81 times.
+  - The locator is `vtable:slot0` on female LOD0. The locate took 18.8 s.
+  - The `--ready-file` fired 22.4 s after start.
+- **Calibration**, the maintainer at her own pace, 90 s at 10 Hz, 899 of 900 valid. Ratio to rest,
+  median (p10–p90):
+
+  | Phase | Ratio | Waist Z |
+  | --- | --- | --- |
+  | Spawn-idle stand | 0.758 (0.757–0.760) | 0.936 |
+  | Walk | 0.836 (0.721–0.893) | |
+  | Held crouch | 0.303 (0.295–0.319) | 0.472 |
+  | Standing after moving | 0.970 (0.964–0.976) | 1.056 |
+
+  - The spawn-idle value repeats the first launch's 0.756–0.760.
+  - The cloth frame is root-anchored: the waist's Z follows the stance.
+- **Single-frame spikes.** About one sample in 800 puts the waist 0.47 m higher for one frame, with
+  the hem unchanged.
+- **A failed run worth recording.** Before the calibration, a run with cues given in the chat saw
+  no motion at all: hem SD 0.4 mm over 70 s. The operator can't read cues in another window while
+  driving the game. Self-paced runs, split by the motion afterwards, work.
+
+**INFERRED:** the spike is a read that lands while the solver uses the buffer as scratch space.
+
+**Consequence for STEP 1:**
+- A vanilla crouch (0.30) sits on the harness's placeholder "rides up" line, so kilt-motion
+  shouldn't crouch, or should judge phases separately.
+- Vanilla standing never read below 0.75. A hem that rides up should show up as a standing median
+  near or below 0.
+- Use medians or p10/p90, not min/max.
+
+Files: `tools/grb_memprobe.py` (the fixes, `--ready-file`, `--allow-static`, `--locate-timeout`,
+the build gate), `meta/notes-harness-memory.md` (the second launch, the calibration table,
+*Reading safely*), `docs/15-runtime-and-photo-mode.md` (the build-from-memory fact and the
+guard-page rule).
+
+**Later the same day: harness part C.** Layer 2's two kilt-motion attempts (C1, C1b) were sampled
+by this probe at the known address. The ready file came 0.15 s and 0.22 s after each cue.
+- GRB ignored the injected keys (layer 2's diagnosis), so both are standing samples.
+- **VERIFIED:** a third vanilla standing stance. The ratio was 0.862 (p10–p90 0.860–0.864), with
+  the waist at 0.996 m and the hem at 0.49 m.
+- Vanilla standing has read 0.76, 0.86 and 0.97, never below 0.75.
+- The scripted motion baseline is still open; it waits on layer 2's input path.

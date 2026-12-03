@@ -8,6 +8,9 @@ time control, then posing and animating the character.
 > **Status (2026-10-13): planning plus offline recon.** Nothing on this page has been observed in a
 > running game yet. The verified facts come from static reads of the exes and forge indexes. The
 > in-game recon is the next step (see [Recon recipe](#recon-recipe-phase-0)).
+>
+> **Update (2026-12-03):** the first live read of GRB's memory has happened, for the test harness
+> rather than photo mode. See [Reading the running game](#reading-the-running-game-the-harness-memory-probe).
 
 ## Why runtime work is possible now
 
@@ -146,6 +149,34 @@ clips work on the bytes, not through ATK's reader.
 
 > **Inferred caution:** if CE's default debugger interface trips the game, switch CE to its VEH
 > debugger. Nobody has tested this on GRB yet.
+
+## Reading the running game: the harness memory probe
+
+[`tools/grb_memprobe.py`](../tools/grb_memprobe.py) is a read-only probe. It opens GRB with
+`PROCESS_VM_READ | PROCESS_QUERY_INFORMATION` only, and reads only pages already resident. It scans
+for byte patterns, typed values and pointers, and follows pointer chains (`scan`, `read`, `chain`,
+`watch`, `hot`). Its `kilt` command reports the worn Tactical Kilt's hem height, for the in-game
+test harness. Full notes: [`../meta/notes-harness-memory.md`](../meta/notes-harness-memory.md).
+
+> **Verified (live, SylDesk, 2026-12-03, two launches of GRB.exe DX11):**
+> - Opening the process read-only works; no anti-cheat interfered.
+> - **The running build can be read from memory.** The image's
+>   `ChangeList:7793716;Version:E450_1.24;` string sits at RVA `0x50AA990`, which is the file offset
+>   above mapped through the PE section table. The PE header's TimeDateStamp is `0x64FF3174`
+>   (2023-09-11).
+> - Each simulated cloth seen so far (ten per launch, in both launches) is an object whose first
+>   qword points at GRB.exe+0x4B28850. That address is in a read-only image section and points
+>   into code, so it is read as a vtable. The object holds `(1, V)` at `+0x08`, then five
+>   `{ptr, count}` slots.
+> - Slot 0 is the particle buffer: `Vector4[]`, cloth-local (root-anchored), Z up.
+> - The RVA held across a relaunch (ASLR moved only the base).
+>
+> **The rule for runtime tools**, the same as for the photo-mode patches planned above: find a
+> structure by its RVA *and* check what sits there.
+> - `grb_memprobe.py` gates its RVA on the running image's ChangeList, then checks the page
+>   protections.
+> - It also never reads a `PAGE_GUARD` page. A read-only tool can still crash a game thread by
+>   clearing its stack guard. Cheat Engine skips guard pages for the same reason.
 
 ## Tooling on the reference machine (SylDesk, 2026-10-13)
 
