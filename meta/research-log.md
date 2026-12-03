@@ -9821,6 +9821,29 @@ maintainer launched for it, on a vanilla install. Details are in
 - **INFERRED, to check live:** that GRB sprints on the hold (or the click). The check needs
   daylight and the operator standing; the minimap speed tells a sprint from a walk.
 
+**Then (offline): from the title to the world on the pad, with nobody at the machine.** Details are
+in [`notes-harness-input.md`](notes-harness-input.md) §3.1.
+- **VERIFIED (S1a's launch screenshots, read-only):** GRB's launch shows a 466×310 splash window,
+  then the title ("Press [Space] to start", from +30 s), a "Connecting to Ubisoft servers" dialog with
+  "[Esc] CANCEL" (+55 s), loading hints with a "BROWSE HINTS" strip (+61 s), and the world (+93 s).
+  No main menu was captured between the dialog and loading.
+- **Built:**
+  - Reference screens from those shots (`tools/paths/grb-screens.json`): the title by its words,
+    not its key glyph or its logo (which changes); the dialog by its text; loading by BROWSE HINTS.
+  - A **minimap detector** for `world`. It needs the ring at a fixed radius and the blue player
+    arrow at the centre. World frames from 10 recorded runs, one at night, read ring ≥ 0.49, and
+    every launch screen ≤ 0.23.
+  - `run PATH --input pad`.
+  - A path that presses A at the title and nothing after, never B.
+  - Path runs save each screen they meet.
+- **VERIFIED (offline):**
+  - A leave-one-out confusion check: 0 wrong of 35 shots and 224 world frames.
+  - `tools/paths/replay_s1a.py` plays the path against a fake GRB made of the shots, 5 cases of 5:
+    the presses, a retry, a stop at neutral on an unknown screen, a late start, no title.
+- **INFERRED:** that pad A passes the title, and that nothing between the dialog and loading
+  needs input. One live run of the path from a fresh launch would show both, and save the missing
+  frames.
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.

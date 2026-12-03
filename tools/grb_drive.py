@@ -17,7 +17,10 @@ and presses keys, nothing else.
     python tools/grb_drive.py run --script kilt-motion --input pad --pid P --run-dir D --granted G
     python tools/grb_drive.py run --script quit --pid P --run-dir D --granted G [--wait-exit 90]
     python tools/grb_drive.py run --script path.json --refs refs.json --pid P --run-dir D --granted G
+    python tools/grb_drive.py run --script tools/paths/title-to-world-pad.json --input pad --pid P \\
+        --run-dir D --granted G         # title -> world on the pad (screens from S1a; tools/paths/)
     python tools/grb_drive.py ref add NAME --refs refs.json [--region fx,fy,fw,fh ...]
+    python tools/grb_drive.py ref add world --refs refs.json --detector minimap
     python tools/grb_drive.py where --refs refs.json [--frame shot.png]
     python tools/grb_drive.py hem --frames DIR --roi x,y,w,h --sample x,y,w,h [--bg x,y,w,h] \\
         --save-baseline base.json                    # calibrate on vanilla
@@ -137,7 +140,14 @@ waiting is dismissed with its own keys at most `max` times per run, or, with
 "stop": true, stops the run: terms, store, disconnect), "stable" (polls in a
 row before a target counts). Pseudo-states: "unknown" (nothing passes) and
 "gone" (the game window no longer exists: the end of a quit path, after which
-the run waits --wait-exit for the process).
+the run waits --wait-exit for the process). A state can instead be a detector
+(`ref add NAME --detector minimap`): GRB's in-world HUD minimap, seen by its
+thin ring and the player arrow at its centre, which hold whatever the map or
+the scene shows; that is how `world` is recognised. `run PATH --input pad`
+sends pad: tokens from a virtual pad, plugged after GRB is in front; any stop
+goes neutral and unplugs. tools/paths/ holds GRB's launch screens (from the
+S1a screenshots), the title -> world pad path, and replay_s1a.py, which plays
+the path against those screenshots offline.
 
 HEM METRIC (v2). A colour model of the kilt (a 16x16x16 RGB LUT: first the
 sample box vs. a not-kilt box, then refined on the kilt that finds against
@@ -168,6 +178,7 @@ import argparse
 import atexit
 import ctypes
 import json
+import math
 import operator
 import os
 import re
@@ -723,7 +734,7 @@ def seq(tokens, input="keys"):
     wrong = sorted({o[0] for o in ops if o[0] not in ("phase", "wait") and (o[0] == "pad") != (input == "pad")})
     if wrong:
         why = ("with --input pad a sequence takes only pad:, wait: and #phase tokens" if input == "pad"
-               else "pad: tokens need `run --script kilt-motion --input pad`")
+               else "pad: tokens need `run ... --input pad` (kilt-motion, prepare or a path)")
         raise Abort(EXIT_USAGE, f"{why} (found {', '.join(wrong)})", kind="usage")
     return ops
 
@@ -1287,8 +1298,8 @@ class Keys:
             if self.dry:
                 return
             if self.pad is None:
-                raise Abort(EXIT_USAGE, "pad: tokens need `run --script kilt-motion --input pad` (no virtual pad "
-                            "is plugged)", kind="usage")
+                raise Abort(EXIT_USAGE, "pad: tokens need `run ... --input pad` (no virtual pad is plugged)",
+                            kind="usage")
             try:
                 self.pad.send(**report)
             except Exception as e:  # noqa: BLE001 - grb_drive_pad.PadError: the bus refused
@@ -1865,13 +1876,19 @@ def refs_load(path):
 
 
 def refs_save(path, refs):
+    """Indented JSON, with every list of plain numbers (a thumbnail, a region) on one line."""
+    text = json.dumps(refs, indent=1)
+    text = re.sub(r"\[\s*(-?\d[\d.e+-]*(?:,\s*-?\d[\d.e+-]*)*)\s*\]",
+                  lambda m: "[" + ", ".join(v.strip() for v in m.group(1).split(",")) + "]", text)
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump(refs, fh, indent=1)
+        fh.write(text + "\n")
 
 
 def ref_add(refs, name, f, regions, grid, corr_min, mad_max):
     st = refs["states"].setdefault(name, {"regions": regions, "grid": list(grid), "samples": [],
                                           "corr_min": corr_min, "mad_max": mad_max})
+    if st.get("detector"):
+        raise ValueError(f"state {name!r} is the {st['detector']} detector: it takes no samples")
     if st["regions"] != regions:
         raise ValueError(f"state {name!r} already uses regions {st['regions']}")
     st["samples"].append([thumb(f, tuple(r), tuple(st["grid"])) for r in st["regions"]])
@@ -1879,11 +1896,64 @@ def ref_add(refs, name, f, regions, grid, corr_min, mad_max):
     return len(st["samples"])
 
 
+# GRB's in-world minimap (SylDesk, windowed 1584x861, fitted on S1a and daylight frames, notes §3.1): its
+# centre as fractions of the client area, and its thin light ring's radius as a fraction of the height.
+MINIMAP = (0.8355, 0.7578, 0.130)
+MINIMAP_RING, MINIMAP_ARROW = 0.40, 0.02     # world frames read ring >= 0.49, arrow >= 0.03; menus <= 0.23, 0
+
+
+def _luma(d, k):
+    return (d[k + 2] * 2 + d[k + 1] * 5 + d[k]) / 8
+
+
+def minimap(f, geo=MINIMAP, ring_min=MINIMAP_RING, arrow_min=MINIMAP_ARROW):
+    """Is GRB's in-world HUD minimap on this frame? Two cues that hold whatever the map shows:
+    ring:  of 96 angles, the fraction where the thin ring is lighter (by > 6) than a few pixels inside
+           and outside it (the bezel's letters and ticks turn with the camera; the ring doesn't);
+    arrow: the fraction of a small box at the centre in the player arrow's blue (the map turns, the
+           arrow stays put, pointing up).
+    Menus, loading and the title read ring <= 0.23 and arrow 0; the world >= 0.49 and >= 0.03, also
+    at night (notes §3.1). The HUD turned off reads as no minimap."""
+    fx, fy, rf = geo
+    cx, cy, r = fx * f.w, fy * f.h, rf * f.h
+    d, w, h = f.data, f.w, f.h
+    gap = max(2, round(r * 0.05))
+
+    def at(rr, ca, sa):
+        x, y = int(round(cx + rr * ca)), int(round(cy + rr * sa))
+        return _luma(d, (y * w + x) * 4) if 0 <= x < w and 0 <= y < h else None
+    hits = 0
+    for i in range(96):
+        a = 2 * math.pi * i / 96
+        ca, sa = math.cos(a), math.sin(a)
+        ring = [v for v in (at(r - 0.5, ca, sa), at(r, ca, sa), at(r + 0.5, ca, sa)) if v is not None]
+        ins, out = at(r - gap, ca, sa), at(r + gap, ca, sa)
+        if ring and ins is not None and out is not None and max(ring) > ins + 6 and max(ring) > out + 6:
+            hits += 1
+    half = max(2, round(r * 0.15))
+    n = blue = 0
+    for y in range(max(0, int(cy) - half), min(h, int(cy) + half + 1)):
+        for x in range(max(0, int(cx) - half), min(w, int(cx) + half + 1)):
+            k = (y * w + x) * 4
+            n += 1
+            if d[k] > 140 and d[k] > d[k + 2] + 70 and d[k + 1] > d[k + 2] + 20:
+                blue += 1
+    ring_s, arrow_s = hits / 96, blue / max(1, n)
+    return {"ring": round(ring_s, 3), "arrow": round(arrow_s, 3), "seen": ring_s >= ring_min and arrow_s >= arrow_min}
+
+
 def classify(f, refs, refines=None):
     """Best-matching state that passes its thresholds, or 'unknown'; every state's score beside it.
-    `refines` {child: parent}: when a child passes, its parents (which then pass too) step aside."""
+    `refines` {child: parent}: when a child passes, its parents (which then pass too) step aside.
+    A state with "detector": "minimap" has no samples: it passes when minimap() sees GRB's HUD minimap
+    (optional "geo", "ring_min", "arrow_min"); its score is the ring fraction."""
     scores = {}
     for name, st in refs.get("states", {}).items():
+        if st.get("detector") == "minimap":
+            m = minimap(f, tuple(st.get("geo", MINIMAP)), st.get("ring_min", MINIMAP_RING),
+                        st.get("arrow_min", MINIMAP_ARROW))
+            scores[name] = {"corr": m["ring"], "mad": 0.0, "arrow": m["arrow"], "pass": m["seen"]}
+            continue
         best = None
         live = [thumb(f, tuple(r), tuple(st["grid"])) for r in st["regions"]]
         for sample in st["samples"]:
@@ -1919,8 +1989,9 @@ def expand(names, groups):
     return out
 
 
-def path_check(path, refs):
-    """Every usage error in a path JSON, found before anything is sent: names, groups, refines, keys."""
+def path_check(path, refs, input="keys"):
+    """Every usage error in a path JSON, found before anything is sent: names, groups, refines, keys.
+    input="pad" (run PATH --input pad): every send must be pad:, wait: or #phase tokens."""
     states, groups, refines = set(refs.get("states", {})), path.get("groups", {}), path.get("refines") or {}
     known = states | set(PSEUDO_STATES)
 
@@ -1945,22 +2016,28 @@ def path_check(path, refs):
     for rule in path.get("popups", []):
         if rule.get("state") not in states:
             bad(f"popup state {rule.get('state')!r} has no reference")
-        seq([rule.get("send", "")])
+        seq([rule.get("send", "")], input)
     for st in path["steps"]:
-        seq([st.get("send", "")])                           # fail on a typo before touching anything
+        seq([st.get("send", "")], input)                    # fail on a typo before touching anything
         for s in st.get("expect", []) + st.get("until", []):
             if s not in known and s not in groups:
                 bad(f"step {st.get('id')}: state {s!r} has no reference")
 
 
+SEEN_MAX = 40                                   # screens a path run saves as it meets them (seen_NN_<state>.png)
+
+
 def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=None):
     """Walk the steps; each confirms where it is, acts, and confirms where it got. Abort on doubt.
-    `alive()` says whether the game window still exists; without it, "gone" never happens."""
+    `alive()` says whether the game window still exists; without it, "gone" never happens.
+    With out_dir, the first frame of every screen met (each change of state, "unknown" included) is
+    saved as seen_NN_<state>.png, up to SEEN_MAX: one run gathers the reference frames it lacks."""
     log = [] if log is None else log
     groups, refines = path.get("groups", {}), path.get("refines") or None
     popups = {rule["state"]: rule for rule in path.get("popups", [])}
     dismissed = {}
     GONE = {"state": "gone", "ambiguous": False, "scores": {}}
+    seen = {"last": None, "n": 0}
 
     def keep(f, tag):
         if out_dir and f is not None:
@@ -1982,7 +2059,14 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
             if alive is not None and not alive():
                 return None, GONE
             raise
-        return f, classify(f, refs, refines)
+        c = classify(f, refs, refines)
+        tag = c["state"] + ("-ambiguous" if c["ambiguous"] else "")
+        if tag != seen["last"]:
+            seen["last"] = tag
+            if out_dir and seen["n"] < SEEN_MAX:
+                png_write(os.path.join(out_dir, f"seen_{seen['n']:02d}_{tag}.png"), f)
+                seen["n"] += 1
+        return f, c
 
     def look(targets, timeout, sid, need):
         end = time.perf_counter() + timeout
@@ -3374,6 +3458,95 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        and click[1][2][0] == fwd,
        sent=kc.pad.sent, abort=cdl, abort_sent=kcd.pad.sent, accepted=bad_chains, sprint=str(sprint))
 
+    # the minimap detector, and a pad path on synthetic screens (the real screens: tools/paths/replay_s1a.py)
+    def _hud(w=396, h=215, ring=True, arrow=True, seed=7):
+        cx, cy, r = MINIMAP[0] * w, MINIMAP[1] * h, MINIMAP[2] * h
+        px = bytearray()
+        for y in range(h):
+            for x in range(w):
+                v = 50 + ((x * 31 + y * 17 + seed * 7) * 2654435761 >> 11) % 60     # a busy dark-green scene
+                b, gg, rr = v // 2, v, v // 2
+                dist = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+                if ring and abs(dist - r) < 0.8:
+                    b = gg = rr = 230
+                if arrow and abs(x - cx) < r * 0.06 and abs(y - cy) < r * 0.08:
+                    b, gg, rr = 235, 170, 40
+                px += bytes((b, gg, rr, 255))
+        return Frame(w, h, bytes(px))
+    hud = [minimap(_hud(ring=rg, arrow=ar)) for rg, ar in ((True, True), (False, True), (True, False), (False, False))]
+    srefs = {"states": {"world": {"detector": "minimap"}}}
+    title_f = _synth(seed=4, kilt=False)
+    ref_add(srefs, "title", title_f, [[0, 0, 1, 1]], (32, 18), 0.9, 0.08)
+    try:
+        ref_add(srefs, "world", title_f, [[0, 0, 1, 1]], (32, 18), 0.9, 0.08)
+        det_refused = False
+    except ValueError:
+        det_refused = True
+    world_f = _hud(w=320, h=240)
+    ok("minimap detector: ring and arrow -> seen; either one alone, or neither -> not; classify uses it",
+       [m["seen"] for m in hud] == [True, False, False, False] and hud[0]["ring"] >= 0.9
+       and classify(world_f, srefs)["state"] == "world" and classify(title_f, srefs)["state"] == "title"
+       and det_refused, scores=hud)
+
+    class _Game:                                   # title until pad A, then the world
+        def __init__(self, ignore=False):
+            self.state, self.ignore = "title", ignore
+
+        def grab(self):
+            lost = Frame(320, 240, bytes(320 * 240 * 4))
+            return {"title": title_f, "world": world_f}.get(self.state, lost)
+
+    class _GamePad(_Pad):
+        def __init__(self, game):
+            super().__init__()
+            self.game = game
+
+        def send(self, **kw):
+            super().send(**kw)
+            if "A" in kw.get("buttons", []) and not self.game.ignore:
+                self.game.state = "world"
+    ppath = {"steps": [{"id": "pass", "expect": ["title"], "send": "pad:A:20", "until": ["world"], "timeout_s": 0.3,
+                        "retries": 1},
+                       {"id": "stay", "expect": ["world"], "send": "wait:10", "until": ["world"], "timeout_s": 0.2}]}
+    runs, seen_files = [], []
+    for ignore, broken in ((False, False), (True, False), (False, True)):
+        game = _Game(ignore)
+        kg = Keys(None, None, dry=False, deadline_s=10)
+        kg.pad = _GamePad(game)
+        if broken:                                 # the world turns into something unknown after the press
+            kg.pad.send = (lambda f: lambda **kw: (f(**kw), setattr(game, "state", "lost")))(kg.pad.send)
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                run_path(ppath, srefs, game.grab, kg, out_dir=td, poll_s=0.01)
+                kind = None
+            except Abort as e:
+                kind = e.kind
+            finally:
+                kg.release_all(final=True)
+            seen_files.append(sorted(n for n in os.listdir(td) if n.startswith("seen_")))
+        runs.append((kind, kg.pad.sent, kg.pad_out))
+    refused = []
+    for bad_send in ("ESC", "pad:A:20 W:100"):
+        try:
+            path_check({"steps": [{"expect": ["title"], "send": bad_send, "until": ["world"]}]}, srefs, "pad")
+            refused.append(False)
+        except Abort as e:
+            refused.append(e.kind == "usage")
+    try:
+        path_check({"steps": [{"expect": ["title"], "send": "pad:A:20", "until": ["world"]}]}, srefs)
+        refused.append(False)
+    except Abort as e:
+        refused.append(e.kind == "usage")
+    A = {"buttons": ["A"]}
+    ok("pad paths: A then neutral; a missed A pressed again from the title only; an unknown screen stops the "
+       "run at neutral; keys refused in a pad path and pad tokens in a key path; each screen met is saved once",
+       runs[0] == (None, [A, {}], False) and runs[1] == ("did_not_arrive", [A, {}, A, {}], False)
+       and runs[2][0] == "did_not_arrive" and runs[2][1] == [A, {}] and not runs[2][2] and all(refused)
+       and seq(["wait:10 pad:A:20"], "pad")[1][0] == "pad"
+       and seen_files[0] == ["seen_00_title.png", "seen_01_world.png"]
+       and seen_files[2] == ["seen_00_title.png", "seen_01_unknown.png"],
+       runs=[(k, len(s), o) for k, s, o in runs], refused=refused, seen=seen_files)
+
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
             self.i, self.fail_at = 0, fail_at
@@ -3798,12 +3971,21 @@ def cmd_send(a):
 def cmd_ref(a):
     refs = refs_load(a.refs)
     if a.action == "list":
-        return emit({"states": {n: {"regions": s["regions"], "samples": len(s["samples"])}
+        return emit({"states": {n: ({"detector": s["detector"]} if s.get("detector") else
+                                    {"regions": s["regions"], "samples": len(s["samples"])})
                                 for n, s in refs["states"].items()}}, cmd="ref list")
     if a.action == "drop":
         refs["states"].pop(a.name, None)
         refs_save(a.refs, refs)
         return emit({"state": a.name}, cmd="ref drop")
+    if a.detector:                             # a state recognised by a detector, not by samples
+        if a.name in refs["states"] and refs["states"][a.name].get("detector") != a.detector:
+            raise Abort(EXIT_USAGE, f"state {a.name!r} already has samples: drop it first", kind="usage")
+        refs["states"][a.name] = {"detector": a.detector}
+        refs_save(a.refs, refs)
+        c = classify(png_read(a.frame), refs) if a.frame else None
+        return emit({"state": a.name, "detector": a.detector, "now_classifies_as": c and c["state"],
+                     "scores": c and c["scores"]}, cmd="ref add")
     if a.frame:
         f = png_read(a.frame)
     else:
@@ -3814,7 +3996,10 @@ def cmd_ref(a):
         finally:
             g.close()
     regions = [list(r) for r in (a.region or [[0.0, 0.0, 1.0, 1.0]])]
-    n = ref_add(refs, a.name, f, regions, (a.grid[0], a.grid[1]), a.corr_min, a.mad_max)
+    try:
+        n = ref_add(refs, a.name, f, regions, (a.grid[0], a.grid[1]), a.corr_min, a.mad_max)
+    except ValueError as e:
+        raise Abort(EXIT_USAGE, str(e), kind="usage")
     refs_save(a.refs, refs)
     keep = None
     if not a.frame:
@@ -4031,22 +4216,43 @@ def script_quit(a, t, rd, steps, out):
         kernel32.CloseHandle(h)
 
 
+def _refs_path(a, path):
+    """The path's refs file: --refs, else the path's "refs", read relative to the path file."""
+    r = a.refs or path.get("refs")
+    if r and not a.refs and not os.path.isabs(r):
+        r = os.path.join(os.path.dirname(os.path.abspath(a.script)), r)
+    return r
+
+
 def script_path(a, t, rd, steps, out):
-    """A JSON path of verified steps (see run_path) with its reference screens."""
+    """A JSON path of verified steps (see run_path) with its reference screens.
+
+    --input pad: every send is a pad: token, and the virtual pad is plugged once the guard is armed and
+    GRB is in front. Any stop (an unknown screen, a takeover, the deadline) lets go: neutral, unplug."""
     with open(a.script, encoding="utf-8") as fh:
         path = json.load(fh)
-    refs = refs_load(a.refs or path.get("refs"))
-    path_check(path, refs)
+    refs = refs_load(_refs_path(a, path))
+    if not refs.get("states"):
+        raise Abort(EXIT_USAGE, f"no reference screens in {_refs_path(a, path)!r}", kind="usage")
+    pad_mode = a.input == "pad"
+    out["input"] = a.input
+    path_check(path, refs, a.input)
     hwnd = t["hwnd"]
     proc = None
     if any("gone" in expand(st.get("until", []), path.get("groups", {})) for st in path["steps"]):
         _sig(kernel32, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
         proc = kernel32.OpenProcess(0x00100000, False, t["pid"])            # SYNCHRONIZE, to wait for the exit
     guard = _arm(t, a)
+    pad = g = None
     try:
+        if pad_mode:
+            pad = _plug_pad(guard, steps, out)
         g, _ = open_grabber(a.method, t)
     except BaseException:
         guard.stop()
+        if pad:
+            pad.close()
+            out["pad_unplugged"] = pad.serial is None
         if proc:
             kernel32.CloseHandle(proc)
         raise
@@ -4054,6 +4260,7 @@ def script_path(a, t, rd, steps, out):
     budget = sum(float(st.get("settle_s", 6)) + float(st.get("timeout_s", 15)) * (1 + int(st.get("retries", 0)))
                  for st in path["steps"]) + 60.0
     keys = Keys(hwnd, guard, False, _deadline(a, budget))
+    keys.pad = pad
     plog = []
     try:
         run_path(path, refs, g.grab, keys, rd, log=plog, alive=lambda: bool(user32.IsWindow(hwnd)))
@@ -4061,6 +4268,9 @@ def script_path(a, t, rd, steps, out):
         keys.release_all(final=True)
         if guard:
             guard.stop()
+        if pad:
+            pad.close()                            # neutral, then unplug (the driver unplugs on a kill too)
+            out["pad_unplugged"] = pad.serial is None
         g.close()
         for s in plog:
             _step(steps, s["step"], s["result"] in ("ok", "already there", "popup dismissed",
@@ -4083,6 +4293,7 @@ def script_path(a, t, rd, steps, out):
 
 
 SCRIPTS = {"kilt-motion": script_kilt_motion, "quit": script_quit}
+PAD_SCRIPTS = ("kilt-motion",)                  # named scripts that take --input pad (a path JSON always can)
 
 
 def cmd_run(a):
@@ -4090,8 +4301,9 @@ def cmd_run(a):
     if a.script not in SCRIPTS and not os.path.isfile(a.script):
         raise Abort(EXIT_USAGE, f"unknown script {a.script!r}: one of {sorted(SCRIPTS)} or a path JSON file",
                     kind="usage")
-    if a.input != "keys" and a.script != "kilt-motion":
-        raise Abort(EXIT_USAGE, f"--input {a.input} is for --script kilt-motion only", kind="usage")
+    if a.input != "keys" and a.script in SCRIPTS and a.script not in PAD_SCRIPTS:
+        raise Abort(EXIT_USAGE, f"--input {a.input} is for {', '.join(PAD_SCRIPTS)} or a path JSON file, "
+                    f"not --script {a.script}", kind="usage")
     t = _target(a)
     rd = _run_dir(a)
     steps, aborted, metric, code = [], None, None, EXIT_OK
@@ -4256,6 +4468,8 @@ def build_parser():
     p.add_argument("--corr-min", type=float, default=0.85)
     p.add_argument("--mad-max", type=float, default=0.10)
     p.add_argument("--frame", help="take the sample from this PNG instead of the screen")
+    p.add_argument("--detector", choices=("minimap",),
+                   help="recognise this state by a detector instead of samples: minimap = GRB's in-world HUD")
     p = sub.add_parser("where", parents=[shared], help="which reference screen is showing")
     common(p)
     p.add_argument("--refs", required=True)
@@ -4269,8 +4483,8 @@ def build_parser():
     p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion: frame interval (default 100)")
     p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
     p.add_argument("--input", default="keys", choices=INPUTS,
-                   help="kilt-motion: keys (SendInput, the default) or pad (a virtual Xbox 360 pad on the ViGEm "
-                        "bus, tools/grb_drive_pad.py; GRB must still be in front)")
+                   help="kilt-motion or a path JSON: keys (SendInput, the default) or pad (a virtual Xbox 360 "
+                        "pad on the ViGEm bus, tools/grb_drive_pad.py; GRB must still be in front)")
     p.add_argument("--min-motion", type=float, default=MOTION_MIN,
                    help=f"kilt-motion: exit 1 did_not_arrive unless the median walk/sprint/turn frame differs from "
                         f"standing this many times more than the median stand frame does (default {MOTION_MIN:g}; "

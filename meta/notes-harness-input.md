@@ -24,6 +24,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0). Live in daylight: 3 of 3 pad runs `moved` (3.92–9.51) | **verified** offline on the live frames, then live; pitch dark untested | §1.11, §1.12 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
+| Can a run get from the title to the world with nobody at the machine? | **Built, not run.** On the pad: A at the title, then nothing through the connecting dialog and loading, with the world recognised by its HUD minimap. Any other screen stops the run, neutral and unplugged. Replayed on S1a's own launch screenshots, 5 cases of 5 | **verified offline**; inferred live | §3.1 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
 | Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration*, since no vanilla motion burst landed (§5) | **inferred** for GRB | §4.2 |
@@ -45,6 +46,7 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live 4 times.** A1 (§1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21). D1–D3 (§1.12), in daylight: exit 0 `moved`, turn filmed, but the sprint phase didn't sprint. Since §1.13 the sprint clicks `LS` while moving, in a chain (untested live) | GRB in front; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
+| `run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G` | from GRB's title to the world on the virtual pad (§3.1): A at the title, nothing after. Saves each screen it meets (`seen_NN_<state>.png`); stops at neutral, unplugged, on any screen it doesn't know. **Not run live** | GRB's main window up and in front; ViGEmBus |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
 | `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
@@ -821,6 +823,112 @@ guessed wrong are left as `TODO`, so those paths refuse to run: the Gear sub-tab
 *Reset to default*) and the move to *Exit to Desktop*.
 
 *Pending:* the states and regions picked from GRB's real screens, and how far `run` gets.
+
+### 3.1 Launch to world on the pad (offline, 2026-12-03, evening)
+
+The goal: a run goes from launch to the world with nobody at the machine. Layer 1 launches GRB; this
+path takes it from the title to the world on the virtual pad.
+
+**The screens, from S1a's screenshots.** Layer 1's launch watch saved 36 screenshots of the S1a
+launch (SylDesk, `D:\GRB_Backups\harness-runs\20261203-155910_S1a\watch\shots`, about one every
+10 s). Read by eye, read-only:
+
+> **Verified (S1a screenshots):**
+>
+> | Shots | Time | Screen |
+> | --- | --- | --- |
+> | 000–001 | +10 s, +18 s | a 466×310 splash window with the logo (a different window from the game's) |
+> | 002–004 | +30 s to +50 s | the title: the logo over a moving map, and "Press [Space] to start". The glyph is the keyboard's Space |
+> | 005 | +55 s | a dialog: "CONNECTING… Connecting to Ubisoft servers, please wait…", with "[Esc] CANCEL" |
+> | 006–008 | +61 s to +82 s | loading: a hint panel at the bottom left ("GAS FILTERS …", "107/116 ◄ ► BROWSE HINTS"), and a toast "You are now online…" |
+> | 009–035 | +93 s on | the world: the operator standing, the HUD minimap at the bottom right |
+>
+> No main menu was captured between the dialog (+55 s) and loading (+61 s).
+
+> **Inferred:** GRB goes from the dialog straight to loading the last session, with no main menu.
+> Whether the maintainer pressed anything in those 6 s wasn't recorded.
+
+**How each screen is recognised** (`tools/paths/grb-screens.json`, built with `ref add --frame` from
+the shots above):
+
+| State | Recognised by | Samples |
+| --- | --- | ---: |
+| `title` | the words "Press" (`0.4577,0.7154,0.0278,0.0279`) and "to start" (`0.5063,0.7166,0.0360,0.0267`), never the key's glyph, which changes with the input device. The logo was tried and dropped: it changes between shots (grey at +30 s, white later), so the shots matched each other at only 0.59–0.86 | 3 |
+| `connecting` | the dialog's heading (`0.4545,0.4286,0.0909,0.0337`) and message (`0.3845,0.5076,0.2304,0.0279`) | 1 |
+| `loading` | the words BROWSE HINTS (`0.1793,0.8537,0.0619,0.0244`). That strip stays put while the hint above it grows; the counter and the ◄ ► glyphs are left out | 3 |
+| `world` | **a detector**, `minimap`, with no samples | — |
+
+**The minimap detector.** GRB's in-world minimap scrolls and turns, so no thumbnail of it holds. Two
+things on it don't change:
+- **The ring.** At 96 angles, the ring at radius 0.130 × the height, centred at (0.8355, 0.7578), is
+  checked for being lighter than a few pixels inside and outside it. The bezel's letters and ticks turn
+  with the camera; the ring doesn't.
+- **The player arrow.** It is fixed at the centre, pointing up, in a blue the jungle doesn't have.
+
+Both must pass (ring ≥ 0.40, arrow ≥ 0.02). The centre and radius were fitted on an S1a frame and a
+daylight pad frame, and both fits agreed.
+
+> **Verified (offline, recorded frames):**
+>
+> | Frames | Ring | Arrow |
+> | --- | ---: | ---: |
+> | S1a splash, title, connecting, loading (9) | 0.00–0.23 | 0.00 |
+> | world, 10 runs (S1a, D1–D3, A1 at night, P1, P2, P5, B5, C1b) | ≥ 0.49 | ≥ 0.03 |
+>
+> **The confusion check.** Every S1a shot was classified, with its own sample left out where it was
+> one, plus every 5th frame of the 9 other world runs (224 frames). 0 wrong, 0 ambiguous. Without its
+> own sample, the one connecting shot is claimed by no other state, which is all one sample can show.
+
+> **Inferred:** a HUD turned off reads as "not the world", so the path would stop at the end of the
+> load. Every recorded run had the HUD on.
+
+**The path** (`tools/paths/title-to-world-pad.json`), run as
+`run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G`:
+
+| Step | Expects | Presses | Then waits for | Timeout |
+| --- | --- | --- | --- | ---: |
+| `pass-title` | `title` (up to 180 s for it to show) | wait 1 s, then A for 150 ms; once more if the title is still there | `connecting`, `loading` or `world` | 30 s, 2 retries |
+| `connect` | `connecting` (skips itself if already past) | nothing, never B (B would most likely cancel) | `loading` or `world` | 120 s |
+| `load` | `loading` | nothing | `world`, 3 polls in a row | 300 s |
+| `settle` | `world` | nothing | `world`, 3 polls in a row | 15 s |
+
+- **Anything else is unknown** (a main menu, a news or rewards card, terms, a lost connection, the
+  Ubisoft overlay), so the step waiting there times out and the run stops.
+- **The stop is closed:** the pad goes neutral and is unplugged, the frame is saved, and the run exits 1
+  (`did_not_arrive` or `unknown_screen`).
+- **The pad** is plugged only after the guard is armed and GRB is in front, as in `kilt-motion`.
+- **Every screen the run meets** is saved once, as `seen_NN_<state>.png` (40 at most), unknown ones
+  included. One run gathers the reference frames it lacks.
+- **Start the path once GRB's main window exists.** The splash before it is another window.
+
+> **Verified (offline):**
+> - **`tools/paths/replay_s1a.py`** plays the path against a fake GRB made of the S1a shots, with a
+>   stand-in pad. All 5 cases behave:
+>   - *happy*: the pad sends A, then neutral, nothing else;
+>   - *a_missed*: A is pressed again, from the title only;
+>   - *menu*: an unknown screen after the dialog stops the run at neutral;
+>   - *late*: started during loading, the first two steps skip themselves;
+>   - *no_title*: it stops before any press.
+>
+>   B is never sent.
+> - **The selftest** (synthetic, runs anywhere) checks the minimap detector, a pad path's presses,
+>   retry and stop, the saved screens, and that a pad path refuses keys and a key path refuses `pad:`.
+>   25 passed, 1 skipped.
+
+> **Inferred, for a live window:** that pad A passes the title (it asked for Space; the pad's glyph is
+> unseen), and that nothing waits for input between the dialog and loading.
+
+**Screens to capture, in one live window.** One run of the path from a fresh launch saves most of
+these by itself (`seen_*`). The maintainer launches, sees GRB's title come up, and steps away.
+1. **The title with the pad's glyph** (after the pad is plugged): 2 frames. Do the words still match?
+2. **The connecting dialog:** 2–3 more frames (there is 1).
+3. **Whatever comes between the dialog and loading, if anything:** a main menu, a character or
+   session choice, a news, rewards or "Discover AI Teammates" card, terms after a patch. Each gets a
+   frame, and the button that moves past it, read from its own prompts.
+4. **Loading with the pad's glyphs:** 2 frames.
+5. **The first minute in the world:** any card or toast that needs a button.
+6. **Not needed now:** the pause menu, the Customize menus and the quit dialog. `quit` uses
+   `WM_CLOSE` (verified, no dialog).
 
 ## 4. The hem metric (v2)
 
