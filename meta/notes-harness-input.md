@@ -725,7 +725,7 @@ stops the run (exit 1) with the reason. The pad then goes neutral and unplugs, a
 
 | Item | How | Status | Stops with |
 | --- | --- | --- | --- |
-| in the world | §3.1's minimap detector, on a fresh frame before the first move and again before **every** B press (B on a menu goes back; on the connecting dialog it cancels) | observed | `not_in_world`, nothing pressed |
+| in the world | §3.1's minimap detector, on a fresh frame before the first move and before each move, and on the newest captured frame (≤ 0.35 s old) right before **every** B goes down (B on a menu goes back; on the connecting dialog it cancels) | observed | `not_in_world`, nothing pressed |
 | HUD | the minimap is drawn; kept on (see below) | observed | — |
 | light | the picture's bright tail: the 90th-percentile luma over the top 4/5, the minimap's corner left out. Day ≥ 80, night < 30, dusk between. Recorded runs: day 97–195, night 1–17. The median can't say: jungle shade is dark at noon (D1's median was 21.6 in full daylight) | observed if day, else flagged | `not_day`, only with `--need-day` |
 | GRB acts on the pad | a 0.9 s walk forward. §1.11's fingerprint check compares frames from 0.5 s after the stick goes forward with the stand frames before it | observed | `did_not_arrive` |
@@ -767,8 +767,18 @@ field in memory, that is a better source, and the hub can broker it.
   - A press that moves the operator less than 0.03 stops the run: B didn't change the stance (a
     vehicle, water, a menu), or the picture was too soft to match. So does a run with no
     down-then-up after 4 presses.
+  - **The down and the up must match** within 1.6×. Stand → crouch and back are about the same size.
+    A press GRB took as the prone hold (stand → prone, then prone → crouch) is a big drop and a
+    smaller rise, and would leave the operator crouched. That stops the run too.
+  - **Both patches moving the same way** (by 2 px or more) reads 0, flagged `same_way`. That is the
+    camera, not the operator. With no operator in the patch (a shoulder swap, a first-person view),
+    a crouch lowers the camera, near ground outruns far scene, and the crouch would read as a rise.
+    Without this, from standing that gave up, down, up → "standing", with the operator left crouched
+    (the second reader's case). A real crouch moves the operator down and the scene up.
+  - **With only two frame pairs,** the one nearer 0 counts.
 - **Time.** ~14 s from standing and ~25 s from prone, saving included. At half size (792×430) a pair
-  takes 0.37 s to measure, and a press ~1.1 s.
+  takes 0.37 s to measure, and a press ~1.1 s. `--deadline-s` (100 s) bounds the whole script, not
+  each move.
 
 > **Verified (offline):**
 > - **The selftest** checks the light levels, and the rule on seven shift lists.
@@ -779,9 +789,13 @@ field in memory, that is a better source, and the hub can broker it.
 >   - from a crouch: 3 presses, **set**;
 >   - a B that does nothing: `stance_unclear` after 1 press;
 >   - no HUD: `not_in_world` before anything is pressed;
->   - a GRB that ignores the pad: `did_not_arrive` after the walk, with no B sent.
+>   - a GRB that ignores the pad: `did_not_arrive` after the walk, with no B sent;
+>   - a dialog that hides the HUD between the world check and the press: `not_in_world`, no B sent;
+>   - `--deadline-s 1`: `deadline`.
 >
->   Every run ended neutral and unplugged, with the guard stopped. 27 checks passed and 1 was skipped.
+>   Every run ended neutral and unplugged, with the guard stopped. A frame shifted up whole (both
+>   patches the same way) reads 0, `same_way`. A big drop with a small rise (+0.20, −0.08) stops. 27
+>   checks passed and 1 was skipped.
 > - **Real frames with no press.** Every pair read `rel` 0.0, at operator sharpness 1.47–1.93:
 >   - S1a's world frames, 10 s apart;
 >   - D1–D3's stand frames, 1.5 s and 2.4 s apart.
@@ -795,7 +809,12 @@ field in memory, that is a better source, and the hub can broker it.
 >   eye, the two stances' head heights differ by ~0.07–0.10.
 > - That B for 150 ms crouches rather than going prone.
 > - What fails closed: a camera swapped to the right shoulder (RB) or a first-person view puts no
->   operator in `STANCE_OP`, so it reads `stance_unclear` (inferred).
+>   operator in `STANCE_OP`. The camera's own drop then moves both patches the same way, which reads
+>   0, so `stance_unclear` (inferred; built from the reviewer's geometry, not seen live).
+> - Whether unplugging the pad at the end of `prepare` makes GRB pause ("controller disconnected")
+>   before `kilt-motion` plugs its own. D1–D3 plugged and unplugged three times back to back, and each
+>   run moved. That is weak evidence against a pause that blocks: the maintainer clicked GRB to the
+>   front before D2 and D3, and a click may also dismiss one. One live look settles it.
 > - **The calibration** takes about a minute of a window, using the `stance_presses` in the JSON (`rel` and `op_sharp` for each press) and the frames under `D/prepare/stance*`:
 >   1. The maintainer stands the operator in daylight, in third person.
 >   2. One `run --script prepare --input pad`.
@@ -955,29 +974,38 @@ the shots above):
 | `loading` | the words BROWSE HINTS (`0.1793,0.8537,0.0619,0.0244`). That strip stays put while the hint above it grows; the counter and the ◄ ► glyphs are left out | 3 |
 | `world` | **a detector**, `minimap`, with no samples | — |
 
-**The minimap detector.** GRB's in-world minimap scrolls and turns, so no thumbnail of it holds. Two
+**The minimap detector.** GRB's in-world minimap scrolls and turns, so no thumbnail of it holds. Three
 things on it don't change:
 - **The ring.** At 96 angles, the ring at radius 0.130 × the height, centred at (0.8355, 0.7578), is
   checked for being lighter than a few pixels inside and outside it. The bezel's letters and ticks turn
   with the camera; the ring doesn't.
 - **The player arrow.** It is fixed at the centre, pointing up, in a blue the jungle doesn't have.
+- **Nothing else in that blue around it.** An annulus from 0.3 to 0.75 of the radius must be nearly
+  free of the arrow's blue (≤ 0.05). Added after the second reader's review: fine texture alone
+  passes the first two. Random noise read ring 0.48 and arrow 0.18, so it would have been "the world".
 
-Both must pass (ring ≥ 0.40, arrow ≥ 0.02). The centre and radius were fitted on an S1a frame and a
-daylight pad frame, and both fits agreed.
+All three must pass (ring ≥ 0.40, arrow ≥ 0.02, around ≤ 0.05). The centre and radius were fitted on an
+S1a frame and a daylight pad frame, and both fits agreed. In `classify`, the detector's state is only
+picked when no reference screen passes. A dialog drawn over the world with the HUD still showing is
+the dialog: the ring's score and a reference's corr − mad aren't on one scale, so they aren't ranked
+against each other.
 
 > **Verified (offline, recorded frames):**
 >
-> | Frames | Ring | Arrow |
-> | --- | ---: | ---: |
-> | S1a splash, title, connecting, loading (9) | 0.00–0.23 | 0.00 |
-> | world, 10 runs (S1a, D1–D3, A1 at night, P1, P2, P5, B5, C1b) | ≥ 0.49 | ≥ 0.03 |
+> | Frames | Ring | Arrow | Around |
+> | --- | ---: | ---: | ---: |
+> | S1a splash, title, connecting, loading (9) | 0.00–0.23 | 0.00 | ≤ 0.012 |
+> | world, 10 runs (S1a, D1–D3, A1 at night, P1, P2, P5, B5, C1b) | ≥ 0.49 | ≥ 0.03 | ≤ 0.014 (248 frames, also B1–B6, PB1–PB3, A) |
+> | random noise, 3 frames (the reviewer's case) | 0.34–0.51 | 0.13–0.17 | 0.14–0.17 |
 >
 > **The confusion check.** Every S1a shot was classified, with its own sample left out where it was
 > one, plus every 5th frame of the 9 other world runs (224 frames). 0 wrong, 0 ambiguous. Without its
 > own sample, the one connecting shot is claimed by no other state, which is all one sample can show.
 
 > **Inferred:** a HUD turned off reads as "not the world", so the path would stop at the end of the
-> load. Every recorded run had the HUD on.
+> load. Every recorded run had the HUD on. **Untested:** no recorded frame shows a pause menu, the
+> map, or a dialog over the world. If the minimap draws water in the arrow's blue, standing by a lake
+> may read as "not the world" (fails closed).
 
 **The path** (`tools/paths/title-to-world-pad.json`), run as
 `run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G`:
@@ -993,6 +1021,10 @@ daylight pad frame, and both fits agreed.
   Ubisoft overlay), so the step waiting there times out and the run stops.
 - **The stop is closed:** the pad goes neutral and is unplugged, the frame is saved, and the run exits 1
   (`did_not_arrive` or `unknown_screen`).
+- **A look right before each press.** The step's screen is classified on a fresh frame right before
+  its button goes down, not only when the step starts (A goes out a second after the title is seen).
+  If it is no longer the step's screen, nothing is pressed and the run stops `screen_changed`. A
+  popup's press gets the same look. Keys and mouse buttons in a key path get it too.
 - **The pad** is plugged only after the guard is armed and GRB is in front, as in `kilt-motion`.
 - **Every screen the run meets** is saved once, as `seen_NN_<state>.png` (40 at most), unknown ones
   included. One run gathers the reference frames it lacks.
@@ -1008,9 +1040,11 @@ daylight pad frame, and both fits agreed.
 >   - *no_title*: it stops before any press.
 >
 >   B is never sent.
-> - **The selftest** (synthetic, runs anywhere) checks the minimap detector, a pad path's presses,
->   retry and stop, the saved screens, and that a pad path refuses keys and a key path refuses `pad:`.
->   25 passed, 1 skipped.
+> - **The selftest** (synthetic, runs anywhere) checks the minimap detector (random noise included), a
+>   dialog drawn over the world, a pad path's presses, retry and stop, a screen that changes between
+>   the look and the press (no press), the saved screens, and that a pad path refuses keys and a key
+>   path refuses `pad:`. 27 passed, 1 skipped (since the review).
+> - **The confusion check, rerun with the third cue:** still 0 wrong on S1a and on D1–D3, A1 and C1b.
 
 > **Inferred, for a live window:** that pad A passes the title (it asked for Space; the pad's glyph is
 > unseen), and that nothing waits for input between the dialog and loading.

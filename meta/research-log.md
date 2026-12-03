@@ -9873,6 +9873,26 @@ alone, is in §7.
 - **Disagreement noted:** the roadmap asked for the HUD off. It stays on. The minimap is our only
   in-world check before a B press (B is "back" on menus), and it is the §1.12 speed gauge.
 
+**Then (offline): a second reader's review of the pad, path and `prepare` code.** A read-only
+subagent was given the code, not our conclusions. It found no path that leaves the pad held or sends
+input out of focus. Four findings held up, and are fixed (notes §1.14, §3.1):
+- **A gap before the press.** The world check came ~0.5 s before B, and a path's A came a second
+  after its screen was seen. Now the screen is looked at again right before any button goes down:
+  `prepare` on the newest captured frame (≤ 0.35 s old), a path on a fresh grab. A changed screen
+  stops the run with nothing pressed (`not_in_world`, `screen_changed`).
+- **The minimap detector passed random noise** (ring 0.48, arrow 0.18). A third cue fixes it: the
+  arrow's blue must be absent from an annulus around the arrow. World frames read ≤ 0.014 on 248
+  frames from every recorded run, night included; noise reads 0.14–0.17. The confusion check is
+  still 0 wrong. A reference screen now always wins over the detector, so a dialog over the world
+  is the dialog.
+- **A confident wrong "standing".** With no operator in the patch, a crouch could read as a rise.
+  Both patches moving the same way now reads 0. A big drop with a small rise (a press taken as the
+  prone hold) now stops.
+- **Smaller ones:** `--deadline-s` now bounds the whole of `prepare`; its cleanup can't skip the
+  unplug; a stopped guard forgets its thread id; `--sequence` is refused with `prepare`.
+- **VERIFIED (selftest):** each fix has a case. 27 passed and 1 skipped; replay 5/5.
+- **Still open, live:** whether GRB pauses when our pad unplugs between `prepare` and `kilt-motion`.
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.
