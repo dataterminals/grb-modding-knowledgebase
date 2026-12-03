@@ -40,6 +40,7 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict | GRB in front |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Untested on GRB**: until the live window, the harness keeps the maintainer quitting as the fallback | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
+| `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
 | `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
 
@@ -69,14 +70,28 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 - **Marked.** Every event carries `dwExtraInfo = 0x47524244` (`GRBD`). Raw input passes it through
   in `RAWKEYBOARD.ExtraInformation` (verified), so a reader can tell our events from anyone else's.
 - **Never into the wrong window.** Before every event the tool checks that the target window is the
-  foreground window, and stops if not (exit 1, `focus_lost`). It never takes focus by default: the
-  game must already be in front, and the tool waits `--wait-focus` seconds for the maintainer to
-  click it, then refuses (exit 5, `not_in_front`) with nothing sent. `--take-focus` tries
-  `AttachThreadInput` + `SetForegroundWindow` first. It never injects input to *get* focus.
+  foreground window and responding, and stops if not (exit 1, `focus_lost` or `window_hung`). It
+  checks again right after the event, and names the window an event may have reached instead
+  (`leaked_to`): the gap between the check and `SendInput` can be narrowed, not closed.
+- **Focus.** It never takes focus by default: the game must already be in front, and the tool waits
+  `--wait-focus` seconds for the maintainer to click it, then refuses (exit 5, `not_in_front`) with
+  nothing sent. `--take-focus` pulls it forward, and only when nobody has touched the keyboard or
+  mouse for 2 s. It never injects input to *get* focus. The guard is armed *before* any of this, and
+  the first event waits for 0.5 s of quiet after the game comes to the front (exit 5, `not_quiet`).
 - **The maintainer can always take over.** While a sequence runs, low-level keyboard and mouse hooks
-  watch for events **without** the injected flag. One real key press or mouse movement stops the run
-  (exit 1, `real_input`). On every exit path the tool releases each key it holds, so nothing stays stuck down in
-  the game.
+  watch for input that isn't ours. Each of these stops the run (exit 1, `real_input`):
+  - a real key or mouse button;
+  - a hand on the mouse, meaning three moves within 0.25 s (one sensor jitter doesn't count);
+  - keys or buttons injected by any other program;
+  - a gamepad, polled through XInput.
+- **Nothing stays held.** Keys and mouse buttons are recorded as held *before* they go out, in
+  memory and in a held file in `%TEMP%`.
+  - Every exit the process lives through lets go of them, Ctrl+Break and a closed console included.
+  - A process killed from outside runs no Python at all. The next input command (or `release`)
+    finds its held file and lets go.
+  - Input stops by itself after `--deadline-s` (100 s; for a path run, its step budget plus
+    60 s), so an outside timeout never has to kill a run with keys down.
+  - Holds over 60 s are refused as a likely typo.
 - **Keys it can't send:** Home (ReShade's overlay), PrintScreen and the Windows keys are not in its
   table.
 
@@ -92,7 +107,57 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 > registration: the test window's `WM_INPUT` keyboard messages stopped while the device existed. The
 > selftest therefore tests DirectInput in a second child round.
 
-### 1.4 In GRB — *pending the live window*
+### 1.4 A safety review of the input path (2026-12-03)
+
+A subagent reviewed the input path against the code and wrote before/after tests that stub out
+every desktop call. Of 14 findings, these were the ones that mattered:
+
+| # | Finding | Fix | Evidence |
+| --- | --- | --- | --- |
+| 1 | An aborted `lclick` left the left mouse button **down**: GRB's fire button, and drag-select everywhere else | buttons are tracked and let go of like keys | stubbed test: stuck before, released after |
+| 2 | A killed process (an outside timeout, Ctrl+Break) left W or Shift down, system-wide | the held file, `release`, `--deadline-s`, a console handler | stubbed test of the held file; the console handler **not run** |
+| 3 | A failed capture left the input thread driving blind for up to 30 s | `burst()` halts input at once | stubbed test: 3.04 s before, 0.04 s after |
+| 4 | Windows removes a low-level hook that keeps missing `LowLevelHooksTimeout`, **without notice** | re-hook every second; our own events must come back through the hooks within 0.5 s (`guard_lost`) | stubbed deaf hook: stopped in 0.51 s; the re-hook timer **not run** |
+| 5 | `release_all` raced the input thread: a key pressed in between was forgotten | one lock for check, send and release; a halt signal | stubbed test |
+
+> **Verified (Microsoft Learn, `LowLevelKeyboardProc`):** on Windows 7 and later, a low-level hook
+> that times out is removed silently, and the application can't tell. The 300 ms default timeout is
+> **reported** by AutoHotkey's documentation. Our hook callbacks are Python and need the GIL, so a
+> busy process can miss that window, which is why the guard checks itself.
+
+**Still not run:** the re-hook timer, the XInput poll, the console handler, the hung-window check,
+and the selftest's window round against the merged code. All of them need a window or input, so
+they wait for a granted window.
+
+### 1.5 What is known about GRB's keys and menus (from the web)
+
+Collected by two subagents. Nothing here has been checked in the game yet.
+
+| Fact | Status | Source |
+| --- | --- | --- |
+| Shift sprint (hold), N walk mode, Ctrl crouch, C prone, I inventory, L loadout, M TacMap, middle mouse switches shoulder | **reported** | Shacknews' launch-era list, fetched twice |
+| A binding can be a press, a hold or a double-tap, so hold lengths and the gaps between taps carry meaning | **verified** | Ubisoft's accessibility article |
+| Esc opens the menu; Esc → *Exit to Desktop* is the in-game quit; Alt+F4 also closes the game, with no dialog mentioned | **reported** | Steam threads, 2024 |
+| Clothing is changed in *Customize*, which ignores gear level: Appearance, Gear (Head, Vests, Hands, Pants, Shoes), Accessories, Figures. Customize also has a *Reset to default* | **reported** (Reset **verified** from a Ubisoft help excerpt) | two player guides that agree |
+| The kilt fills the Pants slot (build table `TP_PANT_Kilt`, mesh `TP_Pants_Tactical_Kilt`) | **verified** (KB byte work) | this KB |
+| Players report menus that don't close with the key that opened them, and a "Discover AI Teammates" card that can freeze input until Alt+F4 | **reported** | Steam threads |
+| Photo mode is F4 once enabled in Settings › Gameplay | **verified** only from a search excerpt (the page is gone) | Ubisoft's launch briefing |
+
+> **Inferred:** `WM_CLOSE`, which `run --script quit` posts, is what Alt+F4 and the title-bar X end
+> up as, so it should close GRB the same way. Whether a dialog follows is for the live window.
+
+### 1.6 Anti-cheat
+
+> **Verified (file listing, read-only, SylDesk, 2026-12-03):** the install root holds no BattlEye
+> folder, `BEService` or `BE*` file. That agrees with
+> [docs/15](../docs/15-runtime-and-photo-mode.md)'s record that BattlEye was removed from GRB in
+> 2023. The Ubisoft Store page still carries the launch-era line that BattlEye "is automatically
+> installed", which a subagent found and which is stale.
+
+> **Inferred:** with no anti-cheat installed, nothing in the game is placed to treat injected input
+> differently. Whether GRB acts on it at all is the live question in §1.7.
+
+### 1.7 In GRB — *pending the live window*
 
 *To be filled from the granted window:* scan-code Esc vs virtual-key-only Esc; the key that passes
 the title screen; Enter on *Continue*; W held, Shift+W, stop; the gear-menu key; what a lost focus
@@ -177,6 +242,33 @@ action, `did_not_arrive` after it). The frame it couldn't place is saved beside 
 > screenshots by a 144-bit difference hash, for phases. This tool matches chosen regions by thumbnail,
 > to tell menu pages apart. Use the same state names (`menu`, `loading`, `world`) in both, and
 > `where --frame <png>` can classify layer 1's saved screenshots.
+
+**Path options (added 2026-12-03, from the menu-path subagent's design).** The paths GRB needs led to
+these additions. They were tested offline against a fake game model, 22 checks:
+- **`popups`:** a screen met while waiting is dismissed with its own keys, at most `max` times,
+  without eating the step's time. A rule with `"stop": true` (terms, store, a lost connection) stops
+  the run (`stop_screen`) and presses nothing: accepting terms or buying is a person's call.
+- **`groups`:** a name for a list of states, usable in `expect` and `until`.
+- **`refines`:** child → parent, so a highlighted item wins over its list without reading as
+  ambiguous.
+- **`stable`:** this many polls in a row before a target counts.
+- **Pseudo-states:** `unknown`, and `gone` (the window no longer exists). A path that ends at `gone`
+  then waits `--wait-exit` for the process, as `quit` does.
+- **No blind retries:** a retry presses again only from a screen the step expects. A blind second
+  Esc would close the menu the first one opened.
+- **Waits watch the guard:** a takeover stops a 300 s loading wait at once. They don't stop for a
+  briefly unresponsive window, which loading screens can be.
+- **`click:fx,fy`:** an absolute left click at a fraction of the client area, opt-in per step, for
+  menus keys don't reach. Whether GRB's menu cursor follows an absolute injected move is a live
+  question.
+- **Checked first:** every usage error is raised before anything is sent. A draft step whose send is
+  `TODO:<what>` fails here on purpose.
+
+Three draft paths exist: title to world, equip the kilt, quit through the menu. So does a
+capture-first checklist for the live window. They stay outside the repo until the live window has
+checked them, because every key in them is still a guess. The two keys that could do harm if
+guessed wrong are left as `TODO`, so those paths refuse to run: the Gear sub-tab (Customize has
+*Reset to default*) and the move to *Exit to Desktop*.
 
 *Pending:* the states and regions picked from GRB's real screens, and how far `run` gets.
 

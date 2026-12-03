@@ -37,13 +37,15 @@ human text goes to stderr. Exit codes:
 
 `abort_kind` in the JSON names the case: real_input, focus_lost, unknown_screen, did_not_arrive,
 not_in_front, not_quiet, no_granted, no_capture, capture_failed, still_running, quit_failed,
-indeterminate, guard_failed, guard_lost, deadline, window_hung, unreleased, halted, no_window, usage.
+indeterminate, guard_failed, guard_lost, deadline, window_hung, unreleased, halted, stop_screen,
+no_window, usage.
 
 Shared flags, before or after the command: --pid P (only that process; GRB is never picked by
 name then), --run-dir D (every file goes under D), --granted "<who said yes, when>" (required to
 send input or to close the game), --exe NAME and --hwnd N (aim at another window), --mem-mb N
-(Job Object cap, default 1536), --deadline-s N (input stops by itself after N s, default 100,
-0 = never: keep it under the caller's own bound, which kills without letting go of keys). Every
+(Job Object cap, default 1536), --deadline-s N (input stops by itself after N s; default 100,
+or a path's step budget plus 60 s; 0 = never: keep it under the caller's own bound, which kills
+without letting go of keys). Every
 wait has a bound: --wait-focus (10 s), --wait-exit (90 s), and each path step's timeout_s.
 
 `release --granted G` lets go of keys and mouse buttons a killed run left held down (each run keeps
@@ -78,6 +80,7 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
     W            tap (60 ms)            W:2000       hold 2 s
     LSHIFT+W:3000  chord, held 3 s      wait:500     pause
     mouse:dx,dy  relative move          lclick rclick  wheel:+1
+    click:fx,fy  move the pointer to a fraction of the client area (absolute), then left-click
     vk:ESC       a virtual-key-only tap (no scan code), for the A/B question
     #name        phase mark (frames.json labels each frame with the phase it fell in)
 
@@ -100,7 +103,15 @@ frames with `ref add`. `where` scores the current frame against each state
 best state that passes, or "unknown". `run` walks a JSON path of steps, each
 {"expect": [...], "send": "...", "until": [...], "timeout_s": N}: confirm the
 state is in `expect`, act, confirm it reached `until`; anything else stops with
-exit 1 and a saved frame.
+exit 1 and a saved frame. A retry presses again only while the screen is still
+one the step expects. Path-level options: "groups" (a name for a list of
+states), "refines" (child: parent, so a sub-state such as "kilt-highlighted"
+wins over its list without being ambiguous), "popups" (a screen met while
+waiting is dismissed with its own keys at most `max` times per run, or, with
+"stop": true, stops the run: terms, store, disconnect), "stable" (polls in a
+row before a target counts). Pseudo-states: "unknown" (nothing passes) and
+"gone" (the game window no longer exists: the end of a quit path, after which
+the run waits --wait-exit for the process).
 
 HEM METRIC. A colour model of the kilt (a back-projected 8x8x8 RGB histogram:
 kilt sample box vs. a not-kilt box, blurred one bin) marks kilt pixels inside a
@@ -273,6 +284,7 @@ if IS_WIN:
     _sig(user32, "AttachThreadInput", wt.BOOL, wt.DWORD, wt.DWORD, wt.BOOL)
     _sig(user32, "SendInput", wt.UINT, wt.UINT, P(INPUT), ctypes.c_int)
     _sig(user32, "MapVirtualKeyW", wt.UINT, wt.UINT, wt.UINT)
+    _sig(user32, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
     _sig(user32, "GetDC", wt.HDC, wt.HWND)
     _sig(user32, "ReleaseDC", ctypes.c_int, wt.HWND, wt.HDC)
     _sig(user32, "PrintWindow", wt.BOOL, wt.HWND, wt.HDC, wt.UINT)
@@ -685,6 +697,11 @@ def parse_seq(tokens):
             ops.append(("mouse", dx, dy))
         elif low in ("lclick", "rclick"):
             ops.append(("click", low[0]))
+        elif low.startswith("click:"):                  # absolute left click at a fraction of the client area
+            fx, fy = (float(v) for v in tok[6:].split(","))
+            if not (0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0):
+                raise ValueError(f"{tok!r}: a click position is a fraction of the client area (0..1)")
+            ops.append(("aclick", fx, fy))
         elif low.startswith("wheel:"):
             ops.append(("wheel", int(tok[6:])))
         elif low.startswith("vk:"):                     # virtual-key-only event, for the A/B recon
@@ -1030,7 +1047,10 @@ class Keys:
             self._halt = (code, reason, kind)
         self.stop.set()
 
-    def check(self):
+    def check_guard(self):
+        """A halt, and the real-input guard (a takeover, a pad, the hooks' health): what a long wait
+        must watch too. check() adds the deadline and the window's state, which matter only when an
+        event is about to go out (a loading screen may stop answering for a while, harmlessly)."""
         if self._halt:
             raise Abort(*self._halt)
         g = self.guard
@@ -1048,6 +1068,9 @@ class Keys:
                 raise Abort(EXIT_NEG, f"the guard's {'/'.join(lost)} hook stopped seeing our own events "
                             "(Windows drops a hook that misses LowLevelHooksTimeout): real input would go unseen",
                             kind="guard_lost", sent=[len(self._kb_times), len(self._ms_times)], seen=[g.ours_kb, g.ours_ms])
+
+    def check(self):
+        self.check_guard()
         if self.deadline and time.perf_counter() > self.deadline:
             raise Abort(EXIT_NEG, "input deadline reached (--deadline-s): stopped before an outside timeout "
                         "could kill the process with keys held", kind="deadline")
@@ -1125,6 +1148,22 @@ class Keys:
         with self.lock:
             self.check()
             self._raw(inp, "ms")
+
+    def click_at(self, fx, fy):
+        """Put the pointer on a fraction of the target's client area (absolute, virtual desktop), then
+        left-click through button(), so an abort between down and up still lets go of the button."""
+        if self.dry or not self.hwnd:
+            self.check()
+            return
+        x0, y0, w, h = client_rect_screen(self.hwnd)
+        x, y = x0 + min(w - 1, int(fx * w)), y0 + min(h - 1, int(fy * h))
+        vx, vy, vw, vh = (user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))     # SM_*VIRTUALSCREEN
+        self.mouse(((x - vx) * 65535) // max(1, vw - 1), ((y - vy) * 65535) // max(1, vh - 1),
+                   0x0001 | 0x8000 | 0x4000)                                         # MOVE|ABSOLUTE|VIRTUALDESK
+        self.sleep(50)
+        self.button("l", True)
+        time.sleep(0.06)
+        self.button("l", False)
 
     def sleep(self, ms):
         end = time.perf_counter() + ms / 1000.0
@@ -1205,6 +1244,9 @@ class Keys:
                     self.button(op[1], True)                  # held like a key: an abort can't strand it down
                     time.sleep(0.06)
                     self.button(op[1], False)
+                elif kind == "aclick":
+                    self.note("aclick", fx=op[1], fy=op[2])
+                    self.click_at(op[1], op[2])
                 elif kind == "wheel":
                     self.note("wheel", clicks=op[1])
                     self.mouse(0, 0, 0x0800, 120 * op[1])
@@ -1689,8 +1731,9 @@ def ref_add(refs, name, f, regions, grid, corr_min, mad_max):
     return len(st["samples"])
 
 
-def classify(f, refs):
-    """Best-matching state that passes its thresholds, or 'unknown'; every state's score beside it."""
+def classify(f, refs, refines=None):
+    """Best-matching state that passes its thresholds, or 'unknown'; every state's score beside it.
+    `refines` {child: parent}: when a child passes, its parents (which then pass too) step aside."""
     scores = {}
     for name, st in refs.get("states", {}).items():
         best = None
@@ -1704,58 +1747,172 @@ def classify(f, refs):
             scores[name] = {"corr": round(best[0], 3), "mad": round(best[1], 3),
                             "pass": best[0] >= st["corr_min"] and best[1] <= st["mad_max"]}
     passing = sorted((s["corr"] - s["mad"], n) for n, s in scores.items() if s["pass"])
+    if refines and passing:
+        hidden = set()
+        for _, n in passing:
+            p = refines.get(n)
+            while p and p not in hidden:
+                hidden.add(p)
+                p = refines.get(p)
+        passing = [(s, n) for s, n in passing if n not in hidden]
     state = passing[-1][1] if passing else "unknown"
     ambiguous = len(passing) > 1 and passing[-1][0] - passing[-2][0] < 0.02
     return {"state": state, "ambiguous": ambiguous, "scores": scores}
 
 
-def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None):
-    """Walk the steps; each confirms where it is, acts, and confirms where it got. Abort on doubt."""
-    log = [] if log is None else log
+PSEUDO_STATES = ("unknown", "gone")
 
-    def look(targets, timeout):
-        end = time.perf_counter() + timeout
-        while True:
-            keys.check()                  # waits are long (loading screens): stop on a takeover now, not at the next key
-            f = grab()
-            c = classify(f, refs)
-            if c["state"] in targets and not c["ambiguous"]:
-                return f, c
-            if time.perf_counter() >= end:
-                return f, c
-            time.sleep(poll_s)
+
+def expand(names, groups):
+    """A step's state list with its group names replaced by their members."""
+    out = set()
+    for n in names:
+        out |= set(groups[n]) if n in groups else {n}
+    return out
+
+
+def path_check(path, refs):
+    """Every usage error in a path JSON, found before anything is sent: names, groups, refines, keys."""
+    states, groups, refines = set(refs.get("states", {})), path.get("groups", {}), path.get("refines") or {}
+    known = states | set(PSEUDO_STATES)
+
+    def bad(msg):
+        raise Abort(EXIT_USAGE, msg, kind="usage")
+    for g, members in groups.items():
+        if g in known:
+            bad(f"group {g!r} has the name of a state")
+        for s in members:
+            if s not in known:
+                bad(f"group {g!r}: state {s!r} has no reference")
+    for child, parent in refines.items():
+        for s in (child, parent):
+            if s not in states:
+                bad(f"refines: state {s!r} has no reference")
+        seen, p = {child}, parent
+        while p:
+            if p in seen:
+                bad(f"refines: a cycle through {p!r}")
+            seen.add(p)
+            p = refines.get(p)
+    for rule in path.get("popups", []):
+        if rule.get("state") not in states:
+            bad(f"popup state {rule.get('state')!r} has no reference")
+        seq([rule.get("send", "")])
+    for st in path["steps"]:
+        seq([st.get("send", "")])                           # fail on a typo before touching anything
+        for s in st.get("expect", []) + st.get("until", []):
+            if s not in known and s not in groups:
+                bad(f"step {st.get('id')}: state {s!r} has no reference")
+
+
+def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=None):
+    """Walk the steps; each confirms where it is, acts, and confirms where it got. Abort on doubt.
+    `alive()` says whether the game window still exists; without it, "gone" never happens."""
+    log = [] if log is None else log
+    groups, refines = path.get("groups", {}), path.get("refines") or None
+    popups = {rule["state"]: rule for rule in path.get("popups", [])}
+    dismissed = {}
+    GONE = {"state": "gone", "ambiguous": False, "scores": {}}
 
     def keep(f, tag):
-        if out_dir:
+        if out_dir and f is not None:
             p = os.path.join(out_dir, f"{len(log):02d}_{tag}.png")
             png_write(p, f)
             return p
         return None
 
+    def arrived(c, targets):
+        return c["state"] in targets and not c["ambiguous"] and c.get("stable", True)
+
+    def frame_state():
+        if alive is not None and not alive():
+            return None, GONE
+        keys.check_guard()                              # a takeover stops a long wait now, not at the next key
+        try:
+            f = grab()
+        except OSError:
+            if alive is not None and not alive():
+                return None, GONE
+            raise
+        return f, classify(f, refs, refines)
+
+    def look(targets, timeout, sid, need):
+        end = time.perf_counter() + timeout
+        last, run = None, 0
+        while True:
+            f, c = frame_state()
+            st, rule = c["state"], popups.get(c["state"])
+            if rule and st not in targets and not c["ambiguous"]:
+                if rule.get("stop"):
+                    log.append({"step": sid, "result": "stopped: stop screen", "state": st,
+                                "why": rule.get("why"), "frame": keep(f, "stop")})
+                    raise Abort(EXIT_NEG, f"step {sid}: {st!r} is a stop screen ({rule.get('why', 'a person decides')})",
+                                kind="stop_screen", log=log)
+                n = dismissed.get(st, 0)
+                if n < int(rule.get("max", 3)):
+                    t0 = time.perf_counter()
+                    dismissed[st] = n + 1
+                    keys.run(parse_seq([rule.get("send", "")]))
+                    log.append({"step": sid, "result": "popup dismissed", "state": st, "send": rule.get("send"),
+                                "count": n + 1, "frame": keep(f, "popup")})
+                    time.sleep(float(rule.get("wait_s", 1.0)))
+                    end += time.perf_counter() - t0      # a popup does not eat the step's own time
+                    last, run = None, 0
+                    continue
+            if st in targets and not c["ambiguous"]:
+                run, last = (run + 1 if st == last else 1), st
+                if run >= need:
+                    return f, c
+            else:
+                last, run = None, 0
+            if time.perf_counter() >= end:
+                return f, (dict(c, stable=False) if st in targets else c)
+            time.sleep(poll_s)
+
+    def send(step, sid, until):
+        try:
+            keys.run(parse_seq([step.get("send", "")]))
+        except Abort as e:
+            # A key that closes the game (a quit confirm) takes the focus with it: that is arrival.
+            if e.kind != "focus_lost" or "gone" not in until or alive is None:
+                raise
+            end = time.perf_counter() + 3.0
+            while alive() and time.perf_counter() < end:
+                time.sleep(0.1)
+            if alive():
+                raise
+            log.append({"step": sid, "result": "window closed during the key"})
+
     for i, step in enumerate(path["steps"]):
         sid = step.get("id", f"step{i}")
-        expect, until = set(step.get("expect", [])), set(step.get("until", []))
-        f, c = look(expect | until, step.get("settle_s", 6))
-        if c["state"] in until and c["state"] not in expect:
+        expect, until = expand(step.get("expect", []), groups), expand(step.get("until", []), groups)
+        need = max(1, int(step.get("stable", path.get("stable", 1))))
+        f, c = look(expect | until, step.get("settle_s", 6), sid, need)
+        if arrived(c, until) and c["state"] not in expect:
             log.append({"step": sid, "result": "already there", "state": c["state"]})
             continue
-        if c["state"] not in expect or c["ambiguous"]:
+        if not arrived(c, expect):
             log.append({"step": sid, "result": "stopped: not where expected", "state": c["state"],
                         "ambiguous": c["ambiguous"], "expected": sorted(expect), "scores": c["scores"],
                         "frame": keep(f, "unexpected")})
             raise Abort(EXIT_NEG, f"step {sid}: screen is {c['state']!r}, expected {sorted(expect)}",
                         kind="unknown_screen", log=log)
-        tries = 1 + int(step.get("retries", 0))
+        tries, c2 = 1 + int(step.get("retries", 0)), c
         for attempt in range(tries):
-            keys.run(parse_seq([step.get("send", "")]))
+            if attempt and not arrived(c2, expect):
+                # Press again only from a screen the step expects: a toggle key (Esc) pressed blind
+                # from somewhere else undoes what the last press did.
+                log.append({"step": sid, "result": "stopped: drifted", "state": c2["state"],
+                            "expected": sorted(expect | until), "scores": c2["scores"], "frame": keep(f, "drifted")})
+                raise Abort(EXIT_NEG, f"step {sid}: screen is {c2['state']!r}, not one to press again from",
+                            kind="did_not_arrive", log=log)
+            send(step, sid, until)
             if not until:
                 break
-            f, c2 = look(until, step.get("timeout_s", 15))
-            if c2["state"] in until and not c2["ambiguous"]:
+            f, c2 = look(until, step.get("timeout_s", 15), sid, need)
+            if arrived(c2, until):
                 break
-        else:
-            c2 = c2 if until else c
-        if until and c2["state"] not in until:
+        if until and not arrived(c2, until):
             log.append({"step": sid, "result": "stopped: did not arrive", "state": c2["state"],
                         "expected": sorted(until), "scores": c2["scores"], "frame": keep(f, "stuck")})
             raise Abort(EXIT_NEG, f"step {sid}: still {c2['state']!r} after the action", kind="did_not_arrive",
@@ -2562,6 +2719,12 @@ def _run_dir(a, required=True):
     return None
 
 
+def _deadline(a, default=DEADLINE_S):
+    """--deadline-s as given, else the command's default; 0 means none."""
+    v = default if a.deadline_s is None else a.deadline_s
+    return v or None
+
+
 def _arm(t, a):
     """Right before input: let go of what killed runs left held, arm the real-input guard, and make
     sure the game is in front (the maintainer clicks it; --take-focus pulls it forward, and only
@@ -2605,6 +2768,8 @@ def ops_ms(ops):
             ms += 10 * max(1, max(abs(op[1]), abs(op[2])) // 40)
         elif op[0] in ("click", "wheel"):
             ms += 80
+        elif op[0] == "aclick":
+            ms += 150
     return ms
 
 
@@ -2630,7 +2795,7 @@ def cmd_capture(a):
         try:
             log(f"capturing {a.burst} frame(s) every {a.interval_ms} ms with {g.name}")
             frames, ilog, err, real = burst(g, a.burst, a.interval_ms, ops, t, False, rd, a.scale, guard,
-                                            a.deadline_s or None)
+                                            _deadline(a))
         finally:
             g.close()
     finally:
@@ -2663,7 +2828,7 @@ def cmd_send(a):
     ops = seq(a.seq)                       # a bad token is a usage error before the window is even looked up
     t = _target(a)
     guard = _arm(t, a)
-    keys = Keys(t["hwnd"], guard, False, a.deadline_s or None)
+    keys = Keys(t["hwnd"], guard, False, _deadline(a))
     aborted = None
     try:
         keys.run(ops)
@@ -2763,7 +2928,7 @@ def script_kilt_motion(a, t, rd, steps):
         os.makedirs(mdir, exist_ok=True)
         log(f"kilt-motion: {n} frames every {a.interval_ms} ms while the sequence runs (~{ops_ms(ops) / 1000:.1f} s)")
         frames, ilog, err, real = burst(g, n, a.interval_ms, ops, t, False, mdir, a.scale, guard,
-                                        a.deadline_s or None)
+                                        _deadline(a))
     finally:
         if g:
             g.close()
@@ -2828,7 +2993,7 @@ def script_quit(a, t, rd, steps):
                 log(f"quit: still running, pressing {a.confirm_key} once (a confirmation dialog?)")
                 guard = Guard()
                 if guard.start():
-                    k = Keys(t["hwnd"], guard, False, a.deadline_s or None)
+                    k = Keys(t["hwnd"], guard, False, _deadline(a))
                     try:
                         k.run(seq([a.confirm_key]))
                     except Abort as e:
@@ -2857,29 +3022,49 @@ def script_path(a, t, rd, steps):
     with open(a.script, encoding="utf-8") as fh:
         path = json.load(fh)
     refs = refs_load(a.refs or path.get("refs"))
-    for st in path["steps"]:
-        seq([st.get("send", "")])                           # fail on a typo before touching anything
-        for s in st.get("expect", []) + st.get("until", []):
-            if s not in refs["states"]:
-                raise Abort(EXIT_USAGE, f"step {st.get('id')}: state {s!r} has no reference", kind="usage")
+    path_check(path, refs)
+    hwnd = t["hwnd"]
+    proc = None
+    if any("gone" in expand(st.get("until", []), path.get("groups", {})) for st in path["steps"]):
+        _sig(kernel32, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
+        proc = kernel32.OpenProcess(0x00100000, False, t["pid"])            # SYNCHRONIZE, to wait for the exit
     guard = _arm(t, a)
     try:
         g, _ = open_grabber(a.method, t)
     except BaseException:
         guard.stop()
+        if proc:
+            kernel32.CloseHandle(proc)
         raise
-    keys = Keys(t["hwnd"], guard, False, a.deadline_s or None)
+    # A path waits through loading screens: its input deadline is its own step budget, unless given.
+    budget = sum(float(st.get("settle_s", 6)) + float(st.get("timeout_s", 15)) * (1 + int(st.get("retries", 0)))
+                 for st in path["steps"]) + 60.0
+    keys = Keys(hwnd, guard, False, _deadline(a, budget))
     plog = []
     try:
-        run_path(path, refs, g.grab, keys, rd, log=plog)
+        run_path(path, refs, g.grab, keys, rd, log=plog, alive=lambda: bool(user32.IsWindow(hwnd)))
     finally:
         keys.release_all(final=True)
         if guard:
             guard.stop()
         g.close()
         for s in plog:
-            _step(steps, s["step"], s["result"] in ("ok", "already there"), s.get("frame"),
+            _step(steps, s["step"], s["result"] in ("ok", "already there", "popup dismissed",
+                                                    "window closed during the key"), s.get("frame"),
                   result=s["result"], state=s.get("state") or s.get("to"))
+        if proc and user32.IsWindow(hwnd):
+            kernel32.CloseHandle(proc)
+            proc = None
+    if proc:                                  # the window is gone: wait for the process, as `quit` does
+        try:
+            t0 = time.perf_counter()
+            exited = kernel32.WaitForSingleObject(proc, int(a.wait_exit * 1000)) == 0
+            _step(steps, "exit", exited, None, seconds=round(time.perf_counter() - t0, 1))
+            if not exited:
+                raise Abort(EXIT_NEG, f"the window closed but the process was still running {a.wait_exit:g} s later",
+                            kind="still_running")
+        finally:
+            kernel32.CloseHandle(proc)
     return None
 
 
@@ -3009,9 +3194,10 @@ def build_parser():
     shared.add_argument("--exe", action="append", help="process image to target (default GRB.exe, GRB_vulkan.exe)")
     shared.add_argument("--hwnd", type=lambda s: int(s, 0), help="target this window handle instead")
     shared.add_argument("--mem-mb", type=int, default=1536, help="Job Object memory cap (default 1536)")
-    shared.add_argument("--deadline-s", type=float, default=DEADLINE_S,
-                        help=f"input stops by itself after this many seconds (default {DEADLINE_S:g}, 0 = never); "
-                             "keep it under the caller's own bound, which kills without letting go of keys")
+    shared.add_argument("--deadline-s", type=float, default=None,
+                        help=f"input stops by itself after this many seconds (default {DEADLINE_S:g}; a path run: "
+                             "its step budget plus 60 s; 0 = never); keep it under the caller's own bound, which "
+                             "kills without letting go of keys")
 
     ap = _Parser(prog="grb_drive.py", description=__doc__.split("\n\n")[0], parents=[shared],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -3067,7 +3253,7 @@ def build_parser():
     p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
     p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion: frame interval (default 100)")
     p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
-    p.add_argument("--wait-exit", type=float, default=90.0, help="quit: seconds to wait for the exit (default 90)")
+    p.add_argument("--wait-exit", type=float, default=90.0, help="quit, or a path ending at \"gone\": seconds to wait for the exit (default 90)")
     p.add_argument("--confirm-key", help="quit: press this once if the game is still up (a confirmation dialog)")
     p.add_argument("--confirm-after", type=float, default=8.0, help="quit: seconds before --confirm-key")
     p = sub.add_parser("hem", parents=[shared], help="hem metric: calibrate on vanilla, or judge a run")
