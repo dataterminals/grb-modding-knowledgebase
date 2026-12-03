@@ -23,6 +23,26 @@ install was written. The offline parts ran against a test window of the tool's o
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
 | Does the hem metric separate "hangs" from "rides up"? | On synthetic frames, yes. On GRB: *pending calibration* | **inferred** for GRB | selftest and three synthetic bursts |
 
+## How the harness calls it (contract v1)
+
+The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harness.md` §10.1 (branch
+`test-harness`):
+
+- stdout carries one JSON object, printed last, with `tool`, `cmd`, `contract`, `ok`, `error`, `pid`,
+  `run_dir` and `granted`. Everything else goes to stderr.
+- Exit codes: 0 positive; 1 negative (an abort, no usable frames, the game still up after `quit`);
+  2 usage; 3 no GRB process or window; 4 internal error; 5 refused by a guard, nothing done.
+- `abort_kind` names the case.
+- Refusals and usage errors are raised before anything is written.
+
+| Command | What it is for | Needs |
+| --- | --- | --- |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict | GRB in front |
+| `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Untested on GRB**: until the live window, the harness keeps the maintainer quitting as the fallback | nothing in front |
+| `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
+| `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
+| `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
+
 ## 1. Input
 
 ### 1.1 What GRB reads (from files, read-only)
@@ -49,11 +69,13 @@ install was written. The offline parts ran against a test window of the tool's o
 - **Marked.** Every event carries `dwExtraInfo = 0x47524244` (`GRBD`). Raw input passes it through
   in `RAWKEYBOARD.ExtraInformation` (verified), so a reader can tell our events from anyone else's.
 - **Never into the wrong window.** Before every event the tool checks that the target window is the
-  foreground window, and stops with exit 6 if not. It never injects anything to *get* focus: it tries
-  `AttachThreadInput` + `SetForegroundWindow`, then waits for the maintainer to click the game.
+  foreground window, and stops if not (exit 1, `focus_lost`). It never takes focus by default: the
+  game must already be in front, and the tool waits `--wait-focus` seconds for the maintainer to
+  click it, then refuses (exit 5, `not_in_front`) with nothing sent. `--take-focus` tries
+  `AttachThreadInput` + `SetForegroundWindow` first. It never injects input to *get* focus.
 - **The maintainer can always take over.** While a sequence runs, low-level keyboard and mouse hooks
   watch for events **without** the injected flag. One real key press or mouse movement stops the run
-  (exit 5). On every exit path the tool releases each key it holds, so nothing stays stuck down in
+  (exit 1, `real_input`). On every exit path the tool releases each key it holds, so nothing stays stuck down in
   the game.
 - **Keys it can't send:** Home (ReShade's overlay), PrintScreen and the Windows keys are not in its
   table.
@@ -119,8 +141,8 @@ or `unknown`, or flagged `ambiguous` when two pass within 0.02.
 ```
 
 Each step first confirms the screen is one it `expect`s (or is already in `until`, and skips). Then
-it sends, then waits for `until`. Anything else stops the run with exit 4. The frame it couldn't
-place is saved beside the step log.
+it sends, then waits for `until`. Anything else stops the run with exit 1 (`unknown_screen` before the
+action, `did_not_arrive` after it). The frame it couldn't place is saved beside the step log.
 
 > **Not the same file as layer 1's refs.** Layer 1 (`grb_launch_watch.py ref add`) matches whole
 > screenshots by a 144-bit difference hash, for phases. This tool matches chosen regions by thumbnail,
@@ -159,11 +181,14 @@ place is saved beside the step log.
      is still covered.
    - `hangs`: within that, and ≥ 70 % covered.
    - `unclear`: in between.
-   - `indeterminate` (exit 8): the kilt was found in fewer than half the static frames, its area fell
+   - `indeterminate`: the kilt was found in fewer than half the static frames, its area fell
      under a quarter of vanilla's, or the character moved sideways by more than 15 % of the ROI
      width.
 6. **Repeatability.** Calibration also judges the burst's two halves against the whole; both should
    read `hangs`.
+7. **Exit codes.** `hem` exits 0 on `hangs` or `rides_up` (a clear answer either way) and 1 on
+   `unclear` or `indeterminate`. In `run --script kilt-motion` the verdict travels in `metric.verdict`
+   and does not set the exit code.
 
 ### 4.2 What it has been checked on
 
@@ -183,6 +208,7 @@ place is saved beside the step log.
 | Pose | Idle animations shift the hem by a few pixels | The threshold scales with vanilla's own sway |
 | Occlusion (grass, HUD) | Coverage drops | Stand on open ground. `indeterminate` when the kilt is missing in most frames |
 | A hem that floats *up* past the waist | Kilt pixels appear above the waist, and the hem row moves up | Covered by the hem-band coverage, which empties |
+| A mis-set ROI or sample box | **Seen on synthetic frames:** boxes typed by hand that missed the drawn kilt gave a calibration that passed its own two-halves check, and then a confident `hangs` on the ridden-up burst | Check `hem_mask.png` after calibrating: the white must be the kilt. A guard for this is pending |
 
 The memory probe (layer 3) measures the hem directly. This metric is its cross-check, not a
 substitute.
@@ -197,4 +223,5 @@ On 2026-12-03 between 12:00:31 and about 12:05:40, offline selftest and debug ru
 popped a small topmost window and took focus about seven times, 2–5 s each. They overlapped a GRB
 session that had started at 12:00:25. Every key went to the tool's own window, each one
 focus-checked; nothing was sent to or captured from GRB. The hub was told at once. Since then the
-selftest skips its window parts while any GRB process exists (`--force-window` overrides).
+selftest skips its window parts while any GRB process exists (`--force-window` overrides), and
+`--selftest --no-window` runs only the logic checks, for a desktop someone else is using.

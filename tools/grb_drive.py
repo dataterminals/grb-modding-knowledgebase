@@ -35,7 +35,8 @@ human text goes to stderr. Exit codes:
     5 refused by a guard, nothing done: no --granted, or the game not in front at the start
 
 `abort_kind` in the JSON names the case: real_input, focus_lost, unknown_screen, did_not_arrive,
-not_in_front, no_granted, no_capture, still_running, indeterminate, guard_failed, usage.
+not_in_front, no_granted, no_capture, still_running, quit_failed, indeterminate, guard_failed,
+no_window, usage.
 
 Shared flags, before or after the command: --pid P (only that process; GRB is never picked by
 name then), --run-dir D (every file goes under D), --granted "<who said yes, when>" (required to
