@@ -670,15 +670,17 @@ then `6854500`, `d4c547b`, `b97a288` and `62f49eb`; its live window's results ar
     `verdict_why`. Since nothing moved, that is an idle-standing reading, the same basis S1a uses on
     purpose. Whether `did_not_arrive` should force a rerun instead is part of the open decision on
     driving GRB without focus ([§8](#8-decisions-for-the-maintainer)); nothing is built on it yet.
-- **Layer 2's pad window, 2026-12-03, as the hub relayed it** (`grb_drive_pad.py`, `7836105`: a
-  virtual Xbox 360 pad on the ViGEm bus):
+- **Layer 2's pad window, 2026-12-03, as the hub and layer 2 reported it** (`grb_drive_pad.py`,
+  `7836105`: a virtual Xbox 360 pad on the ViGEm bus; the window's results are layer 2's `4ffe757`):
   - **With GRB in front, the pad acted in 4 runs of 4.** In the background it acted in 0 of 1.
     **Inferred:** GRB reads the pad only while it is the active window.
   - Each in-front run plugged the pad, stood, pushed the left stick forward for 2 s, stopped, swung
     the right stick and unplugged. GRB said "Input device connected". In three runs a "Controller
     Connected" box, like Steam's overlay, was drawn into the frames at the bottom right.
   - In dense foliage the `did_not_arrive` check under-read two real walks: 1.99 and 1.92, against
-    its 2.0 line.
+    its 2.0 line. Ferns swaying by the camera raised the stand phase's change from about 10 to
+    17–23, so the ratio's denominator grew. Layer 2 may make the check sturdier (a median or a
+    centre crop); the contract and exit codes stay.
   - One run lost the foreground for about 2 s mid-run and got it back by itself. The cause wasn't
     logged.
   - **At `7836105` the tool is the pad only** (`probe`, `--selftest`), with no `run` command. A
