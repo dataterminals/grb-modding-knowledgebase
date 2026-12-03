@@ -21,6 +21,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
 | Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4. In the background, nothing moved and GRB showed no toast | **verified** (live) | §1.8 |
 | …from the background, if told it's active (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted, then `WM_NCACTIVATE`/`WM_SETFOCUS` too)? | **Partly.** GRB shows its "Input device connected." toast, but the character doesn't move (3 runs of 3). The cursor was never clipped | **verified** (live) | §1.10 |
+| Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0) | **verified** offline on the live frames; pitch dark untested | §1.11 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
@@ -41,8 +42,8 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 
 | Command | What it is for | Needs |
 | --- | --- | --- |
-| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7) | GRB in front |
-| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live once** (A1, §1.9): all phases ran, but at night the motion check gave a false `did_not_arrive` | GRB in front; ViGEmBus |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7; since §1.11 median-based and brightness-free) | GRB in front |
+| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live once** (A1, §1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21) | GRB in front; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
@@ -251,6 +252,10 @@ operator stood still, so `run --script kilt-motion` now checks its own frames be
 >
 > **Verified (live, the pad window, §1.8):** it does happen. Dense ferns by the camera put two real
 > walks at 1.99 and 1.92.
+>
+> **Replaced in §1.11.** The measure here (the largest change, on raw pixels) also read a night walk
+> as standing and a lightning flash as a walk. The check is now median-based and brightness-free,
+> with the same flag, line, JSON keys and exit.
 
 Not yet tried: the key that passes the title screen, Enter on *Continue*, the gear-menu key.
 
@@ -396,15 +401,19 @@ option, not the default, and its drive step is this command.
 >   burst budgeted about 10.5 s of frames and stopped mid-sprint. It is fixed in the commit after
 >   `050fa24`: the pad sequence now counts as 17.3 s (keys: 17.0 s), and the selftest checks it.
 >
-> **Inferred:** the motion check can't judge a night scene. It works on pixel differences, and in
-> the dark those stay small whatever happens. A false `did_not_arrive` costs a rerun, as before. For
-> the kilt test, run in daylight.
+> **Inferred (at the time):** the motion check can't judge a night scene. It works on pixel
+> differences, and in the dark those stay small whatever happens. A false `did_not_arrive` costs a
+> rerun, as before. For the kilt test, run in daylight.
+>
+> **Since §1.11** the check removes brightness first, and reads these same frames as moved (4.21).
+> The hem metric (§4) still needs light.
 
 > **Not yet verified:**
 > - **A judged pad run.** That means daylight, with the turn on film.
 > - **Sprint on the stick click** (inferred from common controller layouts). The night frames can't
 >   show it.
-> - **Whether the bottom-fifth crop** keeps the foliage problem in check.
+> - ~~**Whether the bottom-fifth crop** keeps the foliage problem in check.~~ Foliage is handled by the
+>   coarse fingerprint of §1.11; the crop is only for the toasts.
 
 ### 1.10 Background input through a fake activation (live, 2026-12-03 15:37)
 
@@ -470,9 +479,129 @@ without moving the focus, so that it would keep reading the pad from behind.
 >   maintainer's back (no `SetFocus`, `AttachThreadInput` or `SetForegroundWindow`).
 > - **A flash fools the motion check.** It takes the most a moving frame differs from standing, so a
 >   single bright frame reads as motion. A sturdier check would take a median, or normalize
->   brightness first. That's a follow-up, to be re-checked on every recorded burst.
+>   brightness first. That's a follow-up, to be re-checked on every recorded burst. (Done: §1.11.)
 >
 > So background control stays open. In front, the pad works.
+
+### 1.11 A sturdier motion check (offline, 2026-12-03, evening)
+
+The check of §1.7 failed live three ways:
+- **Foliage under-read real walks:** P4 at 1.99 and P5 at 1.92 (§1.8).
+- **Night under-read a real walk and sprint:** A1 at 1.84 (§1.9).
+- **A lightning flash read as motion:** B3 of §1.10 at 22.62.
+
+All three come from how it measured. It took the maximum, it worked on raw pixel levels, and it compared fine-grained pixels.
+
+**What `motion_sample` and `motion_check` do now** (`tools/grb_drive.py`):
+- **The fingerprint.** Each frame is divided into square cells, 32 across (about 25 px at half size).
+  The fingerprint is green's mean in each cell, z-scored over the frame (mean 0, spread 1):
+  - Cells that size average out swaying grass.
+  - The z-score removes brightness and contrast, so night, dusk and a flash that only brightens the
+    picture don't count as motion.
+  - What's left is the picture's layout, which a walk or a camera turn moves.
+- **The distance.** 1 − r, where r is the Pearson correlation of two fingerprints. 0 means the same
+  layout, about 1 an unrelated one.
+- **The levels.** The reference is the stand phase's medoid: the stand frame most like the others,
+  so a flash in a few stand frames can't be the reference.
+  - `still_change` is the median stand frame's distance from it.
+  - `moving_change` is the median walk, sprint or turn frame's distance from it.
+  - They are medians, not maxima. A flash covers a few frames; a walk covers most of them.
+  - The moving phases are the hem metric's set: walk, sprint and turn, plus `move` and `run` in a
+    custom `--sequence`. It always was at run time: a later alias overrode the check's own tuple,
+    and is now gone.
+- **The rule.** It is unchanged: `ratio = moving_change / max(still_change, 0.04)`, and the run counts
+  as moved at `--min-motion` (default 2.0) or more. The floor of 0.04 is in the new units. In a calm
+  scene it sets the bar at 0.08: the median moving frame must lose 8 % of its correlation with
+  standing.
+- **Flat frames.** A frame whose cells spread less than 0.5 green levels (black, or a fade) is left
+  out. If fewer than 3 stand frames or no moving frames are left, the check fails closed: `moved`
+  false, `ratio` null, and exit 1 `did_not_arrive`. The reason then says the frames can't show
+  whether anything moved, not that GRB ignored the input.
+- **The JSON.** The `moved` step keeps its keys: `ratio`, `min_ratio`, `still_change`,
+  `moving_change`, `still_frames` and `moving_frames`. It adds three:
+  - `flat_frames`;
+  - `by_phase`, each moving phase's own median as a ratio;
+  - `why`, the line the abort reason quotes.
+
+  `still_change` and `moving_change` are now in 1 − r, not pixel levels. The exit codes and abort kinds
+  are unchanged.
+- **The cost.** 2–5 ms a frame, so under 0.6 s for a 113-frame run.
+
+**How it was chosen.** Nine fingerprints × five ways to take the levels were scored on every
+recorded run. The scoring used scratch scripts that are not in the repo.
+- With today's check, runs that moved and runs that didn't overlapped: moved down to 1.84, not-moved
+  up to 22.62.
+- This version gave the widest gap: moved 16.2 and up, not-moved 1.6 and below, before the floor
+  was tuned.
+- Fingerprints of raw pixel levels never got past a gap of ×1.4.
+
+> **Verified (offline, on the live frames; the tool's own code):** every recorded run, as the eye
+> called it.
+>
+> | Run | What happened (by eye) | Old check | New check | New, by phase |
+> | --- | --- | ---: | ---: | --- |
+> | C1b (§1.7) | keys ignored | 1.32 | 0.55 | walk 0.45, sprint 0.43, turn 0.97 |
+> | B3 (§5) | keys ignored | 1.48 | 0.38 | |
+> | B6 (§5) | keys posted to the background, ignored | 1.33 | 0.33 | |
+> | B4 (§5) | walked | 2.61 | 11.35 | |
+> | B5 (§5) | walked | 4.97 | 7.73 | |
+> | P1 (§1.8) | pad, GRB in the background, nothing | 1.12 | 0.66 | |
+> | P2 | pad, walked and turned | 5.13 | 16.47 | walk 9.47, turn 18.56 |
+> | P3 | pad, walked and turned | no call (2 stand frames) | 13.53 | its plugged frames counted as stand |
+> | P4 | pad, walked and turned, ferns | 2.75 (walk alone 1.99 live) | 7.20 | walk 4.09, turn 8.02 |
+> | P5 | pad, walked and turned, ferns | 2.39 (walk alone 1.92 live) | 12.82 | walk 10.1, turn 16.28 |
+> | B1 of §1.10 | fake activation, toast only | 0.39 | 0.03 | |
+> | B2 of §1.10 | the same, reposted | 0.42 | 0.08 | |
+> | B3 of §1.10 | the same plus focus messages, lightning | **22.62** | 0.07 | |
+> | A1 (§1.9) | pad, walked and sprinted, night | **1.84** | 4.21 | walk 1.17, sprint 5.77 |
+>
+> - **As recorded:** not-moved up to 0.66, moved from 4.21. The old check's P runs are measured over
+>   walk and turn together, with the bottom-fifth crop, so its walk-alone numbers differ from §1.8's
+>   live ones.
+> - **Under made-up stress, every run against its true answer:**
+>   - **Night:** every byte divided by 10.
+>   - **A day flash:** each byte `2v + 80`, clipped, on 3 frames in a row, or on 40 % of the moving
+>     frames.
+>   - **Night lightning:** the night version, with 3 moving frames lit back to the recorded ones.
+>   - **A stand flash:** on the last 30 % of the stand frames.
+>
+>   No miss. Not-moved runs read up to 0.95 (C1b, flashes on 40 %), and moved runs read from 4.18
+>   (A1, the same).
+> - **Where it breaks:** a flash on 60 % of the moving frames makes P1 read 2.38, a false `moved`.
+>   A median can't see through a flash that covers most of the moving frames.
+> - **End to end:** `cmd_run` replays, with GRB, the grabber, the guard and the pad stubbed:
+>   - C1b exits 1 `did_not_arrive` (0.55) with all 7 phases, also at night;
+>   - with `--min-motion 0` it exits 0;
+>   - A1 exits 0 with `moved` (4.21, or 4.23 at night);
+>   - A1 blacked out exits 1 `did_not_arrive`, "85 of 85 stand and moving frames are flat".
+> - **The selftest** (22 + 1 skip, 8 runs of 8 clean) now has synthetic scenes for each failure. On
+>   those scenes the old check fails 3 of 6:
+>   - a flash on two idle walk frames read 40.79, a false `moved`;
+>   - a flash on a stand frame hid a real walk (1.00);
+>   - a walk at night read 1.07.
+>
+>   The new check gets all six right.
+> - **A1's walk was real and ramped.** Against the stand medoid:
+>   - The picture starts to drift 0.5 s after the stick goes forward (frame 37, 3.78 s; input at 3.27 s).
+>   - It climbs to 0.14 by the end of the walk and holds at 0.15–0.16 through the stop.
+>   - It rises through the sprint to 0.31.
+>
+>   Half of the 2 s walk is that ramp, so walk alone reads 1.17. The call over walk, sprint and turn
+>   together is the gate; `by_phase` is a diagnostic.
+
+> **Inferred, not verified:**
+> - **Pitch dark.** The §1.10 runs had a mean brightness of about 2: the fingerprint there is mostly
+>   the HUD. Whether a real walk in that dark reads as moved is untested. If not, it's a false
+>   `did_not_arrive`, the safe direction. A1, dark but not black, reads fine.
+> - **A storm** whose flashes cover half the moving frames or more would read as `moved`.
+> - **A custom `--sequence` with only a short walk** may under-read at night, as A1's walk phase
+>   alone does.
+> - **A fade or a loading screen** in the moving phases, with something animated on it, could read
+>   as motion, as with the old check. Not seen live.
+> - **The tuning.** The floor (0.04) and the line (2.0) are fitted on 14 runs at a handful of spots
+>   on SylDesk. In calm scenes the bar sits at 0.08: between the not-moved runs' highest median
+>   under stress (0.035) and A1's 0.17.
+> - **The bottom-fifth crop** still applies to pad runs. Foliage no longer needs it.
 
 ## 2. Capture
 
