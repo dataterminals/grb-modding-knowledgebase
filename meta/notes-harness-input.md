@@ -20,6 +20,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
 | Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
 | Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4. In the background, nothing moved and GRB showed no toast | **verified** (live) | §1.8 |
+| …from the background, if told it's active (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted)? | **Partly.** GRB shows its "Input device connected." toast, but the character doesn't move (2 runs of 2). The cursor was never clipped | **verified** (live) | §1.10 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
@@ -41,7 +42,7 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 | Command | What it is for | Needs |
 | --- | --- | --- |
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7) | GRB in front |
-| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Not yet run live end to end** | GRB in front; ViGEmBus |
+| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live once** (A1, §1.9): all phases ran, but at night the motion check gave a false `did_not_arrive` | GRB in front; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
@@ -377,11 +378,71 @@ option, not the default, and its drive step is this command.
 > Also verified from the command line: an unknown `--input` value, and `--input pad` with `quit`,
 > both exit 2 with nothing written.
 
+> **Verified (live, SylDesk, 2026-12-03 15:34, run A1, GRB pid 50792 in front):** the whole command
+> ran on GRB.
+> - **All seven phases ran:** stand 3.23 s, walk 2.18, stop 2.02, sprint 3.04, settle 3.51, turn 1.70,
+>   settle2 2.01.
+> - **The pad** plugged in 71 ms and was unplugged at the end (`pad_unplugged: true`, XInput slots
+>   empty).
+> - **The guard** didn't trip.
+> - **The exit was 1 `did_not_arrive`** (ratio 1.84).
+>
+> **Why it read "did not move" (verified from the frames):**
+> - **It was night in-game.** The frames are nearly black, so standing changed the picture by 3.64
+>   and moving only by 6.71.
+> - **The operator moved.** The hub's eye on frames 0020 and 0100: the scene changes, and the
+>   minimap's waypoint marker moves from beside the arrow to behind it.
+> - **The turn wasn't filmed.** That was a bug in `ops_ms()`, which didn't count pad holds, so the
+>   burst budgeted about 10.5 s of frames and stopped mid-sprint. It is fixed in the commit after
+>   `050fa24`: the pad sequence now counts as 17.3 s (keys: 17.0 s), and the selftest checks it.
+>
+> **Inferred:** the motion check can't judge a night scene. It works on pixel differences, and in
+> the dark those stay small whatever happens. A false `did_not_arrive` costs a rerun, as before. For
+> the kilt test, run in daylight.
+
 > **Not yet verified:**
-> - **The whole command against GRB.** The selftest's own window doesn't pop while GRB runs, and a
->   real pad plugged now would land on a live GRB outside a granted window.
-> - **Sprint on the stick click** (inferred from common controller layouts, not checked in GRB).
+> - **A judged pad run.** That means daylight, with the turn on film.
+> - **Sprint on the stick click** (inferred from common controller layouts). The night frames can't
+>   show it.
 > - **Whether the bottom-fifth crop** keeps the foliage problem in check.
+
+### 1.10 Background input through a fake activation (live, 2026-12-03 15:37)
+
+The pad works only with GRB in front (§1.8). The idea was to tell GRB's window it was active
+without moving the focus, so that it would keep reading the pad from behind.
+
+**The setup.**
+- The hub granted the window, with a stop rule: the run stops at once and lets go if GRB clips the
+  cursor or takes the foreground.
+- GRB stayed in the background. The maintainer kept the Claude app in front, and kept Vintage Story,
+  which was also running, out of the front.
+- A scratch script posted `WM_ACTIVATEAPP(TRUE)` and `WM_ACTIVATE(WA_ACTIVE)` to GRB's window.
+- Then the pad ran stand 1.5 s, the left stick forward for 2 s, and stop 1.5 s.
+- At the end, the script posted the deactivation and unplugged the pad.
+- PrintWindow took the frames, about every 250 ms.
+
+> **Verified (live, SylDesk):**
+>
+> | Run | Posts | Walk ratio | Cursor clip | GRB in front | GRB's "Input device connected." toast |
+> | --- | ---: | ---: | --- | --- | --- |
+> | P1 (§1.8, no activation) | 0 | 1.1 | not checked | no | in 0 of 32 frames |
+> | B1 | 1 | 0.39 | the whole virtual screen, on all 21 checks | 0 of 21 checks | in 11 of 20 frames, from about 0.75 s after the first stick input |
+> | B2 | 9 (one every 0.5 s) | 0.42 | the whole virtual screen, on all 21 checks | 0 of 21 checks | the same: from frame 8–9, about 0.5–0.75 s after the first stick input |
+>
+> - **What moved.** By eye, the scene and the minimap stayed the same in B1 and B2.
+> - **The toast.** It was measured on every frame: the brightest white pixel in the toast's box. P2
+>   (in front) shows it from the first walk frame.
+> - **Safety.** The cursor was never clipped, and no release was needed. The pad was unplugged after
+>   each run.
+
+> **Inferred:**
+> - **GRB notices the pad but doesn't move.** With the fake activation, GRB's input-device layer sees
+>   the pad, so the toast appears. Gameplay movement is gated elsewhere, likely on real focus: on
+>   `GetForegroundWindow`, or on `WM_SETFOCUS` and keyboard focus.
+> - **Not tried:** adding `WM_SETFOCUS` or `WM_NCACTIVATE`. Those go beyond the messages the hub
+>   granted, so they would need a window of their own.
+>
+> So background control stays open. In front, the pad works.
 
 ## 2. Capture
 

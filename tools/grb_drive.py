@@ -3225,7 +3225,8 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        kp.pad.sent == [{"lx": 0, "ly": 32767}, {}, {"rx": 100, "ry": 0, "buttons": ["A"]}, {}] and not kp.pad_out
        and dl == "deadline" and kd.pad.sent == [{"lx": 0, "ly": 32767}, {}] and not kd.pad_out
        and nopad == EXIT_USAGE
-       and len(_motion_sample_pad(Frame(10, 10, bytes(400)))) == len(motion_sample(Frame(10, 8, bytes(320)))),
+       and len(_motion_sample_pad(Frame(10, 10, bytes(400)))) == len(motion_sample(Frame(10, 8, bytes(320))))
+       and abs(ops_ms(seq([KILT_MOTION_PAD], "pad")) - ops_ms(seq([KILT_MOTION]))) < 1500,   # frames cover it all
        sent=kp.pad.sent, abort=dl, abort_sent=kd.pad.sent)
 
     class _Grab:                                   # dry burst: no window, no input, no capture
@@ -3555,6 +3556,8 @@ def ops_ms(ops):
             ms += op[1]
         elif op[0] in ("keys", "vkey"):
             ms += op[-1] + 50
+        elif op[0] == "pad":                       # hold, the neutral report, 30 ms
+            ms += op[-1] + 40
         elif op[0] == "mouse":
             ms += 10 * max(1, max(abs(op[1]), abs(op[2])) // 40)
         elif op[0] in ("click", "wheel"):
