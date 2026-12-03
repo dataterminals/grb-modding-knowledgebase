@@ -8903,3 +8903,103 @@ named, and the community's claims sorted into verified, field-reported and wrong
 `reference/community-tutorials.md` (four rows absorbed, inventory and next picks trimmed);
 `meta/coverage-map.md` (G5 and its ranking row); `meta/next-session.md` (lane 1 checks 6 and 7
 only); this entry. The scratch scripts and the zip stay in the session's scratch folder.
+
+## Entry — 2026-12-03 — Headless ATK repack (harness layer 4): ATK's own engine without the GUI, every differing byte explained, and a structural compare
+
+**Question.** Every in-game test starts with the maintainer repacking in ATK's GUI. Can the
+harness do that step from a command line, through ATK 1.3.1's own code, on copies, without ATK
+writing anywhere it shouldn't? And since ATK's repack isn't byte-reproducible, how does a harness
+tell that a repack came out right?
+
+**Method (SylDesk, copies only, no ATK GUI, no game launch).**
+- **Loading ATK.** `AnvilToolkit.dll` was loaded through `atk_bridge.start()`/`arm()`
+  (pythonnet). ATK's own `ForgeFile.Deserialize` and `ForgeFile.Serialize` were called by
+  reflection, the methods the GUI's Unpack and Repack call. The headless settings were set in
+  memory and never saved. Oodle came from a hash-checked scratch copy of the game's DLL.
+- **Inputs.** Scratch copies of the vanilla `DataPC_patch_01` and `Bootstrap_Split` patch forges
+  from `D:\GRB_Backups\2026-11-30_lane2a\live_backup\`, hash-checked. The S1 put-in was done into
+  copies of the unpack folders, as the lane 2A README does it.
+- **The answer key.** The maintainer's two GUI repacks in `S1_repacked\`.
+- **Byte diff.** A scratch differ classified each differing byte by where it sits in the answer
+  key's layout. ATK's decompiled source (`ilspycmd`: `ForgeFile`, `FileSet`, `ForgeEntry`,
+  `DataFile.CreateForgeEntry`, `CRC64`, `OodleDllResolver`) explained each class of difference.
+- **The ATK folder.** Snapshotted before and after: names, sizes and write times. ATK's
+  `user.config` and `%LOCALAPPDATA%` were checked too.
+- **The tool.** The result is [`tools/atk_repack.py`](../tools/atk_repack.py). It is built to the
+  harness contract v1 (`meta/test-harness.md` §10 on branch `test-harness`) and was run the way
+  the orchestrator would call it.
+
+### VERIFIED (tool output on copies)
+- **Headless unpack.** IN SYNC, 2,409 and 115 entries. The PrefetchInfo hashes match the lane 2A
+  README.
+- **Headless repack of the S1 folders.** IN SYNC, 2,411 and 117 entries. `prefetch_inspect` shows
+  both kilt records `[040000]` in both forges, and the sizes equal the GUI's to the byte.
+- **Three things differ from the GUI's forges, and nothing else:**
+  - each record's `TimeStamp`: the repack time, one value per run;
+  - each record's `UMACHash`: ATK's CRC64 of the file's absolute path, `FullName + "\" + name`,
+    ASCII, case-exact;
+  - in `Bootstrap_Split`, the order of the three files numbered `1_-_`. ATK sorts on that number
+    after a parallel listing, so ties land in varying order: 1 run in 7 differed.
+
+  `DataPC_patch_01` differs in 23,975 bytes (UMACHash 19,153, TimeStamp 4,822).
+  `Bootstrap_Split` differs in 302,019, almost all of it the swapped kilt and hair entries.
+  135 UMACHash bytes agree by chance: the CRC is affine, and the 81 name lengths give one XOR value
+  each.
+- **Fed the three inputs, ATK's engine gives the GUI's bytes.** The "pinned" engine is ATK's own
+  `CreateForgeEntry` and private `Serialize27`. Fed the GUI's timestamp, its path
+  (`…\Ghost Recon Breakpoint\Extracted\<forge>`) and its tie order, it gave both `S1_repacked`
+  forges byte-identical: `69B41D46…5BA5` and `EBAFF45E…7AB4`.
+- **ATK's backup is an unpack step.** `Deserialize` copies the forge once into
+  `<forge's folder>\Backups\`. A control run with `CreateBackups` on proved the location.
+  `Serialize` makes no backup. With the switch off in memory, nothing was written into
+  `E:\Anvil Toolkit\` (138 entries unchanged), nor into `user.config` or `%LOCALAPPDATA%`.
+- **ATK's Oodle loader isn't thread-safe.** A cold repack of the 2,411-file folder failed with "A
+  resolver is already set for the assembly": `Serialize` reads in parallel chunks, and two chunks
+  raced in `OodleDllResolver`. Loading Oodle once up front fixed it.
+- **Headless ATK reads its compiled-in defaults,** not the GUI's `Settings.xml`. That file has
+  `EnableCompression = False` and `CompressionRatio = 0`, and it was saved 25 minutes before the
+  S1 GUI repack. A forge repack copies containers verbatim, so neither setting touches it.
+- **ATK's index constants.** `ForgeEntry`'s info record (192 bytes) holds, after `Name`:
+  `SCCStatusData` `+172`, `MetaFileKey` `+176`, `SCCStatusAttributes` `+184`, `IsHidden` `+188`.
+  - Every record of every ATK-built forge here has `2, 2, 1`: the GUI's and ours, seven forges'
+    worth.
+  - Every record of both vanilla patch forges has `4, 4, 0`.
+  - The two int32s at `+28`/`+32`, which ATK discards on read, are the next and previous
+    positions. Ubisoft ends the chain with `-1`; ATK writes the count.
+- **`compare`, the harness's check.** It matches entries by ID and checks name, type, length,
+  data SHA-256, the info bytes apart from the run and position fields, the header and the size.
+  - Our default-engine forges are equivalent to `S1_repacked`. `DataPC_patch_01` is identical
+    except for the run fields.
+  - `Bootstrap_Split` is equivalent with the order ignored, and not equivalent under
+    `--strict-order`.
+  - The pinned forges are byte-identical.
+  - Vanilla against `S1_repacked` is not equivalent: 2 records missing, the PrefetchInfo changed,
+    and all 2,408 shared records flagged under `index_fields` at `+172/+184/+188`.
+- **The guards.** An output inside the install or ATK's folder gives exit 5, checked against the
+  real install path. An `--out` outside `--run-dir` gives exit 2. A `--max-seconds` timeout gives
+  exit 1 and names the `.partial` it left.
+- **The selftest.** 20 checks on a synthetic raw-block forge, all pass, with no game data and no
+  Oodle needed.
+- **Memory.** Peaks of 182–243 MB commit for the 832 MB forge, under the contract's 1.5 GB cap.
+
+### INFERRED
+- The game ignores `UMACHash`, `TimeStamp`, `IsHidden` and the SCC status fields. ATK rewrites
+  them all, and modded forges load. Not isolated.
+- The game doesn't care about entry order within a forge, since identity is the ID. Not tested in
+  game.
+- The GUI can hit the Oodle race too, when a big repack is the first Oodle use after ATK starts. A
+  retry would pass.
+
+### Open, for the maintainer (written down, not decided)
+The notes page lists seven decision points. Among them:
+- whether a harness may ever write a live forge (today: never, no override);
+- which engine the harness uses;
+- how put-in files are numbered, so the tie order is determined;
+- the GUI's compression settings;
+- how strict the harness's check is.
+
+### Files
+[`tools/atk_repack.py`](../tools/atk_repack.py) (new) and
+[`meta/notes-harness-repack.md`](notes-harness-repack.md) (new), with the method, the byte-diff
+tables, the backup control and the decision points; this entry. `tools/atk_bridge.py` is
+unchanged. Scratch scripts and forges stay in the session's scratch folder.
