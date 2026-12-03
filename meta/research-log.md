@@ -9015,3 +9015,52 @@ The hub was told at once. Since then:
 - This entry.
 - In the shared session notes, outside the repo: the WGC header checker and its table, the three
   draft menu paths, the live checklist, the UI research, and the hem stress kit.
+
+### Addendum, same day: the live window (SylDesk, 13:43–14:00)
+
+The hub granted layer 2's window, and the maintainer said yes to input. The setup:
+- GRB pid 55120 (DX11, windowed), with a female operator in the Tactical Kilt.
+- The maintainer sat at the machine, hands off.
+- Layer 3's memory probe ran beside the kilt-motion attempts, on cues.
+
+The per-run table is in [`notes-harness-input.md`](notes-harness-input.md) §5.
+
+**VERIFIED (live).**
+- **Capture.** DXGI duplication, BitBlt and PrintWindow all read GRB, also while it is in the
+  background, and a background GRB keeps rendering. PrintWindow is not black on this DX11 window.
+- **Quit.** `WM_CLOSE` (`run --script quit`) closed GRB 3.0 s after the post. There was no dialog,
+  so no confirm key is needed.
+- **Input is unreliable.** GRB acted on injected input in only 2 runs out of 6, even though each run
+  checked, before every event, that GRB's window was in front.
+  - Scan-code W walked the operator twice.
+  - Four runs had no effect at all: scan-code and virtual-key Esc, W, Shift+W and mouse moves.
+  - Esc never opened a menu.
+  - In the failed `kilt-motion` run, layer 3's buffer was flat too (ratio 0.859–0.865 for 40 s).
+    So two independent readers saw no motion.
+- **A background GRB takes no input.** `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing.
+  `SendInput` reaches only the window in front, by design. With Windows-level input, nothing drives
+  GRB unless it is in front.
+- **A guard bug, found live and fixed (`b97a288`).** The guard thread read `msg.hwnd` on its 1 s
+  re-hook timer, but ctypes names the field `hWnd`, so the thread died on its first tick. The input
+  side saw `guard_lost` and sent nothing, as designed.
+- **The guard otherwise worked.** It handed control back twice on the maintainer's real mouse, and
+  the maintainer confirmed both were their own.
+
+**INFERRED.**
+- **What separates the working runs is unknown.**
+  - Not the focus route: B1–B3 used `--take-focus`, but C1b failed without it.
+  - Not a fresh click: one success came right after a click, the other with none, and C1b failed
+    about 20 s after a click.
+  - Candidates: an internal GRB state (the last input device, a UI layer).
+- **For the harness,** scripted motion needs a route that works without focus. The maintainer does
+  not want to keep GRB in front for the harness. The candidates are a virtual XInput pad (a driver
+  install, untested), the harness owning the machine while nobody is at it, or self-paced human
+  motion with layer 3's probe. That choice belongs to the maintainer and the hub.
+- `run --script kilt-motion` exits 0 when its sequence was sent, whether or not GRB acted on it.
+
+**Not run:**
+- The two remaining kilt-motion runs, and with them the vanilla hem baseline.
+- The selftest's window round, WGC, and the draft menu paths.
+
+**Also today:** `d4c547b` added wall-clock `phases` (epoch start and end per phase) to
+`kilt-motion`'s run JSON, so the orchestrator can line them up with layer 3's samples.

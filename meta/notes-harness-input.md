@@ -17,11 +17,13 @@ install was written. The offline parts ran against a test window of the tool's o
 | Do `SendInput` scan codes reach a DirectInput 8 keyboard? | Yes: down and up, all six keys tried, arrows included | **verified offline** | selftest: `IDirectInputDevice8::GetDeviceState` in a second process |
 | …raw input (`WM_INPUT`)? | Yes. `MakeCode` = the scan code, `RI_KEY_E0` set for the E0 keys, `hDevice` = 0, `ExtraInformation` = our `dwExtraInfo` | **verified offline** | selftest |
 | …`WM_KEYDOWN`? | Yes, with the scan code and the extended bit in `lParam` | **verified offline** | selftest |
-| Does GRB itself act on them? | *pending the live window* | — | — |
+| Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
+| Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
-| Which capture works on GRB? | DXGI duplication, BitBlt and PrintWindow all read a test window exactly, 15–20 ms a frame. On GRB: *pending* | offline verified, GRB pending | selftest |
+| Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
+| Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
-| Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration* | **inferred** for GRB | §4.2 |
+| Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration*, since no vanilla motion burst landed (§5) | **inferred** for GRB | §4.2 |
 
 ## How the harness calls it (contract v1)
 
@@ -37,8 +39,8 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 
 | Command | What it is for | Needs |
 | --- | --- | --- |
-| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict | GRB in front |
-| `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Untested on GRB**: until the live window, the harness keeps the maintainer quitting as the fallback | nothing in front |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. **Exit 0 means the sequence was sent, not that GRB acted on it** (§5, run C1b) | GRB in front |
+| `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
@@ -184,11 +186,43 @@ Collected by two subagents. Nothing here has been checked in the game yet.
 > **Inferred:** with no anti-cheat installed, nothing in the game is placed to treat injected input
 > differently. Whether GRB acts on it at all is the live question in §1.7.
 
-### 1.7 In GRB — *pending the live window*
+### 1.7 In GRB (live, 2026-12-03)
 
-*To be filled from the granted window:* scan-code Esc vs virtual-key-only Esc; the key that passes
-the title screen; Enter on *Continue*; W held, Shift+W, stop; the gear-menu key; what a lost focus
-does mid-script.
+> **Verified (live, SylDesk):** injected input reaches GRB only some of the time. Every run below
+> checked, before each event, that GRB's window was in front.
+>
+> - **Moved:** scan-code W moved the character twice (B4 and B5 in §5).
+> - **No effect:** four runs did nothing at all (B1–B3, C1b): scan-code and virtual-key Esc, W, Shift+W
+>   and mouse moves.
+> - **Esc** never opened a menu, as a scan code or as a virtual key.
+> - **Cross-check:** in C1b, layer 3's memory probe read the cloth buffer through the same seconds
+>   and saw no motion either. The frames are not hiding a move.
+
+> **Verified (live):** a GRB in the background takes no input from its message queue.
+> `WM_KEYDOWN`/`WM_KEYUP` for W, posted to its window for 1.5 s, moved nothing. And `SendInput` goes
+> only to the window in front, by design. So with Windows-level input, nothing drives GRB unless it is
+> in front.
+
+> **Inferred:**
+> - **Not the focus route.** B1–B3 took focus with `--take-focus`, but C1b failed without it.
+> - **Not a fresh activation.** B4 worked about 1 s after the maintainer's own title-bar click, but B5
+>   worked with no click at all, and C1b failed about 20 s after one.
+> - **Not the cursor.** It sat inside GRB's picture during B5. Its position during C1b wasn't recorded.
+> - **Still unknown.** GRB may gate keyboard input on an internal state, such as the last input device
+>   or a UI layer.
+>
+> Untested: how GRB reads the keyboard (raw input, DirectInput or other). The scan-code and VK runs
+> failed and succeeded alike, so the numbering isn't the problem.
+
+**What this means for the harness.** The maintainer does not want to keep GRB in front for the
+harness. So scripted input needs another route. The candidates, each a decision for the maintainer
+and the hub:
+- **A virtual XInput pad** (ViGEmBus). A pad is polled rather than routed by focus, so GRB *might*
+  read it in the background. Untested, and it means a driver install.
+- **The harness owning the machine** for the ~30 s of a run, with nobody at it.
+- **Self-paced human motion** with layer 3's probe, which has worked.
+
+Not yet tried: the key that passes the title screen, Enter on *Continue*, the gear-menu key.
 
 ## 2. Capture
 
@@ -241,8 +275,10 @@ dispatcher, and a client-area crop on the GPU.
 > the primary 1920×1080 monitor. The process is `GRB.exe` (the DX11 exe), not elevated, so there is no
 > UIPI barrier between it and an unelevated harness.
 
-*On GRB — pending:* which method returns frames, whether PrintWindow sees anything but black (DX11
-flip-model swap chains often defeat it), and whether a background GRB still updates.
+> **Verified (live, 2026-12-03, run A):** all three methods read GRB, each five frames at 200 ms,
+> half size, with GRB in the background. None was blank, and none repeated a frame: a background GRB
+> keeps rendering. PrintWindow is not black on this DX11 window. DXGI reads the screen, so it sees
+> GRB only where nothing covers it. BitBlt and PrintWindow read the window itself.
 
 ## 3. Which screen is this? (`ref`, `where`, `run`)
 
@@ -403,7 +439,37 @@ motion blur or TAA, and lighting as a simple gain. The first live vanilla bursts
 
 ## 5. Live window log
 
-*Pending: the hub's window.*
+**The window.** 2026-12-03, 13:43–14:00, SylDesk, granted by the hub with the maintainer's yes to
+input.
+- **The game:** GRB pid 55120 (DX11, windowed, 1584×861 client). A female operator in the Tactical
+  Kilt, third person, in a jungle spot.
+- **The maintainer** sat at the machine, hands off except where noted.
+- **Frames** were at half size. Change is the mean absolute difference of a pixel sample (0–255)
+  against the burst's first frame. A standing burst sits at about 8–12; a walk climbs to 29–41.
+
+| Run | Time | Sent | GRB in front? | Result |
+| --- | --- | --- | --- | --- |
+| A | 13:43 | nothing: 5 frames each with `dxgi`, `bitblt`, `printwindow` | no | All three read GRB, with no repeats |
+| B1, first try | 13:44 | nothing | taken | The guard thread died on its first 1 s re-hook tick: it read `msg.hwnd`, but ctypes names the field `hWnd`. The input side saw `guard_lost` and refused. Fixed in `b97a288`; a hooks-only check then held, with 3 re-hooks in 3.6 s |
+| B1 | 13:45 | scan-code Esc ×2 (60 ms taps) | yes, taken | No menu. At 4.4 s the guard handed control back on real mouse moves (the maintainer tabbing out) |
+| B2 | 13:48 | vk:Esc (120 ms) | yes, taken | No menu. The guard handed back at 2.7 s (the maintainer again) |
+| B3 | 13:50 | W 1.5 s, Shift+W 2 s, mouse +300/−300 | yes, taken | No movement and no camera turn: change ≤ 10.6 |
+| B4 | 13:52 | W 1.5 s, about 1 s after the maintainer's own click on the title bar | yes, clicked | **Walked**: change up to 29 |
+| C1 | 13:53 | nothing: GRB not in front within 60 s, exit 5 `not_in_front` | no | Layer 3 sampled a standing operator |
+| C1b | 13:55 | the full `kilt-motion`, about 20 s after a title-bar click | yes | **No movement**: change ≤ 15. Layer 3's buffer was flat for 40 s (ratio 0.859–0.865) |
+| B5 | 13:57 | W 1.2 s, no click, cursor inside GRB's picture | yes | **Walked**: change up to 41 |
+| B6 | 13:58 | `WM_KEYDOWN`/`WM_KEYUP` W posted to the window for 1.5 s; PrintWindow frames | no | No movement: change ≤ 10 |
+| Q | 14:00 | `run --script quit --wait-exit 90`: `WM_CLOSE` | no | GRB exited after 3.0 s, with no dialog |
+
+**Not run:**
+- C2 and C3, and with them the vanilla hem baseline: it needs motion that lands.
+- The selftest's window round, WGC, and the draft menu paths.
+
+**The guard.** It did what it is for. Twice it handed control back on a real hand at the mouse, and
+it never let an event out while its hooks were down.
+
+**The frames** stayed outside the repo (in the session's scratch space). Layer 3's two samples are in
+its own notes.
 
 ## 6. A slip to record
 
