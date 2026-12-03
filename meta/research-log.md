@@ -8361,3 +8361,105 @@ repacked or launched. Write-up: [`toolkit-census.md`](toolkit-census.md) (what w
 ### Files
 `meta/toolkit-census.md`, `meta/toolkit-design.md`, and this entry. Nothing in `tools/`, `docs/` or
 `next-session.md` was edited. The decompile stays in the session's scratch folder.
+
+## Entry — 2026-12-03 — A test harness for "repack, launch, look": how GRB launches on SylDesk, and a watcher that sorts the outcome
+
+**Trigger:** the FTC hub's card. Turn the keyboard tests into runs the hub can start with the
+maintainer's yes. Layer 1 (watch the launch) is built; layer 2 (input) and layer 3 (a memory probe)
+are designs; layer 4 (repacking without the GUI) lists options. Write-up:
+[`test-harness.md`](test-harness.md). Tool:
+[`../tools/grb_launch_watch.py`](../tools/grb_launch_watch.py).
+
+**Nothing was launched, repacked or written to the install.** Every install read was a file or
+registry read on SylDesk. ATK was open throughout, so no forge was hashed or read.
+
+### VERIFIED — files read on SylDesk
+- **IDs and exes.** Steam app **2231380**, Ubisoft product **62412**. `GRB.exe` (DX11) and
+  `GRB_vulkan.exe` were both rewritten by Steam on 2026-10-08.
+  - The manifest reads buildid `25349072` and `AutoUpdateBehavior 0`.
+  - The build string `ChangeList:7793716` is still at `0x50A8F90` of `GRB.exe` (a 200-byte read).
+- **The launch is a hand-off, and Ubisoft Connect's log names the game's pid.** `launcher_log.txt`
+  logs each run as:
+
+  ```
+  Game with process id N connected
+  has been started with product id 62412
+  disconnected
+  ```
+
+  It holds 81 launches. `api_r1_log.txt` gains one line per launch, stamped with the same pid. This
+  matches the two-`GRB.exe` pattern logged 2026-10-10 (second).
+- **The game's window classes are fixed.** From `ReShade.log`:
+  - `ScimitarSplashScreenWindow`, then `ScimitarEngineWindowClass`, 8 s apart;
+  - then a **windowed** D3D11 swap chain at 1584×861, `SwapEffect 0`, `BufferCount 1`.
+- **Window settings.** `GRB.ini` is in the OneDrive-redirected Documents folder: `WindowMode=0`,
+  1584×861, `BackgroundFpsLimit=20`. `GRB-SylG5.ini` next to it is `WindowMode=1` at 1920×1080.
+- **ReShade 6.6.2 runs in the game as `dxgi.dll`.** It hooks DirectInput 8.
+  - `KeyScreenshot=44` (PrintScreen) with `SavePath=.\`, so a ReShade screenshot lands in the install
+    folder. The harness never presses it.
+  - `KeyOverlay=36` (Home).
+- **Crash evidence and where it goes:**
+  - `<install>\graphicstatedump.txt` (rewritten by a crash; last 2026-10-10 13:45);
+  - `<install>\logs\client_crash_reporter.txt`, pointing at `%TEMP%\Ubisoft\Exception_*.breport`;
+  - no GRB dump in `%LOCALAPPDATA%\CrashDumps`, and no WER `LocalDumps` key for it.
+- **A one-byte `BOOT` file** (`0x01`) in `Documents\My Games\Ghost Recon Breakpoint`. Its meaning is
+  unknown; the watcher records it before and after a run.
+- **Default bindings use DirectInput scan codes.** `DefaultBindings.map` maps W/A/S/D = 17/30/31/32
+  and Esc = 1. So synthetic keys would have to be `KEYEVENTF_SCANCODE` events.
+
+### VERIFIED — the watcher, by its selftest (33 checks, SylDesk)
+Stand-in processes register both window classes and act out each case:
+- menu;
+- world;
+- splash hang: killed by PID, a pinned take-out run, the end check run;
+- not responding;
+- a frozen picture;
+- a `0xC0000005` crash;
+- a hand-off to a child process.
+
+Also checked:
+- the PNG writer, the change measure and reference matching;
+- runbook-block extraction, including fences indented in list items;
+- pin refusal after an edit;
+- the log tail across rotation;
+- the guards.
+
+`probe` ran read-only against the real install and launcher. It found the build string, the window
+mode, and ATK running.
+
+### COMMUNITY-REPORTED (web, 2026-12-03)
+- **No offline mode.** GRB needs Ubisoft's servers even solo. An unattended run needs Ubisoft Connect
+  signed in.
+- **Steam offers a DX11/Vulkan picker at launch.** `-dx11` is reported not to work, so a `steam://`
+  launch would wait on the picker unless the launch option forces one exe.
+
+### INFERRED, untested
+- `PrintWindow(PW_RENDERFULLCONTENT)` captures the windowed DX11 swap chain.
+- Starting `GRB.exe` directly ends in the same two-process pattern.
+- What `WindowMode=0` means (windowed is inferred from the swap chain), and what `-popupwindow` does.
+  One SylDesk Steam account sets `-popupwindow` for 2231380.
+- Past runs set the hang thresholds, and they overlap in one place: the menu (568 MB read) and the
+  34 % boot stall (611 MB) look the same by read volume. So a first settle is labelled `menu?`
+  until a labelled screenshot confirms it.
+
+### Built
+- `tools/grb_launch_watch.py`: `--selftest`, `probe`, `watch`, `hook show|pin`, `check`, `ref add`.
+  It writes a run folder outside the install and the repo: `report.md`, `report.json`, samples,
+  PNGs.
+- Hooks for lane 2A and lane 4: `tools/harness/lane2a.hooks.json` and `lane4.hooks.json`.
+  - Each hook is the runbook's own take-out block, extracted at run time and pinned by SHA-256.
+  - The launch and end checks repeat the runbooks' IN SYNC and hash checks.
+
+### Not done / open
+- **Never run against the game.** Real capture, real thresholds, `--launch`, the kill and the
+  take-out on the install are untested.
+- **The `check` commands were not run on the real forges.** They need an announced window, and ATK
+  was open.
+- Layer 2 recon needs a granted window with the maintainer present (`test-harness.md` §4). Layer 3 is
+  a design waiting on lane 5's CE recon. Layer 4 is the maintainer's choice; the recommendation is
+  (c) now, then (b) with the harness as the forge writer's P3 rig.
+
+### Files
+`meta/test-harness.md`, `tools/grb_launch_watch.py`, `tools/harness/lane2a.hooks.json`,
+`tools/harness/lane4.hooks.json`, `tools/README.md` (a table row, the install-write note, a section),
+and this entry.

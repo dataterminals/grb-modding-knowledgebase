@@ -10,6 +10,9 @@ the sections below walk through most of them.
   None of them repacks a forge. Don't point one at live game files ([`../CLAUDE.md`](../CLAUDE.md)).
 - **`tbf_patch.py apply` is the one exception:** it patches the install's terrain `.tbf` files, and
   it refuses to run without a verified backup.
+- **`grb_launch_watch.py` runs the game rather than writing it.** It can launch GRB, kill it on a
+  hang, and run a lane's take-out, which writes the install, but only with `--granted` (the hub's
+  window and the maintainer's yes). The take-out is the lane's own runbook block, pinned by SHA-256.
 
 | Tool | Area | Role | What it does |
 | --- | --- | --- | --- |
@@ -46,6 +49,7 @@ the sections below walk through most of them.
 | [`tbf_read.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | read | Reads and re-encodes terrain `.tbf` files, both games |
 | [`tbf_patch.py`](#️-tbf_patchpy--lay-wildlands-terrain-into-breakpoints-as-a-reversible-patch) | Wildlands, lane 6 | write ⚠️ | Lays Wildlands terrain into GRB's `.tbf` heights; `apply` patches the install, behind a backup check |
 | [`grw_cell.py`](#-grw_cellpy--transplant-whole-wildlands-cells-into-a-breakpoint-cell) | Wildlands, lane 6 | write | Assembles a Wildlands cell transplant into a GRB cell, as files for an ATK unpack folder |
+| [`grb_launch_watch.py`](#-grb_launch_watchpy--launch-grb-watch-it-load-sort-the-outcome) | the running game, test harness | run ⚠️ | Launches or attaches to GRB, follows the Steam → Ubisoft Connect hand-off, screenshots the window, and sorts the outcome (splash, menu, world, hang, crash). On a hang it kills the game and runs the lane's pinned take-out |
 
 The poncho rebind ([`../meta/project-goal.md`](../meta/project-goal.md)) runs through five of them:
 `clothmap` → `clothbind` → `clothwrap --pack` on the cloth route, and `reflex3_write` →
@@ -1460,6 +1464,62 @@ from a small built-in encoder, each block's check Adler-32 seeded 0 over the com
 Every block is round-tripped through `prefetch_inspect`'s decoder before anything is written. Drop
 the output file over the unpacked `<N>_-_PrefetchingFileInfos.PrefetchInfo` (back it up first) and
 repack with ATK, after a verified backup of the live forge (ATK's `Backups\` is not a restore point on a modded install: it holds the oldest copy ATK ever made). Writes only the `-o` file.
+
+---
+
+## 🎬 `grb_launch_watch.py` — launch GRB, watch it load, sort the outcome
+
+Layer 1 of the test harness ([`../meta/test-harness.md`](../meta/test-harness.md)). The KB's
+in-game tests have been "repack, launch, look", with the maintainer watching every second. This
+watches instead, and writes a report. Stdlib plus ctypes, Windows only. It never reads the game's
+memory, never injects, and never sends input.
+
+```
+python grb_launch_watch.py --selftest          # no game needed: stand-in processes, ~30 s
+python grb_launch_watch.py probe               # read-only: install, build string, window mode, what's running
+python grb_launch_watch.py watch --label calibration          # attach: you click Play, it watches
+python grb_launch_watch.py watch --label S1a --launch steam --granted "hub window <time>, maintainer yes" ^
+       --kill-on-hang --hooks harness\lane2a.hooks.json --refs refs.json
+```
+
+**What it reads, all from outside the game:**
+- the process: alive, exit code, CPU, working set, bytes read. It follows Steam's short-lived
+  `GRB.exe` to the second one Ubisoft Connect starts.
+- the window classes: `ScimitarSplashScreenWindow`, then `ScimitarEngineWindowClass`. Also whether a
+  window is responding.
+- screenshots: PNGs into the run folder.
+- the lines Ubisoft Connect's log gains during the run.
+- crash files that appear.
+
+**What it reports.** The furthest phase reached: `splash → boot → menu? → loading → world?`. Then the
+outcome:
+- `reached`;
+- `exited`;
+- `crash`;
+- `hang`, with its rule: `splash-timeout`, `not-responding`, `frozen`, `stall-on-ref`,
+  `boot-timeout` or `load-timeout`;
+- `no-process`.
+
+The `?` phases are read-volume guesses: on SylDesk the menu and a 34 % boot stall read almost the
+same. Label a screenshot with `ref add` and later runs drop the `?`.
+
+**Hooks.** [`harness/lane2a.hooks.json`](harness/lane2a.hooks.json) and
+[`harness/lane4.hooks.json`](harness/lane4.hooks.json) point at each lane's own take-out block in its
+runbook, pinned by SHA-256, plus the IN SYNC and hash checks the runbook runs by hand.
+- `hook show` prints exactly what would run.
+- `check <hooks> launch|end` runs the checks alone.
+- An edited runbook block makes the hook refuse until it is re-pinned.
+
+**Guards:**
+- no launch, kill or hook without `--granted`;
+- no launch while ATK runs;
+- the game is killed by image name, anything else only by PID;
+- run folders go to `%LOCALAPPDATA%\grb_harness\runs\` and are refused inside the install or the
+  repo.
+
+**Status (2026-12-03):** selftest 33/33. `probe` ran read-only on SylDesk. **Never run against the
+game yet.** The first run planned is a vanilla calibration run
+([`../meta/test-harness.md` §9](../meta/test-harness.md#9-next-in-order)).
 
 ---
 
