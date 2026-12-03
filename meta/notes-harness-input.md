@@ -4,8 +4,8 @@ Working notes for layer 2 of the test harness: how a script can press keys in GR
 frames, tell which screen it is on, and turn a burst of frames into a number for the lane 2A kilt
 test ([STEP 1](next-session.md#step-1--the-prerequisite-fork-still-un-run): does a kilt cloth with
 reversed gravity make the hem ride up?). The tool is [`tools/grb_drive.py`](../tools/grb_drive.py);
-its docstring has the full usage. The harness design page, `meta/test-harness.md`, belongs to layer 1
-(branch `test-harness`) and is not edited here. Its §4 recon plan is what the live part below follows.
+its docstring has the full usage. The harness design page, [`test-harness.md`](test-harness.md), belongs to layer 1
+and is not edited here. Its §4 recon plan is what the live part below follows.
 
 Everything was done on **SylDesk** (Windows 11 Pro 26200, GRB on `H:`, Python 3.13). Nothing in the
 install was written. The offline parts ran against a test window of the tool's own.
@@ -28,8 +28,7 @@ install was written. The offline parts ran against a test window of the tool's o
 
 ## How the harness calls it (contract v1)
 
-The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harness.md` §10.1 (branch
-`test-harness`):
+The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md`](test-harness.md) §10.1:
 
 - stdout carries one JSON object, printed last, with `tool`, `cmd`, `contract`, `ok`, `error`, `pid`,
   `run_dir` and `granted`. Everything else goes to stderr.

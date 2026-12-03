@@ -544,15 +544,15 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 From 2026-12-03 each layer has its own session and branch. This page stays the overall design, and
 each layer keeps its own notes page:
 
-| Layer | Tool | Notes page | Merged? |
+| Layer | Tool | Notes page | Merged |
 | --- | --- | --- | --- |
-| 1, launch and watch | `tools/grb_launch_watch.py` | this page, §1–§3 | this branch |
-| orchestrator | `tools/grb_harness.py` | this page, §11 | this branch |
-| 2, input, frame capture, hem-motion metric | `tools/grb_drive.py` | `meta/notes-harness-input.md` | not yet |
-| 3, read-only memory probe for the kilt | `tools/grb_memprobe.py` | `meta/notes-harness-memory.md` | not yet |
-| 4, headless ATK repack on copies | `tools/atk_repack.py` | `meta/notes-harness-repack.md` | not yet |
+| 1, launch and watch | `tools/grb_launch_watch.py` | this page, §1–§3 | 2026-12-03 |
+| orchestrator | `tools/grb_harness.py` | this page, §11 | 2026-12-03 |
+| 2, input, frame capture, hem-motion metric | `tools/grb_drive.py` | [`notes-harness-input.md`](notes-harness-input.md) | 2026-12-03 |
+| 3, read-only memory probe for the kilt | `tools/grb_memprobe.py` | [`notes-harness-memory.md`](notes-harness-memory.md) | 2026-12-03 |
+| 4, headless ATK repack on copies | `tools/atk_repack.py` | [`notes-harness-repack.md`](notes-harness-repack.md) | 2026-12-03 |
 
-The notes pages and tools of layers 2–4 land with their own branches. §4–§6 above were this page's
+The notes pages and tools of layers 2–4 landed with their own branches, all merged on 2026-12-03. §4–§6 above were this page's
 first sketches; where a notes page disagrees, the notes page wins.
 
 ### 10.1 Every tool

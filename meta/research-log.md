@@ -8906,7 +8906,7 @@ only); this entry. The scratch scripts and the zip stay in the session's scratch
 
 ---
 
-## Entry — 2026-12-03 — A test harness for "repack, launch, look": how GRB launches on SylDesk, and a watcher that sorts the outcome
+## Entry — 2026-12-03 (fourth) — A test harness for "repack, launch, look": how GRB launches on SylDesk, and a watcher that sorts the outcome
 
 **Trigger:** the FTC hub's card. Turn the keyboard tests into runs the hub can start with the
 maintainer's yes. Layer 1 (watch the launch) is built; layer 2 (input) and layer 3 (a memory probe)
@@ -9008,7 +9008,7 @@ mode, and ATK running.
 `tools/harness/lane4.hooks.json`, and this entry. A `tools/README.md` row and section were written,
 then withdrawn later the same day: the hub adds README rows at merge (next entry).
 
-## Entry — 2026-12-03 — The harness splits into four layers: the interface contract, S1's put-in as a hook, and an orchestrator
+## Entry — 2026-12-03 (fifth) — The harness splits into four layers: the interface contract, S1's put-in as a hook, and an orchestrator
 
 **Trigger:** two hub messages after the entry above.
 1. The first test the harness exists for is **lane 2A S1a**. The maintainer wants the harness finished
@@ -9194,7 +9194,7 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
 
 ---
 
-## Entry — 2026-12-03 — Headless ATK repack (harness layer 4): ATK's own engine without the GUI, every differing byte explained, and a structural compare
+## Entry — 2026-12-03 (sixth) — Headless ATK repack (harness layer 4): ATK's own engine without the GUI, every differing byte explained, and a structural compare
 
 **Question.** Every in-game test starts with the maintainer repacking in ATK's GUI. Can the
 harness do that step from a command line, through ATK 1.3.1's own code, on copies, without ATK
@@ -9317,7 +9317,7 @@ unchanged. Scratch scripts and forges stay in the session's scratch folder.
 
 ---
 
-## Entry — 2026-12-03 — The harness memory probe: the kilt's particle buffer read live, and the cloth-instance object behind it
+## Entry — 2026-12-03 (seventh) — The harness memory probe: the kilt's particle buffer read live, and the cloth-instance object behind it
 
 **Question.** The in-game test harness (layer 3) needs STEP 1's outcome as a number, not a
 judgement by eye. Can a read-only probe find the worn Tactical Kilt's cloth particles in the
@@ -9453,7 +9453,7 @@ by this probe at the known address. The ready file came 0.15 s and 0.22 s after 
 
 ---
 
-## Entry — 2026-12-03 — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
+## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
 
 **Question.** Layer 2 of the lane 2A test harness has to press keys in GRB, see its frames, know
 which screen it is on, and turn a burst of frames into a hem verdict for the kilt test (STEP 1).

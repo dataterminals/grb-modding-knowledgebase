@@ -5,7 +5,7 @@ and watch, input and capture, a memory probe, and this one, which removes the GU
 Today every in-game test starts with the maintainer repacking in ATK's GUI. The tool here does that
 step from a command line, through ATK's own code, and checks the result against an expected forge.
 Companion tool: [`tools/atk_repack.py`](../tools/atk_repack.py), built to the harness interface
-contract v1 (`meta/test-harness.md` §10 on branch `test-harness`). Background:
+contract v1 ([`test-harness.md`](test-harness.md) §10). Background:
 [`docs/02-forge-file-format.md`](../docs/02-forge-file-format.md),
 [`docs/04-anvil-toolkit.md`](../docs/04-anvil-toolkit.md), and
 [`toolkit-design.md`](toolkit-design.md) (its notes on ATK's non-reproducible repack).

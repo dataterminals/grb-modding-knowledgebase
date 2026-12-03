@@ -10,6 +10,11 @@ the sections below walk through most of them.
   None of them repacks a forge. Don't point one at live game files ([`../CLAUDE.md`](../CLAUDE.md)).
 - **`tbf_patch.py apply` is the one exception:** it patches the install's terrain `.tbf` files, and
   it refuses to run without a verified backup.
+- **`atk_repack.py` repacks forges, but only copies:** it runs ATK's own engine headless and refuses
+  an output inside a GRB install or ATK's folder.
+- **Run ⚠️** tools are the test harness ([`../meta/test-harness.md`](../meta/test-harness.md)). They
+  act on a running GRB: launch it, read its memory, capture its frames, send it input, close it.
+  Every live run needs the maintainer at the keyboard and their explicit yes.
 
 | Tool | Area | Role | What it does |
 | --- | --- | --- | --- |
@@ -46,6 +51,13 @@ the sections below walk through most of them.
 | [`tbf_read.py`](#️-tools-documented-elsewhere) | Wildlands, lane 6 | read | Reads and re-encodes terrain `.tbf` files, both games |
 | [`tbf_patch.py`](#️-tbf_patchpy--lay-wildlands-terrain-into-breakpoints-as-a-reversible-patch) | Wildlands, lane 6 | write ⚠️ | Lays Wildlands terrain into GRB's `.tbf` heights; `apply` patches the install, behind a backup check |
 | [`grw_cell.py`](#-grw_cellpy--transplant-whole-wildlands-cells-into-a-breakpoint-cell) | Wildlands, lane 6 | write | Assembles a Wildlands cell transplant into a GRB cell, as files for an ATK unpack folder |
+| [`grb_launch_watch.py`](#️-tools-documented-elsewhere) | test harness, layer 1 | run ⚠️ | Launches or attaches to GRB, watches it load, screenshots it and sorts the outcome; undoes a lane's put-in on a hang |
+| [`grb_harness.py`](#️-tools-documented-elsewhere) | test harness | run ⚠️ | The orchestrator: runs one test from a run spec, from put-in to take-out, and gives a verdict |
+| [`grb_drive.py`](#️-tools-documented-elsewhere) | test harness, layer 2 | run ⚠️ | Captures GRB's frames, sends it input only while it's in front, and scores hem motion |
+| [`grb_drive_pad.py`](#️-tools-documented-elsewhere) | test harness, layer 2 | run ⚠️ | A virtual Xbox 360 pad on the ViGEm bus, for `grb_drive.py --input pad` |
+| [`grb_drive_wgc.py`](#️-tools-documented-elsewhere) | test harness, layer 2 | run ⚠️ | A Windows.Graphics.Capture grabber for `grb_drive.py --method wgc`; never run live |
+| [`grb_memprobe.py`](#️-tools-documented-elsewhere) | test harness, layer 3 | run ⚠️ | Reads a running GRB's memory, never writes it: the kilt's cloth particles, as a hem number |
+| [`atk_repack.py`](#️-tools-documented-elsewhere) | test harness, layer 4 | write | Unpacks and repacks forge copies through ATK's own engine, headless, and compares two forges by structure |
 
 The poncho rebind ([`../meta/project-goal.md`](../meta/project-goal.md)) runs through five of them:
 `clothmap` → `clothbind` → `clothwrap --pack` on the cloth route, and `reflex3_write` →
@@ -1479,3 +1491,10 @@ it when run with no arguments; `grw_materials.py`, `terrain_material.py` and `tb
 | [`linkcheck.py`](linkcheck.py) | check every relative link and `#anchor` in the KB's Markdown, by GitHub's heading-slug rules: `python tools/linkcheck.py <repo root>`. Reads Markdown only; exit 1 when a link is broken. No flags beyond `-h`/`--help` | [`../meta/research-log.md`](../meta/research-log.md) (the 2026-11-30 reader audit) |
 | [`terrain_material.py`](terrain_material.py) | read `TerrainMaterialBank` / `TerrainMaterial` in both games and convert Wildlands terrain materials | [`../meta/notes-materials.md`](../meta/notes-materials.md), [`../meta/notes-terrain-tbf.md`](../meta/notes-terrain-tbf.md) |
 | [`tbf_read.py`](tbf_read.py) | read and re-encode terrain `.tbf` files (both games); the reader behind `tbf_patch.py` and `grw_cell.py --ground` | [`../meta/notes-terrain-tbf.md`](../meta/notes-terrain-tbf.md) |
+| [`grb_launch_watch.py`](grb_launch_watch.py) | launch or attach to GRB, follow Steam's hand-off to Ubisoft Connect, screenshot it and sort the outcome; on a hang it kills the game, and with `--granted` it runs a lane's pinned put-in and take-out | [`../meta/test-harness.md`](../meta/test-harness.md) |
+| [`grb_harness.py`](grb_harness.py) | run one test from a run spec (`harness/*.run.json`): pre-flight, put-in, launch, probe and drive, quit, take-out, end checks, verdict | [`../meta/test-harness.md`](../meta/test-harness.md) §11 |
+| [`grb_drive.py`](grb_drive.py) | capture GRB's frames (DXGI, BitBlt, PrintWindow); send input only with `--granted` and only while GRB is in front, handing control back at any real key or mouse move; walk menu paths; score hem motion for the kilt test | [`../meta/notes-harness-input.md`](../meta/notes-harness-input.md) |
+| [`grb_drive_pad.py`](grb_drive_pad.py) | a virtual Xbox 360 pad on the ViGEm bus (stdlib + ctypes; needs the ViGEmBus driver installed). GRB reads it only while it's in front | [`../meta/notes-harness-input.md`](../meta/notes-harness-input.md) |
+| [`grb_drive_wgc.py`](grb_drive_wgc.py) | a Windows.Graphics.Capture grabber for `grb_drive.py --method wgc`; header-checked, never run live, may draw a yellow border while capturing | [`../meta/notes-harness-input.md`](../meta/notes-harness-input.md) |
+| [`grb_memprobe.py`](grb_memprobe.py) | read-only memory probe: finds the live kilt's cloth particle buffer through its cloth instance, gated on the running build's ChangeList, and reports the hem's drop against its rest pose | [`../meta/notes-harness-memory.md`](../meta/notes-harness-memory.md) |
+| [`atk_repack.py`](atk_repack.py) | headless unpack and repack of a `.forge` through ATK 1.3.1's own engine, and a structural `compare` against an expected forge. Copies only: it refuses outputs in a GRB install or an ATK folder. `--selftest` needs no game data | [`../meta/notes-harness-repack.md`](../meta/notes-harness-repack.md) |

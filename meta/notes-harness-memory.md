@@ -11,7 +11,7 @@ background is [`docs/15-runtime-and-photo-mode.md`](../docs/15-runtime-and-photo
 BattlEye has been gone since 2023, and lane 5 has a Cheat Engine recon plan. The cloth background
 is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 [`reference/cloth-section-types.md`](../reference/cloth-section-types.md). The harness as a whole
-(layers 1–4, the orchestrator, the interface contract v1) is described in `meta/test-harness.md`,
+(layers 1–4, the orchestrator, the interface contract v1) is described in [`test-harness.md`](test-harness.md),
 which the integrator owns.
 
 > **Status (2026-12-03):** working on vanilla, verified across two launches.

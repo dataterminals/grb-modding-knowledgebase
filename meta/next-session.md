@@ -1,8 +1,9 @@
 # Next session
 
-> **🧭 Start here (2026-12-01).** The current map of the work is the lane table (*Six lanes*,
+> **🧭 Start here (2026-12-03).** The current map of the work is the lane table (*Six lanes*,
 > below) and the latest research-log entries: 2026-11-29 (second) for lane 2B; 2026-11-29 (third)
-> and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30 for lane 1.
+> and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30 for lane 1;
+> 2026-12-03 (fourth) to (eighth) for the test harness.
 > Everything below is verified offline only: **nothing this repo's tools wrote for lanes 2A, 2B or 4
 > has been loaded in game.** The staged keyboard tests, all on SylDesk, each need the maintainer at
 > the keyboard and their explicit yes. Run them in the [keyboard order](#keyboard-order-across-lanes-set-2026-12-01)
@@ -15,6 +16,12 @@
 > | 4 — MK1 riflemen get `Miter_Omniscience` | `D:\GRB_Backups\2026-11-30_lane4-omniscience\` | `DataPC_patch_01` (DB container, then forge) | lane 4, step 2 |
 > | 6 — Bolivia w8 → block9t | `D:\GRB_Backups\2026-10-10_bolivia-world\` | `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01` (+ `.tbf`) | lane 6 |
 > | 5 — photo-mode recon | nothing to stage | none (runtime only) | lane 5 |
+>
+> **Since 2026-12-03, a test harness can run these tests** ([`test-harness.md`](test-harness.md)).
+> It launches GRB and sorts the outcome, reads the kilt's cloth from the running game's memory,
+> captures frames, drives the operator with a virtual pad while GRB is in front, and repacks forge
+> copies without ATK's GUI. Every run still needs the maintainer at the keyboard and their yes.
+> Its first job is 2A STEP 1 ([below](#step-1--the-prerequisite-fork-still-un-run)).
 >
 > **Never:** repack from `Extracted\DataPC_patch_01.forge.stale-2026-07-03\`; repack SylDesk's stale
 > `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` or
@@ -226,6 +233,14 @@ side quest; don't let it become the objective again.
 
 Can a modified cloth take effect *at all*? Everything in route (A) depends on the answer, and it
 has never been validly tested.
+
+> **⏸️ 2026-12-03: put in, repacked and verified, then taken out before any launch.** The
+> maintainer repacked S1 in ATK's GUI: IN SYNC at 2,411 and 117 entries, both kilt records
+> `[040000]` in each forge. Then they chose to build the test harness first. The exact repacked
+> forges are saved in `D:\GRB_Backups\2026-11-30_lane2a\S1_repacked\`, with a copy-only put-in, so
+> the next run needs no ATK. The harness runs it as S1a: `tools/harness/s1a.run.json` (self-paced:
+> the maintainer stands still on cue) or `s1a-pad.run.json` (the virtual pad drives, GRB in front).
+> **S1 has still never been launched.**
 
 > **✅ 2026-11-30: rebuilt with the fixed writer and staged on SylDesk, NOT run.** Everything is in
 > `D:\GRB_Backups\2026-11-30_lane2a\`. Its `README.md` has the exact keyboard steps, the hashes and
@@ -1384,7 +1399,9 @@ that is not a forge resource. Full detail in the 2026-08-14 research-log entry.
     [2026-10-04 entry](research-log.md#entry--2026-10-04--how-grbexe-finds-forges-patch-slots-are-a-wildcard-any-number-and-a-higher-number-wins)).
     GRB.exe mounts every `*_patch_<N>*.forge` beside its base and ranks it by N, so a `_patch_02`
     should outrank every `_patch_01` (read from the loader of SylG5's pre-update exe,
-    `ChangeList:7793716`; whether the 2026-10-08 update shipped a new exe is open). ATK's author
+    `ChangeList:7793716`. SylDesk's post-update exe reports the same ChangeList and a 2023-09-11 link
+    date, read live on 2026-12-03 ([`notes-harness-memory.md`](notes-harness-memory.md)), so the
+    2026-10-08 update evidently kept the exe). ATK's author
     reports a working Resources `_patch_02` in which only the MetaFile's CL values had to differ;
     another modder's renamed copy, with the MetaFile unedited, hung. **Untested here whether the
     game loads one.** If it does, a test lives in a forge of its own, so taking it out becomes

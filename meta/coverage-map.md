@@ -183,7 +183,7 @@ mentioned, and 1 is not covered at all.
 | # | Subsystem | Coverage | Where | A modder could change | Open | First offline step |
 | --- | --- | --- | --- | --- | --- | --- |
 | J1 | The executable, read statically | **documented:** forge discovery traced in code (2026-10-04); the build string | [docs/06](../docs/06-game-load-and-reassembly.md#how-grbexe-finds-forges-verified-from-the-executable-2026-10-04), [docs/15](../docs/15-runtime-and-photo-mode.md) | Nothing on disk; runtime patches stay in memory | The order forge sets are opened in; `workingdir`; DLC gating | Trace the set open order in the forge manager *(install read: the exe)* |
-| J2 | Runtime memory and photo mode | **documented** as a plan; nothing observed in a running game | [docs/15](../docs/15-runtime-and-photo-mode.md) | Camera, time, posing | Phase 0, the recon | Lane 5: needs a launch |
+| J2 | Runtime memory and photo mode | **documented** as a plan; first live reads 2026-12-03: the running exe's build string and the kilt's cloth particle buffer ([notes](notes-harness-memory.md)) | [docs/15](../docs/15-runtime-and-photo-mode.md) | Camera, time, posing | Phase 0, the recon | Lane 5: needs a launch |
 | J3 | Saves and profile | **none** | — | Loadouts, progression | Everything | Find the save folder and read one save's header from a copy (a local read outside the install) |
 | J4 | Livepatch and DLC routes | **documented** statically: the livepatch manifest deletes forges it doesn't name; `dlc_*` folders are enumerated | [docs/06](../docs/06-game-load-and-reassembly.md) | Livepatch is not a mod slot; the DLC route is unknown | DLC gating | Trace the "Downloadable content %ls corrupted" check in the exe *(install read: the exe)* |
 
