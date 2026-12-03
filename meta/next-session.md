@@ -553,14 +553,38 @@ shape a player garment would copy.
      - The torso under the placeholder may show a hole. The placeholder is a test object, not a
        garment.
 
-     **⚠️ Two checks disagree on the placeholder; decide which one holds before R2.**
-     `rebind_check --spec` passed it 24 of 24 (2026-11-29). With `--donor <the vanilla samFisher
-     top>`, `rebind_check` gives **FAIL**: 7 rig-driven bones that the top's weights reach carry no
-     weight from the placeholder. None of the seven has a name, in ATK's dictionary or in
-     `grb-bone-names.tsv`; the [first 2026-12-01 entry](research-log.md#entry--2026-12-01--the-reader-audits-code-follow-ups-tool-fixes-a-link-checker-an-export-default-that-was-right-and-colours-blender-stopped-exporting)
-     lists them as hash and hex (R3). *Verified:* both verdicts. *Inferred:* the seven are samFisher's
-     own dangle bones. Whether a new chain should be held to the donor's driven bones or to its own
-     spec is this lane's call. Nothing is known yet about what the game does with them unweighted.
+     **✅ The two checks on the placeholder: `--spec` is the one that holds (settled 2026-12-03).**
+     `rebind_check --spec` passes it 24 of 24 (2026-11-29). With `--donor <the vanilla samFisher
+     top>` it gives **FAIL** on 7 bones that the placeholder's skin does not contain at all. Those
+     seven are samFisher's own **type-24 back units** (the [2026-12-03 entry](research-log.md#lane2b-preflight-2026-12-03)
+     has every hash). *Verified:*
+     - Each one is the zero-offset child of a type-19 driver that blends the spine. Three drivers sit
+       under `Spine`, three under `Spine1` and one under `Spine2`. Each type-24 record targets a type-7
+       `LookAt` sibling under the same driver.
+     - On the vanilla top the seven hold 26 % of LOD0's skin weight, all of it on the back. Five of
+       them cover 4 cm bands of a strip down the spine (x ±0.03 m); the top two cover broad
+       upper-back zones.
+     - None is in the placeholder's 31-bone table.
+
+     They deform the top's own back, so a new chain inherits nothing from them. **Hold a new chain to
+     its spec**, and read `--donor` as "what the replaced garment did here". **Don't paint the
+     placeholder onto them:** its motion would then have two sources, and R2 would no longer show
+     whether the generated type-21 records run. In R1 and R2 their records still run, but at LOD0
+     they move nothing; LOD1–4 are still the vanilla top. *Verified:* vanilla does the same with this
+     rig. 11 of the 14 LOD0 meshes in its rows leave every driven bone at 0, `TP_Top_Echelon_LOD0`
+     among them. On the 4th Echelon tops, what the units move is a separate `…_Backbone` mesh.
+     *Inferred:* the game treats our top the same.
+
+     **⚠️ Prefetch (2026-12-03): R2's mesh has no record in the patch, and Ubisoft would give it one.**
+     - `Tpri_Top_SamFisher_LOD0` (`1881031560047`) is in base `DataPC_Resources.forge` only, so in
+       the Resources patch it is a **new** entry. Its base 145 record lists **11 textures**.
+     - Ubisoft gives every one of the 1,303 mesh overrides in the vanilla Resources patch its own
+       record. ATK repacks the stale 145, so R2 as staged has none, which is lane 2A's cloth shape.
+     - **Proposal, not staged:** copy the record in with `prefetch_write.py`, and add the
+       PrefetchInfo to R2's put-in and take-out. Whether it goes in before R2 is the hub's call.
+     - Hill and R1 are skeletons. Ubisoft's record for every skeleton is empty, so no step is
+       needed for them *(inferred)*.
+     - Numbers and the proposal: [2026-12-03 entry](research-log.md#lane2b-preflight-2026-12-03).
 
      **How the Hill result changes this path.** *Sways:* a blob the game did not compile is read,
      so run R1, then R2. If R1 then hangs, the added bones or the kept keys are what was refused.
