@@ -2717,6 +2717,38 @@ def phase_of(t_ms, log):
     return ph
 
 
+MOTION_MIN = 2.0                     # moving-phase change / standing change; below it, GRB ignored the keys
+MOTION_FLOOR = 3.0                   # the standing change is never taken below this (a frozen picture)
+STILL_PHASES, MOVING_PHASES = ("stand",), ("walk", "sprint", "turn")
+
+
+def motion_sample(f):
+    """A cheap picture fingerprint: one byte (blue) of every 37th pixel."""
+    return f.data[::4 * 37]
+
+
+def motion_check(samples, phases, min_ratio=MOTION_MIN):
+    """Did the picture move while the sequence said it should? None if the phases don't allow a call.
+
+    still_change: the most a stand frame differs from the first one (idle animation, foliage, noise).
+    moving_change: the most a walk / sprint / turn frame differs from the last stand frame. A walk or a
+    camera turn shifts the whole picture; keys GRB ignored leave it at the idle level. Live on GRB,
+    2026-12-03: an ignored kilt-motion run gave ~1.4; W that landed gave ~2.5 (1.5 s) and ~5 (1.2 s)."""
+    still = [s for s, p in zip(samples, phases) if p in STILL_PHASES]
+    moving = [s for s, p in zip(samples, phases) if p in MOVING_PHASES]
+    if len(still) < 3 or not moving:
+        return None
+
+    def d(a, b):
+        return sum(abs(x - y) for x, y in zip(a, b)) / max(1, len(a))
+    still_change = max(d(s, still[0]) for s in still)
+    moving_change = max(d(s, still[-1]) for s in moving)
+    ratio = moving_change / max(still_change, MOTION_FLOOR)
+    return {"moved": ratio >= min_ratio, "ratio": round(ratio, 2), "min_ratio": min_ratio,
+            "still_change": round(still_change, 2), "moving_change": round(moving_change, 2),
+            "still_frames": len(still), "moving_frames": len(moving)}
+
+
 def log_anchor(log):
     """The burst's wall-clock anchor (epoch seconds at t_ms 0), or None if the log has none."""
     return next((e["epoch"] for e in log or () if e.get("what") == "anchor"), None)
@@ -2997,6 +3029,18 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        sp == [{"name": "a", "start_epoch": 1000.0, "end_epoch": 1001.5},
               {"name": "b", "start_epoch": 1001.5, "end_epoch": 1002.75}]
        and phase_spans(stub[1:]) == [] and phase_spans([]) == [], spans=sp)
+
+    # sent is not moved: kilt-motion's motion check (live, 2026-12-03: ignored ~1.3-1.5, walked 2.6-5.0)
+    def _smp(base, jitter, i):
+        return bytes((base + (j * 7 + i * jitter) % (2 * jitter + 1)) % 256 for j in range(400))
+    still = [_smp(100, 3, i) for i in range(6)]
+    mph = ["stand"] * 6 + ["walk"] * 6
+    m_yes = motion_check(still + [_smp(100 + 25 * k, 3, k) for k in range(1, 7)], mph)
+    m_no = motion_check(still + [_smp(100, 4, k) for k in range(6)], mph)
+    ok("motion check: a shifted picture moved, idle jitter did not, no stand frames -> no call",
+       m_yes and m_yes["moved"] and m_no and not m_no["moved"]
+       and motion_check(still, ["walk"] * 6) is None and motion_check(still[:2], ["stand", "walk"]) is None,
+       moved=m_yes, idle=m_no)
 
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
@@ -3506,6 +3550,19 @@ def script_kilt_motion(a, t, rd, steps, out):
           duplicate_frames=sum(1 for f in frames if f.dup), aborted=err.get("reason") if err else None)
     if err:
         raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
+    if a.min_motion > 0:
+        # sent is not moved: GRB ignored injected keys in 4 of 6 live runs (notes §5); judge only a run that moved
+        samples = [motion_sample(f if f.data else png_read(os.path.join(mdir, r["file"])))
+                   for f, r in zip(frames, recs)]
+        mc = motion_check(samples, [r["phase"] for r in recs], a.min_motion)
+        if mc is None:
+            log("kilt-motion: no stand frames before a walk/sprint/turn phase, so no motion check")
+        else:
+            _step(steps, "moved", mc["moved"], None, **mc)
+            if not mc["moved"]:
+                raise Abort(EXIT_NEG, f"the picture did not move during walk/sprint/turn (change ratio {mc['ratio']} "
+                            f"< {mc['min_ratio']}): GRB did not act on the keys, so this run can't be judged",
+                            kind="did_not_arrive")
     metric = None
     if a.baseline:
         with open(a.baseline, encoding="utf-8") as fh:
@@ -3814,6 +3871,9 @@ def build_parser():
     p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
     p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion: frame interval (default 100)")
     p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
+    p.add_argument("--min-motion", type=float, default=MOTION_MIN,
+                   help=f"kilt-motion: exit 1 did_not_arrive unless walk/sprint/turn change the picture this many "
+                        f"times more than standing does (default {MOTION_MIN:g}; 0 = no check)")
     p.add_argument("--wait-exit", type=float, default=90.0, help="quit, or a path ending at \"gone\": seconds to wait for the exit (default 90)")
     p.add_argument("--confirm-key", help="quit: press this once if the game is still up (a confirmation dialog)")
     p.add_argument("--confirm-after", type=float, default=8.0, help="quit: seconds before --confirm-key")

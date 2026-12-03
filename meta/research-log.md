@@ -9056,7 +9056,12 @@ The per-run table is in [`notes-harness-input.md`](notes-harness-input.md) §5.
   not want to keep GRB in front for the harness. The candidates are a virtual XInput pad (a driver
   install, untested), the harness owning the machine while nobody is at it, or self-paced human
   motion with layer 3's probe. That choice belongs to the maintainer and the hub.
-- `run --script kilt-motion` exits 0 when its sequence was sent, whether or not GRB acted on it.
+- Before the window, `run --script kilt-motion` exited 0 when its sequence was sent, whether or not
+  GRB acted on it. It now checks its own frames (`--min-motion`, default 2.0). A run whose picture
+  didn't move exits 1 `did_not_arrive`.
+  - The five live bursts split cleanly: ignored 1.32–1.48, walked 2.61–4.97 (verified offline on
+    the live frames).
+  - The line itself is inferred.
 
 **Not run:**
 - The two remaining kilt-motion runs, and with them the vanilla hem baseline.

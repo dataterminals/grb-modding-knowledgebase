@@ -39,7 +39,7 @@ The tool follows the harness contract v1, pinned by layer 1 in `meta/test-harnes
 
 | Command | What it is for | Needs |
 | --- | --- | --- |
-| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. **Exit 0 means the sequence was sent, not that GRB acted on it** (§5, run C1b) | GRB in front |
+| `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7) | GRB in front |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
@@ -221,6 +221,29 @@ and the hub:
   read it in the background. Untested, and it means a driver install.
 - **The harness owning the machine** for the ~30 s of a run, with nobody at it.
 - **Self-paced human motion** with layer 3's probe, which has worked.
+
+**A motion check (added after the window, `--min-motion`, default 2.0).** C1b exited 0 while the
+operator stood still, so `run --script kilt-motion` now checks its own frames before it trusts a run.
+- **The measure.** It compares the biggest change in a walk, sprint or turn frame (against the last
+  stand frame) with the biggest change within stand (against the first stand frame).
+- **The rule.** Under 2.0×, the run exits 1 with `did_not_arrive`, so the harness treats it as
+  unjudged. 0 switches the check off.
+
+> **Verified (offline, on the live frames):** all five live bursts with key timings fall on the right
+> side of 2.0.
+>
+> | Run | What happened | Ratio |
+> | --- | --- | ---: |
+> | C1b | ignored | 1.32 |
+> | B3 | ignored | 1.48 |
+> | B6 | ignored | 1.33 |
+> | B4 | walked, 1.5 s of W | 2.61 |
+> | B5 | walked | 4.97 |
+>
+> Replayed through `cmd_run`, C1b now exits 1 `did_not_arrive`.
+
+> **Inferred:** the line is fitted on five bursts from one spot. A run into a wall, or in a scene that
+> barely shifts, may read as "did not move". That costs a rerun, not a wrong verdict.
 
 Not yet tried: the key that passes the title screen, Enter on *Continue*, the gear-menu key.
 
