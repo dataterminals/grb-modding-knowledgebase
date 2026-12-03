@@ -648,7 +648,8 @@ The probe reports numbers only. The verdict's thresholds live in the run spec (Â
 > So fixed thresholds are guesses until a vanilla `kilt-motion` run, with no crouch in it, measures
 > the normal spread.
 
-**Layer 4, `atk_repack.py`.** Pinned by its session, 2026-12-03 (commit `e3b810c` on its branch).
+**Layer 4, `atk_repack.py`.** Pinned by its session, 2026-12-03 (commit `e3b810c` on its branch;
+`ce9291e` added to it after a code review, with the commands unchanged).
 
 | Command | What it does | Exit |
 | --- | --- | --- |
@@ -666,6 +667,22 @@ The probe reports numbers only. The verdict's thresholds live in the run spec (Â
   differs in three index fields: ATK writes `IsHidden` 1 and 2/2 where Ubisoft writes 0 and 4/4.
 - `pid` is always null, and exit 3 is never used. No command writes the install, so none needs
   `--granted`.
+- **Since `ce9291e`:**
+  - `compare` also checks the bytes outside every entry. `differences` gains `other_bytes` (FileSet
+    records, the folder table, reserved space and padding) and `layout` (the first span of the
+    file's skeleton that differs). Both make a forge "not equivalent". The skeleton is
+    byte-identical across ATK runs of the S1 forges, so `S1_repacked\` raises no false alarm.
+  - **Exit 1 also covers:** a dropped duplicate ID, even under `--no-verify`; a forge under check
+    that can't be read.
+  - **Exit 2 also covers:** an out-of-range or NaN `--max-seconds` (it used to run unbounded); an
+    unreadable `--expected`.
+  - **Exit 5 also covers:** a stale `<out>.partial` without `--force`; output paths spelled as UNC,
+    `\\?\`, `\\.\` or an alternate stream; a folder the tool may delete that holds a protected root.
+  - `--run-dir` is created only by a step that writes into it, so a usage error leaves nothing
+    behind.
+
+  The orchestrator stops on any non-zero exit from `repack` or `compare`, so none of this changes
+  how a run goes.
 
 In a run spec, the `repack` step lists `{folder, expected}` pairs. The orchestrator runs each repack
 and then each compare, one at a time, before the put-in. A failure stops the run there, with nothing
