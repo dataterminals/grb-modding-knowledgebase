@@ -1,0 +1,1773 @@
+#!/usr/bin/env python3
+"""
+grb_memprobe.py - a READ-ONLY memory probe for a running Ghost Recon Breakpoint.
+
+Layer 3 of the in-game test harness (see meta/notes-harness-memory.md). It turns a
+cloth test's outcome into a number: for the worn Tactical Kilt it finds the cloth
+simulation's particle buffer in GRB's memory and reports how far the hem hangs
+below the waist, over time. Lane 2A STEP 1 reverses the kilt's gravity, so the
+number separates "hem hangs" (ratio to rest ~1) from "hem rides up" (ratio well
+below 1, negative once the hem passes the waist).
+
+    python grb_memprobe.py --selftest                    # no game needed
+    python grb_memprobe.py fingerprint                   # the kilt values it looks for
+    python grb_memprobe.py kilt --seconds 10 --pid P     # needs GRB running, kilt worn
+    python grb_memprobe.py kilt --locate-only --pretty   # recon: where is it, which cloths run?
+    python grb_memprobe.py regions                       # recon helpers ...
+    python grb_memprobe.py scan --hex "53 69 6d 5f ?? 50" | --ascii S | --utf16 S
+                                | --f32 X,Y,Z [--tol T] | --u64 N | --u32 N
+                                | --ptr ADDR [--window N]
+    python grb_memprobe.py read ADDR [--len N] [--as hex|f32|u32|u64]
+    python grb_memprobe.py chain BASE OFF1 OFF2 ...      # [[BASE+OFF1]+OFF2]...
+    python grb_memprobe.py watch ADDR [--as f32] [--count N] [--seconds S] [--hz H]
+    python grb_memprobe.py hot [--passes 3] [--interval 0.25]
+    python grb_memprobe.py ps
+
+ADDR / BASE accept 0x-hex, decimal, or MODULE+0xOFF (e.g. GRB.exe+0x5a3b10).
+The target is GRB.exe or GRB_vulkan.exe unless --pid or --name says otherwise.
+
+READ-ONLY, BY CONSTRUCTION:
+  * The only process right ever requested is PROCESS_VM_READ | PROCESS_QUERY_INFORMATION.
+  * The only kernel32 calls are OpenProcess, VirtualQueryEx, ReadProcessMemory,
+    K32QueryWorkingSetEx, K32EnumProcessModulesEx/GetModuleBaseNameW/GetModuleInformation,
+    the Toolhelp process list, CloseHandle and the Job Object calls that cap THIS
+    process. Nothing writes to, protects, or starts code in another process; the
+    selftest checks this file's own source for it.
+  * By default only pages already resident in the target's working set are read
+    (K32QueryWorkingSetEx), so a scan never pages the game's memory back in.
+    --all-pages turns that off.
+  * This process caps itself with a Job Object (default 1536 MB, --mem-mb), and
+    reads in 8 MB chunks; it never buffers the whole target.
+
+OUTPUT CONTRACT (for the harness): every command prints ONE JSON object on stdout
+(diagnostics go to stderr). Keys always present: tool, cmd, ok, error.
+Exit codes: 0 ok; 1 ran but found nothing / a check failed; 2 usage error;
+3 no target process or access denied; 4 internal error.
+
+THE KILT LOCATOR (`kilt`). The fingerprint comes from the vanilla cloth resources
+(decoded with motioncloth.py): per cloth LOD the particle count V, the rest
+positions (section 4363 ClothVerticesCurrentPosition, Vector4[]), and the
+triangles (section 4371). Seen live on 2026-12-03 (GRB.exe DX11, build 7793716):
+each simulated cloth is an object whose first qword points at GRB.exe+0x4B28850
+(a vtable), then (1, V), then five {ptr, count} slots; slot 0 is the particle
+buffer: Vector4[] in cloth-local space, Z up. One pass over resident private
+read-write memory looks for:
+  L0 "vtable" - that vtable pointer (only if the RVA still points at a vtable into
+                GRB.exe's code; another build skips L0), then the slots of each
+                instance whose V matches. Slot 0 is preferred, and sampling
+                re-reads the slot pointer every time.
+  L2 "header" - the u64 just before the buffer: its byte size + 0x13.
+Every hit is checked for the cloth's SHAPE (waist particles rigid within 15 %,
+mesh edges within 0.4-1.6 x rest; translation/rotation-free), then read twice:
+"live" (changing), "static", or "rest_copy" (the loaded resource, not the sim).
+Fallbacks when nothing live turns up: L3 "geo" (--geometric), every aligned
+offset of pages that keep changing, layouts aos16/soa8x4/soa4x4 (+aos12, soa8x3
+with --layouts); L1 "wlane" (--wlane), the male rest file's w = -1 flags (junk
+in GRB: kept for offline tests). Default: LOD0 fingerprints only (--lod all).
+See meta/notes-harness-memory.md for what is verified and what is inferred.
+
+Stdlib + ctypes only. Windows only (it reads another Windows process).
+"""
+import sys, os, re, json, time, math, struct, zlib, argparse, subprocess, threading
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+TOOL = "grb_memprobe"
+OK, NOT_FOUND, USAGE, NO_PROCESS, INTERNAL = 0, 1, 2, 3, 4
+
+PROCESS_VM_READ = 0x0010
+PROCESS_QUERY_INFORMATION = 0x0400
+ACCESS = PROCESS_VM_READ | PROCESS_QUERY_INFORMATION      # the ONLY rights this tool asks for
+
+MEM_COMMIT = 0x1000
+MEM_PRIVATE, MEM_MAPPED, MEM_IMAGE = 0x20000, 0x40000, 0x1000000
+TYPE_NAMES = {MEM_PRIVATE: "private", MEM_MAPPED: "mapped", MEM_IMAGE: "image"}
+PAGE_NOACCESS, PAGE_GUARD = 0x01, 0x100
+READABLE = {0x02, 0x04, 0x08, 0x20, 0x40, 0x80}
+WRITABLE = {0x04, 0x08, 0x40, 0x80}
+PAGE = 4096
+CHUNK = 8 << 20
+DEFAULT_NAMES = ("GRB.exe", "GRB_vulkan.exe")
+
+# The vanilla kilt cloths as staged on SylDesk (lane 2A, 2026-11-30). On another
+# machine pass --cloth (a cloth .data or ATK's unpacked .Cloth) or --fingerprint.
+KILT_IDS = {1733659004601: "male (TP_Pants_Tactical_Kilt)",
+            1733659031182: "female (FTP_Pants_Tactical_Kilt)"}
+DEFAULT_KILT_CLOTHS = [
+    r"D:\GRB_Backups\2026-11-30_lane2a\source\DataPC.forge\1733659004601_-_Cloth_0X193A6210EB9.data",
+    r"D:\GRB_Backups\2026-11-30_lane2a\source\DataPC.forge\1733659031182_-_Cloth_FTP_Kilt.data",
+]
+DEFAULT_OODLE = [r"H:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint\oo2core_7_win64.dll",
+                 r"D:\SteamLibrary\steamapps\common\Ghost Recon Breakpoint\oo2core_7_win64.dll"]
+
+# Particle-buffer layouts the geometric search knows: (lanes per block, components).
+# Component c of particle i sits at float index (i//L)*L*C + c*L + i%L.
+LAYOUTS = {"aos16": (1, 4), "aos12": (1, 3), "soa8x4": (8, 4), "soa8x3": (8, 3), "soa4x4": (4, 4)}
+LAYOUT_STEP = {"aos16": 4, "aos12": 1, "soa8x4": 4, "soa8x3": 4, "soa4x4": 4}   # alignment, in floats (16 B = SSE)
+DEFAULT_GEO_LAYOUTS = ("aos16", "soa8x4", "soa4x4")
+
+# The u64 just before each of GRB's kilt particle buffers (5/5 in the first live launch,
+# 2026-12-03) was the buffer's byte size + 0x13: 0x1113 for 272 x 16, 0x1073 for 262 x 16.
+# Read as an allocator header (inferred). The fast locator searches for it.
+HEADER_FLAGS = 0x13
+
+# Every simulated cloth in GRB is an object whose first qword is this vtable (live,
+# 2026-12-03, build ChangeList 7793716 / E450_1.24, GRB.exe DX11): +0x08 u32 1, +0x0C u32 V
+# (particles), then five {u64 ptr, u32 count} slots, 16 B apart - three of V rounded up to
+# 16, two of V. Slot 0 holds the particle positions (Vector4[], cloth-local, Z up). The RVA
+# is build-specific: the probe checks that it still points at a vtable into GRB.exe's code
+# and otherwise falls back to the header search.
+CLOTH_VTABLE_RVA = {"grb.exe": 0x4B28850}
+CONTRACT = 1
+
+RIGID_TOL = 0.15          # waist particles: |d/d_rest - 1| below this
+RIGID_PASS = 0.8          # ... for this share of the waist pairs
+EDGE_BAND = (0.4, 1.6)    # every mesh edge: d/d_rest inside this band
+EDGE_PASS = 0.85          # ... for this share of the edges
+
+
+class ProbeError(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def hexaddr(a):
+    return None if a is None else f"0x{a:x}"
+
+
+# =========================================================================== RAM cap
+
+def memory_cap(mb):
+    """Put THIS process in a Job Object with a hard per-process memory limit."""
+    if os.name != "nt" or not mb:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_longlong), ("b", ctypes.c_longlong), ("LimitFlags", wintypes.DWORD),
+                    ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+                    ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+    class Ext(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_ulonglong * 6),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcess", ctypes.c_size_t), ("PeakJob", ctypes.c_size_t)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    job = k.CreateJobObjectW(None, None)
+    info = Ext()
+    info.Basic.LimitFlags = 0x100                         # JOB_OBJECT_LIMIT_PROCESS_MEMORY
+    info.ProcessMemoryLimit = int(mb) << 20
+    ok = (k.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info))
+          and k.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(k.GetCurrentProcess())))
+    if not ok:
+        log(f"warning: memory cap not applied (winerror {ctypes.get_last_error()})")
+        return None
+    memory_cap.job = job
+    return mb
+
+
+# =========================================================================== Win32 (read-only)
+
+_W = None
+
+
+def win():
+    global _W
+    if _W is None:
+        if os.name != "nt":
+            raise ProbeError(INTERNAL, "grb_memprobe reads a Windows process; run it on Windows")
+        _W = _Win32()
+    return _W
+
+
+class _Win32:
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self.ct, self.wt = ctypes, wintypes
+        H, D, B = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+        vp, sz = ctypes.c_void_p, ctypes.c_size_t
+
+        class MBI(ctypes.Structure):
+            _fields_ = [("BaseAddress", vp), ("AllocationBase", vp), ("AllocationProtect", D),
+                        ("PartitionId", wintypes.WORD), ("RegionSize", sz), ("State", D),
+                        ("Protect", D), ("Type", D)]
+
+        class MODULEINFO(ctypes.Structure):
+            _fields_ = [("lpBaseOfDll", vp), ("SizeOfImage", D), ("EntryPoint", vp)]
+
+        class PE32(ctypes.Structure):
+            _fields_ = [("dwSize", D), ("cntUsage", D), ("th32ProcessID", D),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", D),
+                        ("cntThreads", D), ("th32ParentProcessID", D), ("pcPriClassBase", ctypes.c_long),
+                        ("dwFlags", D), ("szExeFile", ctypes.c_wchar * 260)]
+
+        self.MBI, self.MODULEINFO, self.PE32 = MBI, MODULEINFO, PE32
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.k = k
+        k.OpenProcess.argtypes = [D, B, D]
+        k.OpenProcess.restype = H
+        k.CloseHandle.argtypes = [H]
+        k.ReadProcessMemory.argtypes = [H, vp, vp, sz, ctypes.POINTER(sz)]
+        k.ReadProcessMemory.restype = B
+        k.VirtualQueryEx.argtypes = [H, vp, ctypes.POINTER(MBI), sz]
+        k.VirtualQueryEx.restype = sz
+        k.K32QueryWorkingSetEx.argtypes = [H, vp, D]
+        k.K32QueryWorkingSetEx.restype = B
+        k.K32EnumProcessModulesEx.argtypes = [H, ctypes.POINTER(vp), D, ctypes.POINTER(D), D]
+        k.K32EnumProcessModulesEx.restype = B
+        k.K32GetModuleBaseNameW.argtypes = [H, vp, wintypes.LPWSTR, D]
+        k.K32GetModuleBaseNameW.restype = D
+        k.K32GetModuleInformation.argtypes = [H, vp, ctypes.POINTER(MODULEINFO), D]
+        k.K32GetModuleInformation.restype = B
+        k.GetExitCodeProcess.argtypes = [H, ctypes.POINTER(D)]
+        k.GetExitCodeProcess.restype = B
+        k.CreateToolhelp32Snapshot.argtypes = [D, D]
+        k.CreateToolhelp32Snapshot.restype = H
+        k.Process32FirstW.argtypes = [H, ctypes.POINTER(PE32)]
+        k.Process32FirstW.restype = B
+        k.Process32NextW.argtypes = [H, ctypes.POINTER(PE32)]
+        k.Process32NextW.restype = B
+
+    def processes(self):
+        ct = self.ct
+        snap = self.k.CreateToolhelp32Snapshot(0x2, 0)            # TH32CS_SNAPPROCESS
+        if not snap or snap == ct.c_void_p(-1).value:
+            raise ProbeError(INTERNAL, "CreateToolhelp32Snapshot failed")
+        out = []
+        try:
+            e = self.PE32()
+            e.dwSize = ct.sizeof(e)
+            ok = self.k.Process32FirstW(snap, ct.byref(e))
+            while ok:
+                out.append({"pid": e.th32ProcessID, "name": e.szExeFile, "ppid": e.th32ParentProcessID})
+                ok = self.k.Process32NextW(snap, ct.byref(e))
+        finally:
+            self.k.CloseHandle(snap)
+        return out
+
+
+class Region:
+    __slots__ = ("base", "size", "protect", "type", "alloc_base")
+
+    def __init__(self, base, size, protect, type_, alloc_base):
+        self.base, self.size, self.protect, self.type, self.alloc_base = base, size, protect, type_, alloc_base
+
+    def info(self):
+        return {"base": hexaddr(self.base), "size": self.size, "protect": hex(self.protect),
+                "type": TYPE_NAMES.get(self.type, hex(self.type))}
+
+
+class Proc:
+    """A read-only view of another process."""
+
+    def __init__(self, pid):
+        w = win()
+        self.w, self.pid = w, pid
+        self.h = w.k.OpenProcess(ACCESS, False, pid)
+        if not self.h:
+            err = w.ct.get_last_error()
+            raise ProbeError(NO_PROCESS, f"OpenProcess(pid {pid}, VM_READ|QUERY_INFORMATION) failed: winerror {err}")
+        self._buf = None
+        self._mods = None
+
+    def close(self):
+        if self.h:
+            self.w.k.CloseHandle(self.h)
+            self.h = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+    def alive(self):
+        code = self.w.wt.DWORD()
+        return bool(self.w.k.GetExitCodeProcess(self.h, self.w.ct.byref(code))) and code.value == 259
+
+    # ---- reading
+    def read(self, addr, n):
+        """All-or-nothing read; None if any byte is unreadable."""
+        ct = self.w.ct
+        if n <= 0:
+            return b""
+        if self._buf is None or len(self._buf) < n:
+            self._buf = ct.create_string_buffer(max(n, 1 << 16))
+        got = ct.c_size_t(0)
+        if not self.w.k.ReadProcessMemory(self.h, ct.c_void_p(addr), self._buf, n, ct.byref(got)) or got.value != n:
+            return None
+        return ct.string_at(self._buf, n)
+
+    def read_runs(self, addr, n):
+        """Read [addr, addr+n); on failure fall back to pages. Yields (addr, bytes) runs."""
+        data = self.read(addr, n)
+        if data is not None:
+            yield addr, data
+            return
+        run_a, parts = None, []
+        a, end = addr, addr + n
+        while a < end:
+            step = min(PAGE - (a % PAGE), end - a)
+            d = self.read(a, step)
+            if d is None:
+                if parts:
+                    yield run_a, b"".join(parts)
+                run_a, parts = None, []
+            else:
+                if run_a is None:
+                    run_a = a
+                parts.append(d)
+            a += step
+        if parts:
+            yield run_a, b"".join(parts)
+
+    def u64(self, addr):
+        d = self.read(addr, 8)
+        return None if d is None else struct.unpack("<Q", d)[0]
+
+    # ---- layout
+    def regions(self, types=(MEM_PRIVATE, MEM_MAPPED, MEM_IMAGE), writable=False, max_region=None):
+        ct, w = self.w.ct, self.w
+        mbi = w.MBI()
+        out, addr = [], 0
+        while addr < (1 << 47):
+            if not w.k.VirtualQueryEx(self.h, ct.c_void_p(addr), ct.byref(mbi), ct.sizeof(mbi)):
+                break
+            base = mbi.BaseAddress or 0
+            size = mbi.RegionSize
+            if size == 0:
+                break
+            prot = mbi.Protect & 0xFF
+            if (mbi.State == MEM_COMMIT and prot in READABLE and not (mbi.Protect & PAGE_GUARD)
+                    and mbi.Type in types and (not writable or prot in WRITABLE)
+                    and (max_region is None or size <= max_region)):
+                out.append(Region(base, size, mbi.Protect, mbi.Type, mbi.AllocationBase or 0))
+            addr = base + size
+        return out
+
+    def region_of(self, addr):
+        ct, w = self.w.ct, self.w
+        mbi = w.MBI()
+        if not w.k.VirtualQueryEx(self.h, ct.c_void_p(addr), ct.byref(mbi), ct.sizeof(mbi)):
+            return None
+        return Region(mbi.BaseAddress or 0, mbi.RegionSize, mbi.Protect, mbi.Type, mbi.AllocationBase or 0)
+
+    def resident_runs(self, addr, n):
+        """Runs of [addr, addr+n) whose pages are in the target's working set."""
+        ct = self.w.ct
+        first = addr - addr % PAGE
+        npages = (addr + n - first + PAGE - 1) // PAGE
+        arr = (ct.c_uint64 * (2 * npages))()
+        for i in range(npages):
+            arr[2 * i] = first + i * PAGE
+        if not self.w.k.K32QueryWorkingSetEx(self.h, arr, ct.sizeof(arr)):
+            return [(addr, n)]                       # can't tell: read it all
+        runs, start = [], None
+        for i in range(npages):
+            valid = arr[2 * i + 1] & 1
+            if valid and start is None:
+                start = i
+            elif not valid and start is not None:
+                runs.append((start, i))
+                start = None
+        if start is not None:
+            runs.append((start, npages))
+        out = []
+        for s, e in runs:
+            a = max(addr, first + s * PAGE)
+            b = min(addr + n, first + e * PAGE)
+            if b > a:
+                out.append((a, b - a))
+        return out
+
+    def modules(self):
+        if self._mods is not None:
+            return self._mods
+        ct, wt, k = self.w.ct, self.w.wt, self.w.k
+        need = wt.DWORD()
+        arr = (ct.c_void_p * 2048)()
+        if not k.K32EnumProcessModulesEx(self.h, arr, ct.sizeof(arr), ct.byref(need), 3):
+            self._mods = []
+            return self._mods
+        mods = []
+        for i in range(min(need.value // ct.sizeof(ct.c_void_p), 2048)):
+            hm = arr[i]
+            name = ct.create_unicode_buffer(260)
+            k.K32GetModuleBaseNameW(self.h, hm, name, 260)
+            mi = self.w.MODULEINFO()
+            k.K32GetModuleInformation(self.h, hm, ct.byref(mi), ct.sizeof(mi))
+            mods.append({"name": name.value, "base": mi.lpBaseOfDll or 0, "size": mi.SizeOfImage})
+        self._mods = mods
+        return mods
+
+    def module_of(self, addr):
+        for m in self.modules():
+            if m["base"] <= addr < m["base"] + m["size"]:
+                return f"{m['name']}+0x{addr - m['base']:x}"
+        return None
+
+    def parse_addr(self, s):
+        s = str(s).strip()
+        if "+" in s and not s.lower().startswith("0x"):
+            mod, off = s.rsplit("+", 1)
+            for m in self.modules():
+                if m["name"].lower() == mod.strip().lower():
+                    return m["base"] + int(off, 0)
+            raise ProbeError(USAGE, f"module {mod!r} not loaded in pid {self.pid}")
+        return parse_int(s)
+
+
+def parse_int(s):
+    s = str(s).strip()
+    try:
+        return int(s, 0)
+    except ValueError:
+        try:
+            return int(s, 16)                        # CE habit: bare hex
+        except ValueError:
+            raise ProbeError(USAGE, f"not an address or number: {s!r}")
+
+
+def find_targets(names=DEFAULT_NAMES, pid=None):
+    if pid is not None:
+        return [{"pid": pid, "name": None}]
+    want = {n.lower() for n in names}
+    return [p for p in win().processes() if p["name"].lower() in want]
+
+
+def open_target(args):
+    names = [n.strip() for n in (args.name or ",".join(DEFAULT_NAMES)).split(",") if n.strip()]
+    hits = find_targets(names, args.pid)
+    if not hits:
+        raise ProbeError(NO_PROCESS, f"no process named {', '.join(names)} is running")
+    if len(hits) > 1:
+        log(f"note: {len(hits)} matching processes; using pid {hits[0]['pid']}")
+    return Proc(hits[0]["pid"])
+
+
+def select_regions(proc, args, writable=None):
+    types = {"private": MEM_PRIVATE, "mapped": MEM_MAPPED, "image": MEM_IMAGE}
+    want = tuple(types[t] for t in args.types.split(",")) if getattr(args, "types", None) else (MEM_PRIVATE, MEM_IMAGE)
+    if writable is None:
+        writable = getattr(args, "writable", False)
+    return proc.regions(want, writable=writable, max_region=getattr(args, "max_region", None))
+
+
+# =========================================================================== scanning engine
+
+def scan_regions(proc, regions, matchers, overlap=0, resident=True, chunk=CHUNK, deadline=None):
+    """Feed every readable chunk of `regions` to each matcher(addr, data, limit).
+    A match starting at or past `limit` belongs to the next chunk (the overlap)."""
+    st = {"regions": len(regions), "bytes_read": 0, "bytes_skipped_nonresident": 0, "timed_out": False}
+    for r in regions:
+        off = 0
+        while off < r.size:
+            if deadline and time.time() > deadline:
+                st["timed_out"] = True
+                return st
+            n = min(chunk, r.size - off)
+            a = r.base + off
+            ext = min(overlap, r.size - off - n)
+            limit = a + n
+            runs = proc.resident_runs(a, n + ext) if resident else [(a, n + ext)]
+            st["bytes_skipped_nonresident"] += (n + ext) - sum(x[1] for x in runs)
+            for ra, rn in runs:
+                if ra >= limit:
+                    continue
+                for da, data in proc.read_runs(ra, rn):
+                    st["bytes_read"] += len(data)
+                    for m in matchers:
+                        m(da, data, limit)
+            off += n
+    return st
+
+
+class Matcher:
+    def __init__(self, name, align=1, max_hits=200):
+        self.name, self.align, self.max_hits = name, align, max_hits
+        self.hits, self.count = [], 0
+
+    def add(self, addr, extra=None):
+        self.count += 1
+        if len(self.hits) < self.max_hits:
+            self.hits.append(addr if extra is None else (addr, extra))
+
+    def result(self):
+        return {"name": self.name, "count": self.count, "truncated": self.count > len(self.hits),
+                "hits": [hexaddr(h) if isinstance(h, int) else [hexaddr(h[0]), h[1]] for h in self.hits]}
+
+
+class LiteralMatcher(Matcher):
+    def __init__(self, name, needle, align=1, max_hits=200, delta=0):
+        super().__init__(name, align, max_hits)
+        self.needle, self.delta = needle, delta
+
+    def __call__(self, base, data, limit):
+        i = data.find(self.needle)
+        while i >= 0:
+            if base + i >= limit:
+                break
+            addr = base + i + self.delta
+            if addr % self.align == 0:
+                self.add(addr)
+            i = data.find(self.needle, i + 1)
+
+
+class RegexMatcher(Matcher):
+    def __init__(self, name, rx, align=1, max_hits=200, delta=0, check=None):
+        super().__init__(name, align, max_hits)
+        self.rx, self.delta, self.check = rx, delta, check
+
+    def __call__(self, base, data, limit):
+        for m in self.rx.finditer(data):
+            if base + m.start() >= limit:
+                break
+            addr = base + m.start() + self.delta
+            if addr % self.align:
+                continue
+            if self.check is not None:
+                extra = self.check(data, m.start() + self.delta, addr)
+                if extra is False:
+                    continue
+                self.add(addr, None if extra is True else extra)
+            else:
+                self.add(addr)
+
+
+def hex_pattern(s):
+    """'48 8B ?? 05' -> (regex, length). ?? or ** is any byte."""
+    toks = s.replace(",", " ").split()
+    if len(toks) == 1 and len(toks[0]) > 2:                   # "488b??05"
+        t = toks[0]
+        toks = [t[i:i + 2] for i in range(0, len(t), 2)]
+    parts = []
+    for t in toks:
+        if t in ("??", "**", "?"):
+            parts.append(b".")
+        else:
+            parts.append(re.escape(bytes([int(t, 16)])))
+    return re.compile(b"(?s)" + b"".join(parts)), len(toks), all(p != b"." for p in parts)
+
+
+def f32_range_bits(v, tol):
+    """Float range [v-tol, v+tol] -> list of (lo_bits, hi_bits) unsigned ranges."""
+    lo, hi = v - tol, v + tol
+    out = []
+
+    def bits(x):
+        return struct.unpack("<I", struct.pack("<f", x))[0]
+    if lo >= 0:
+        out.append((bits(lo), bits(hi)))
+    elif hi <= 0:
+        out.append((bits(hi), bits(lo)))             # negative floats: bigger magnitude = bigger bits
+    else:
+        out.append((bits(0.0), bits(hi)))
+        out.append((bits(-0.0), bits(lo)))
+    return out
+
+
+class F32Matcher(Matcher):
+    """Finds a run of floats each within tol of the wanted values (stride = 4 * spacing)."""
+
+    def __init__(self, name, values, tol, spacing=1, align=4, max_hits=200):
+        super().__init__(name, align, max_hits)
+        self.values, self.tol, self.spacing = values, tol, spacing
+        highs = set()
+        for lo, hi in f32_range_bits(values[0], tol):
+            for h in range(lo >> 16, (hi >> 16) + 1):
+                highs.add(h)
+        if len(highs) > 4096:
+            raise ProbeError(USAGE, "tolerance too wide for the first value; narrow --tol")
+        alts = b"|".join(re.escape(struct.pack("<H", h)) for h in sorted(highs))
+        self.rx = re.compile(b"(?s)(?:" + alts + b")")
+        self.fmt = "<" + "f" * ((len(values) - 1) * spacing + 1)
+
+    def __call__(self, base, data, limit):
+        need = 4 * ((len(self.values) - 1) * self.spacing + 1)
+        for m in self.rx.finditer(data):
+            s = m.start() - 2
+            if base + s >= limit:
+                break
+            if s < 0 or (base + s) % self.align or s + need > len(data):
+                continue
+            vals = struct.unpack_from(self.fmt, data, s)[::self.spacing]
+            if all(abs(a - b) <= self.tol for a, b in zip(vals, self.values)):
+                self.add(base + s)
+
+
+class PtrMatcher(Matcher):
+    """u64 values in [target - window, target] (pointers to target or just before it)."""
+
+    def __init__(self, name, target, window=0, align=8, max_hits=200):
+        super().__init__(name, align, max_hits)
+        self.lo, self.hi = target - window, target
+        self.needles = [struct.pack("<Q", h << 16)[2:] for h in range(self.lo >> 16, (self.hi >> 16) + 1)]
+
+    def __call__(self, base, data, limit):
+        for nd in self.needles:
+            i = data.find(nd)
+            while i >= 0:
+                s = i - 2
+                if base + s >= limit:
+                    break
+                if s >= 0 and (base + s) % self.align == 0:
+                    v = struct.unpack_from("<Q", data, s)[0]
+                    if self.lo <= v <= self.hi:
+                        self.add(base + s, None if v == self.hi else f"target-0x{self.hi - v:x}")
+                i = data.find(nd, i + 1)
+
+
+# =========================================================================== hot pages
+
+def page_crcs(proc, regions, resident=True):
+    """{(region base, size): {page addr: crc32}} for the readable pages."""
+    out = {}
+    for r in regions:
+        d = {}
+        off = 0
+        while off < r.size:
+            n = min(CHUNK, r.size - off)
+            runs = proc.resident_runs(r.base + off, n) if resident else [(r.base + off, n)]
+            for ra, rn in runs:
+                for da, data in proc.read_runs(ra, rn):
+                    mv = memoryview(data)
+                    first = da + (-da) % PAGE
+                    for p in range(first - da, len(data) - PAGE + 1, PAGE):
+                        d[da + p] = zlib.crc32(mv[p:p + PAGE])
+            off += n
+        out[(r.base, r.size)] = d
+    return out
+
+
+def hot_pages(proc, regions, passes=3, interval=0.25, resident=True):
+    """Pages whose contents changed between EVERY pair of consecutive snapshots."""
+    snaps = []
+    for i in range(passes):
+        if i:
+            time.sleep(interval)
+        snaps.append(page_crcs(proc, regions, resident))
+    hot = None
+    for a, b in zip(snaps, snaps[1:]):
+        changed = set()
+        for key, da in a.items():
+            db = b.get(key)
+            if not db:
+                continue
+            for p, c in da.items():
+                cb = db.get(p)
+                if cb is not None and cb != c:
+                    changed.add(p)
+        hot = changed if hot is None else (hot & changed)
+    total = sum(len(d) for d in snaps[0].values())
+    return sorted(hot or ()), total
+
+
+def merge_pages(pages):
+    runs = []
+    for p in pages:
+        if runs and runs[-1][0] + runs[-1][1] == p:
+            runs[-1][1] += PAGE
+        else:
+            runs.append([p, PAGE])
+    return runs
+
+
+# =========================================================================== cloth fingerprints
+
+def _dist(a, b):
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+
+
+class Fingerprint:
+    """What one cloth LOD's particle buffer looks like, from its rest pose."""
+
+    def __init__(self, key, label, V, rest, tris, res_id=None, body_name=None, source=None):
+        self.key, self.label, self.V = key, label, V
+        self.rest = [tuple(p) for p in rest]               # >= V tuples (x, y, z, w)
+        self.tris = [tuple(t) for t in tris]
+        self.res_id, self.body_name, self.source = res_id, body_name, source
+        edges = set()
+        for t in self.tris:
+            for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+                if a != b and a < V and b < V:
+                    edges.add((min(a, b), max(a, b)))
+        self.edges = sorted(e for e in edges if _dist(self.rest[e[0]], self.rest[e[1]]) > 1e-4)
+        self.edge_len = [_dist(self.rest[a], self.rest[b]) for a, b in self.edges]
+        self.pinned = [i for i in range(V) if self.rest[i][3] != 0.0]
+        k = max(6, V // 10)
+        order = sorted(range(V), key=lambda i: self.rest[i][2])
+        self.hem = order[:k]
+        self.waist = self.pinned if len(self.pinned) >= 4 else order[-k:]
+        wset = set(self.waist)
+        rigid = [(a, b) for (a, b) in self.edges if a in wset and b in wset]
+        if len(rigid) < 6:                                  # not enough waist edges: use waist pairs
+            ws = self.waist
+            rigid = [(ws[i], ws[j]) for i in range(len(ws)) for j in range(i + 1, len(ws))]
+            rigid = [p for p in rigid if _dist(self.rest[p[0]], self.rest[p[1]]) > 0.03]
+        rigid.sort(key=lambda p: -_dist(self.rest[p[0]], self.rest[p[1]]))
+        self.rigid = rigid[:48]
+        self.rigid_len = [_dist(self.rest[a], self.rest[b]) for a, b in self.rigid]
+        self.rest_drop = self.drop([p[:3] for p in self.rest[:V]], 2, 1.0)
+        # two long rigid pairs that share no particle, for the cheap pre-check
+        q = [self.rigid[0]]
+        for p in self.rigid[1:]:
+            if not set(p) & set(q[0]):
+                q.append(p)
+                break
+        if len(q) < 2 and len(self.rigid) > 1:
+            q.append(self.rigid[1])
+        self.quick = q
+
+    def drop(self, pts, axis=2, sign=1.0):
+        w = sum(pts[i][axis] for i in self.waist) / len(self.waist)
+        h = sum(pts[i][axis] for i in self.hem) / len(self.hem)
+        return sign * (w - h)
+
+    def span_floats(self, layout):
+        L, C = LAYOUTS[layout]
+        return ((self.V + L - 1) // L) * L * C
+
+    @staticmethod
+    def fidx(layout, i, c):
+        L, C = LAYOUTS[layout]
+        return (i // L) * L * C + c * L + i % L
+
+    def positions(self, blob, layout):
+        """bytes of span_floats*4 -> list of V (x, y, z)."""
+        if layout == "aos16":
+            return [p[:3] for p in struct.iter_unpack("<4f", blob[:self.V * 16])]
+        if layout == "aos12":
+            return list(struct.iter_unpack("<3f", blob[:self.V * 12]))
+        fl = memoryview(blob)[:len(blob) // 4 * 4].cast("f")
+        L, C = LAYOUTS[layout]
+        return [(fl[(i // L) * L * C + i % L], fl[(i // L) * L * C + L + i % L],
+                 fl[(i // L) * L * C + 2 * L + i % L]) for i in range(self.V)]
+
+    def verify(self, pts):
+        """Shape scores of a candidate's positions."""
+        for p in pts:
+            for c in p:
+                if not (abs(c) < 1e6):                     # also rejects NaN / inf
+                    return {"ok": False, "rigid": 0.0, "edges": 0.0, "why": "non-finite"}
+        good = 0
+        for (a, b), L0 in zip(self.rigid, self.rigid_len):
+            if abs(_dist(pts[a], pts[b]) / L0 - 1.0) < RIGID_TOL:
+                good += 1
+        rigid = good / len(self.rigid)
+        good = 0
+        lo, hi = EDGE_BAND
+        for (a, b), L0 in zip(self.edges, self.edge_len):
+            if lo < _dist(pts[a], pts[b]) / L0 < hi:
+                good += 1
+        edges = good / max(1, len(self.edges))
+        return {"ok": rigid >= RIGID_PASS and edges >= EDGE_PASS, "rigid": round(rigid, 3), "edges": round(edges, 3)}
+
+    def is_rest_copy(self, pts):
+        return all(abs(p[c] - r[c]) < 1e-6 for p, r in zip(pts, self.rest) for c in range(3))
+
+    def wlane_regex(self, need=6):
+        """Regex for an AoS16 buffer whose w lanes repeat the pinned flags. (regex, delta)."""
+        if len(self.pinned) < 4:
+            return None
+        P = self.pinned[:max(need, 4)]
+        parts = [re.escape(struct.pack("<f", self.rest[P[0]][3]))]
+        for a, b in zip(P, P[1:]):
+            parts.append(b".{%d}" % ((b - a) * 16 - 4))
+            parts.append(re.escape(struct.pack("<f", self.rest[b][3])))
+        return re.compile(b"(?s)" + b"".join(parts)), -(P[0] * 16 + 12)
+
+    def summary(self):
+        return {"key": self.key, "label": self.label, "res_id": self.res_id, "body": self.body_name,
+                "particles": self.V, "triangles": len(self.tris), "edges": len(self.edges),
+                "pinned_w_flags": len(self.pinned), "waist_set": len(self.waist), "hem_set": len(self.hem),
+                "rest_hem_drop_m": round(self.rest_drop, 4),
+                "rest_z_range": [round(min(p[2] for p in self.rest[:self.V]), 4),
+                                 round(max(p[2] for p in self.rest[:self.V]), 4)],
+                "wlane_signature": self.wlane_regex() is not None}
+
+    def to_json(self):
+        return {"key": self.key, "label": self.label, "V": self.V, "rest": self.rest, "tris": self.tris,
+                "res_id": self.res_id, "body_name": self.body_name, "source": self.source}
+
+    @classmethod
+    def from_json(cls, d):
+        return cls(d["key"], d["label"], d["V"], d["rest"], d["tris"], d.get("res_id"), d.get("body_name"),
+                   d.get("source"))
+
+
+def fingerprints_from_cloth(path, oodle=None):
+    """One Fingerprint per cloth LOD in a cloth .data / .Cloth (via motioncloth.py)."""
+    if _HERE not in sys.path:
+        sys.path.insert(0, _HERE)
+    import motioncloth as mc
+    if oodle is None and path.lower().endswith(".data"):
+        oodle = next((p for p in DEFAULT_OODLE if os.path.isfile(p)), None)
+    payload = mc.load_resource_payload(path, oodle)
+    base = os.path.basename(path)
+    # The resource header embeds the file ID as a u64 at byte 1 (both kilt cloths); a
+    # repacked or staged copy's file name may carry only ATK's positional index.
+    res_id = struct.unpack_from("<Q", payload, 1)[0] if len(payload) > 9 else None
+    if res_id not in KILT_IDS:
+        m = re.match(r"(\d+)_-_", base)
+        res_id = int(m.group(1)) if m and int(m.group(1)) > 1 << 20 else res_id
+    out = []
+    for lod, pkg in enumerate(mc.locate_clothpackages(payload)):
+        body = pkg.bodies[0]
+        V = mc.sim_vertex_count(body)
+        s = body.find(4363)
+        t = body.find(4371)
+        if not (V and s and t):
+            continue
+        rest = [struct.unpack_from("<4f", s.payload, 16 * i) for i in range(len(s.payload) // 16)]
+        tris = [struct.unpack_from("<3H", t.payload, 6 * i) for i in range(len(t.payload) // 6)]
+        name = mc.body_name(body)
+        who = "female" if name and "FTP_" in name else "male" if name else "cloth"
+        key = f"{who}{lod}" if res_id in KILT_IDS else f"{res_id or base}:{lod}"
+        out.append(Fingerprint(key, f"{KILT_IDS.get(res_id, base)} LOD{lod}", V, rest, tris, res_id, name, base))
+    return out
+
+
+def load_fingerprints(args):
+    fps = []
+    if getattr(args, "fingerprint", None):
+        with open(args.fingerprint, "r", encoding="utf-8") as f:
+            fps = [Fingerprint.from_json(d) for d in json.load(f)["fingerprints"]]
+    elif getattr(args, "synthetic", False):
+        fps = [synthetic_fingerprint()]
+    else:
+        paths = args.cloth or [p for p in DEFAULT_KILT_CLOTHS if os.path.isfile(p)]
+        if not paths:
+            raise ProbeError(USAGE, "no kilt cloth found: pass --cloth <cloth .data/.Cloth> or --fingerprint FILE")
+        for p in paths:
+            fps += fingerprints_from_cloth(p, getattr(args, "oodle", None))
+    lod = getattr(args, "lod", None)
+    if lod == "lod0":                      # the kilt default: only LOD0 was simulated in game
+        fps = [f for f in fps if f.key.endswith("0")] or fps
+    elif lod and lod != "all":
+        want = set(lod.split(","))
+        fps = [f for f in fps if f.key in want]
+    if not fps:
+        raise ProbeError(USAGE, "no cloth fingerprint left (check --lod)")
+    return fps
+
+
+def synthetic_fingerprint(rings=6, segs=10, radius=0.2, top=1.10, step=0.12):
+    """A kilt-shaped test cloth: a cylinder, top ring pinned (w = -1), z up."""
+    rest, tris = [], []
+    for r in range(rings):
+        for s in range(segs):
+            a = 2 * math.pi * s / segs
+            rest.append((radius * math.cos(a), radius * math.sin(a), top - r * step, -1.0 if r == 0 else 0.0))
+    V = len(rest)
+    while len(rest) % 16:
+        rest.append((0.0, 0.0, 0.0, 0.0))
+    for r in range(rings - 1):
+        for s in range(segs):
+            a, b = r * segs + s, r * segs + (s + 1) % segs
+            c, d = a + segs, b + segs
+            tris += [(a, c, b), (b, c, d)]
+    return Fingerprint("synthetic0", "selftest cylinder", V, rest, tris, None, "Sim_Selftest_0", "synthetic")
+
+
+# =========================================================================== kilt locator
+
+def geo_scan_run(fp, layout, base, data, found, max_found=64):
+    """Test every aligned offset of `data` (at address base) for fp's shape."""
+    nfl = len(data) // 4
+    if base % 4:
+        return
+    fl = memoryview(data)[:nfl * 4].cast("f")
+    span = fp.span_floats(layout)
+    step = LAYOUT_STEP[layout]
+    k0 = ((-base) % (step * 4)) // 4
+    fx = fp.fidx
+    (a, b), (c, d) = fp.quick[0], fp.quick[-1]
+    ia = (fx(layout, a, 0), fx(layout, a, 1), fx(layout, a, 2))
+    ib = (fx(layout, b, 0), fx(layout, b, 1), fx(layout, b, 2))
+    ic = (fx(layout, c, 0), fx(layout, c, 1), fx(layout, c, 2))
+    idd = (fx(layout, d, 0), fx(layout, d, 1), fx(layout, d, 2))
+    L1 = _dist(fp.rest[a], fp.rest[b]) ** 2
+    L2 = _dist(fp.rest[c], fp.rest[d]) ** 2
+    lo1, hi1 = L1 * (1 - RIGID_TOL) ** 2, L1 * (1 + RIGID_TOL) ** 2
+    lo2, hi2 = L2 * (1 - RIGID_TOL) ** 2, L2 * (1 + RIGID_TOL) ** 2
+    ax, ay, az = ia
+    bx, by, bz = ib
+    for k in range(k0, nfl - span + 1, step):
+        dx = fl[k + ax] - fl[k + bx]
+        dy = fl[k + ay] - fl[k + by]
+        dz = fl[k + az] - fl[k + bz]
+        d2 = dx * dx + dy * dy + dz * dz
+        if not (lo1 <= d2 <= hi1):
+            continue
+        ex = fl[k + ic[0]] - fl[k + idd[0]]
+        ey = fl[k + ic[1]] - fl[k + idd[1]]
+        ez = fl[k + ic[2]] - fl[k + idd[2]]
+        e2 = ex * ex + ey * ey + ez * ez
+        if not (lo2 <= e2 <= hi2):
+            continue
+        pts = fp.positions(bytes(fl[k:k + span]), layout)
+        v = fp.verify(pts)
+        if v["ok"]:
+            found.append((base + 4 * k, layout, fp.key, "geo"))
+            if len(found) >= max_found:
+                return
+
+
+def classify(proc, fp, addr, layout, gap=0.12):
+    span = fp.span_floats(layout) * 4
+    b1 = proc.read(addr, span)
+    if b1 is None:
+        return None
+    time.sleep(gap)
+    b2 = proc.read(addr, span)
+    pts = fp.positions(b2 if b2 is not None else b1, layout)
+    v = fp.verify(pts)
+    if fp.is_rest_copy(pts):
+        kind = "rest_copy"
+    elif b2 is not None and b2 != b1:
+        kind = "live"
+    else:
+        kind = "static"
+    reg = proc.region_of(addr)
+    return {"addr": hexaddr(addr), "layout": layout, "fp": fp.key, "kind": kind, "rigid": v["rigid"],
+            "edges": v["edges"], "shape_ok": v["ok"], "drop_now_m": round(fp.drop(pts), 4),
+            "module": proc.module_of(addr),
+            "region": reg.info() if reg else None, "_addr": addr}
+
+
+def locate(proc, fps, args, report):
+    """Run the locator passes. Returns classified candidates (best first)."""
+    resident = not args.all_pages
+    t0 = time.time()
+    regions = proc.regions((MEM_PRIVATE,), writable=True, max_region=args.max_region)
+    report["search"] = {"regions": len(regions), "bytes": sum(r.size for r in regions)}
+    byk = {fp.key: fp for fp in fps}
+    raw = []
+    # ---- pass 1: the allocation-header signature (+ the w-lane signature with --wlane,
+    # + static anchors with --anchors), one read of memory
+    matchers, wl, hd = [], [], []
+    sizes = {}
+    for fp in fps:                         # male0 and female0 share sizes: one search each
+        for size in (fp.V * 16, ((fp.V + 15) // 16) * 16 * 16):
+            sizes.setdefault(size, [])
+            if fp not in sizes[size]:
+                sizes[size].append(fp)
+    for size, group in sorted(sizes.items()):
+        m = LiteralMatcher(f"header:{size}", struct.pack("<Q", size + HEADER_FLAGS), align=16,
+                           max_hits=4096, delta=8)
+        m.fps = group
+        matchers.append(m)
+        hd.append(m)
+    vt = cloth_vtable(proc, report)
+    vtm = None
+    if vt:
+        vtm = LiteralMatcher("vtable", struct.pack("<Q", vt), align=8, max_hits=512)
+        matchers.append(vtm)
+    for fp in fps:
+        w = fp.wlane_regex() if getattr(args, "wlane", False) else None
+        if w:
+            rx, delta = w
+            m = RegexMatcher(f"wlane:{fp.key}", rx, align=4, delta=delta, max_hits=256)
+            m.fp = fp
+            matchers.append(m)
+            wl.append(m)
+    anchors = []
+    if args.anchors:
+        for fp in fps:
+            if fp.body_name:
+                anchors.append(LiteralMatcher(f"name:{fp.key}", fp.body_name.encode("ascii")))
+            anchors.append(LiteralMatcher(f"rest_v0:{fp.key}", struct.pack("<3f", *fp.rest[0][:3])))
+        for rid in sorted({fp.res_id for fp in fps if fp.res_id}):
+            anchors.append(LiteralMatcher(f"res_id:{rid}", struct.pack("<Q", rid), max_hits=64))
+    if matchers or anchors:
+        ov = max([fp.V * 16 for fp in fps] + [64])
+        st = scan_regions(proc, regions, matchers + anchors, overlap=ov, resident=resident)
+        report["pass1"] = {"seconds": round(time.time() - t0, 2), **st,
+                           "header": [{"name": m.name, "count": m.count} for m in hd],
+                           "wlane": [{"name": m.name, "count": m.count} for m in wl]}
+        if anchors:
+            report["anchors"] = [a.result() for a in anchors]
+        if vtm is not None:
+            insts = []
+            for o in vtm.hits:
+                b = proc.read(o, 0x60)
+                if b is None:
+                    continue
+                V = struct.unpack_from("<I", b, 0x0C)[0]
+                slots = [(struct.unpack_from("<Q", b, 0x10 + 16 * k)[0], struct.unpack_from("<I", b, 0x18 + 16 * k)[0])
+                         for k in range(5)]
+                insts.append({"object": hexaddr(o), "particles": V,
+                              "slots": [[hexaddr(a), n] for a, n in slots]})
+                for fp in fps:
+                    if fp.V != V:
+                        continue
+                    for k, (a, n) in enumerate(slots):
+                        if n in (fp.V, ((fp.V + 15) // 16) * 16):
+                            raw.append((a, "aos16", fp.key, f"vtable:slot{k}"))
+                            report.setdefault("_slot_ptr", {})[a] = o + 0x10 + 16 * k
+            report["cloth_instances"] = insts[:64]
+        for m in hd:
+            for h in m.hits:
+                for fp in m.fps:
+                    raw.append((h, "aos16", fp.key, "header"))
+        for m in wl:
+            for h in m.hits:
+                raw.append((h, "aos16", m.fp.key, "wlane"))
+    raw = [r for r in raw if _shape_ok(proc, byk[r[2]], r[0], r[1])]
+    cands = _classify_all(proc, byk, raw)
+    # ---- pass 3: geometry over hot pages
+    if args.geometric or not any(c["kind"] == "live" and c["shape_ok"] for c in cands):
+        t1 = time.time()
+        hot, total = hot_pages(proc, regions, passes=args.passes, interval=args.interval, resident=resident)
+        runs = merge_pages(hot)
+        layouts = args.layouts.split(",") if args.layouts else list(DEFAULT_GEO_LAYOUTS)
+        found = []
+        maxspan = max(fp.span_floats(l) * 4 for fp in fps for l in layouts)
+        maxspan += (-maxspan) % PAGE
+        for a, n in runs:
+            # A buffer can start on a page that does not change (its first particles may be
+            # the still waist), so scan from one buffer-span before the hot run to one after.
+            for da, data in proc.read_runs(max(0, a - maxspan), n + 2 * maxspan):
+                for fp in fps:
+                    for lay in layouts:
+                        geo_scan_run(fp, lay, da, data, found)
+        found = list(dict.fromkeys(found))
+        report["pass3"] = {"seconds": round(time.time() - t1, 2), "pages_seen": total, "hot_pages": len(hot),
+                           "hot_runs": len(runs), "layouts": layouts, "geo_hits": len(found)}
+        seen = {(c["_addr"], c["layout"]) for c in cands}
+        cands += _classify_all(proc, byk, [f for f in found if (f[0], f[1]) not in seen])
+    slot_ptr = report.pop("_slot_ptr", {})
+    for c in cands:
+        if c["found_by"].startswith("vtable:") and c["_addr"] in slot_ptr:
+            c["_follow"] = slot_ptr[c["_addr"]]
+            c["slot_ptr"] = hexaddr(slot_ptr[c["_addr"]])
+    order = {"live": 0, "static": 1, "rest_copy": 2}
+    cands.sort(key=lambda c: (not c["shape_ok"], order[c["kind"]], c["found_by"] != "vtable:slot0",
+                              -c["rigid"], -c["edges"]))
+    return cands
+
+
+def cloth_vtable(proc, report):
+    """The cloth-instance vtable's address in this process, if this build's RVA checks out."""
+    mods = proc.modules()
+    main = mods[0] if mods else None
+    rva = CLOTH_VTABLE_RVA.get(main["name"].lower()) if main else None
+    if rva is None:
+        report["vtable"] = {"module": main["name"] if main else None, "check": False, "why": "no RVA for this exe"}
+        return None
+    va = main["base"] + rva
+    lo, hi = main["base"], main["base"] + main["size"]
+    r = proc.region_of(va)
+    ok = bool(r and r.type == MEM_IMAGE and (r.protect & 0xFF) == 0x02)
+    for i in range(4):
+        s = proc.u64(va + 8 * i)
+        rs = proc.region_of(s) if s else None
+        ok = ok and bool(s and lo <= s < hi and rs and (rs.protect & 0xFF) in (0x10, 0x20, 0x40, 0x80))
+    report["vtable"] = {"module": main["name"], "rva": hex(rva), "va": hexaddr(va), "check": ok}
+    return va if ok else None
+
+
+def _shape_ok(proc, fp, addr, layout):
+    """One read, no wait: does addr hold fp's shape? (Filters signature hits before classify.)"""
+    b = proc.read(addr, fp.span_floats(layout) * 4)
+    return b is not None and fp.verify(fp.positions(b, layout))["ok"]
+
+
+def _classify_all(proc, byk, raw):
+    out, seen = [], set()
+    for addr, layout, key, how in raw:
+        if (addr, layout, key) in seen:
+            continue
+        seen.add((addr, layout, key))
+        c = classify(proc, byk[key], addr, layout)
+        if c:
+            c["found_by"] = how
+            out.append(c)
+    return out
+
+
+def _stats(xs):
+    if not xs:
+        return None
+    s = sorted(xs)
+    n = len(s)
+
+    def pct(p):
+        return s[min(n - 1, max(0, int(round(p * (n - 1)))))]
+    return {"mean": round(sum(s) / n, 4), "median": round(pct(0.5), 4), "min": round(s[0], 4),
+            "max": round(s[-1], 4), "p10": round(pct(0.1), 4), "p90": round(pct(0.9), 4)}
+
+
+def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, info=None):
+    """Read the buffer at hz for `seconds`. A sample is valid while the waist stays rigid
+    (the buffer still holds this cloth); the hem is free to go anywhere. With follow=ptr_addr
+    (a cloth instance's slot), the buffer address is re-read from it before every sample."""
+    span = fp.span_floats(layout) * 4
+    rows, unreadable, reseated = [], 0, 0
+    t0 = time.time()
+    period = 1.0 / hz
+    nxt = t0
+    while True:
+        now = time.time()
+        if now - t0 > seconds:
+            break
+        if follow is not None:
+            a = proc.u64(follow)
+            if a and a != addr:
+                addr, reseated = a, reseated + 1
+        blob = proc.read(addr, span)
+        if blob is None:
+            unreadable += 1
+            if unreadable > 3 and not rows:
+                break
+        else:
+            pts = fp.positions(blob, layout)
+            v = fp.verify(pts)
+            if v.get("why") == "non-finite":
+                rows.append((round(now - t0, 3), None, None, False))
+            else:
+                wz = sum(pts[i][axis] for i in fp.waist) / len(fp.waist)
+                hz_ = sum(pts[i][axis] for i in fp.hem) / len(fp.hem)
+                rows.append((round(now - t0, 3), round(hz_, 4), round(wz, 4), v["rigid"] >= RIGID_PASS * 0.9))
+        nxt += period
+        time.sleep(max(0.0, nxt - time.time()))
+    good = [r for r in rows if r[3]]
+    drops = [sign * (r[2] - r[1]) for r in good]
+    ratio = [d / fp.rest_drop for d in drops] if fp.rest_drop else []
+    return {"n": len(rows), "valid": len(good), "invalid": len(rows) - len(good), "unreadable": unreadable,
+            "reseated": reseated, "hem_drop_m": _stats(drops), "ratio_to_rest": _stats(ratio)}, rows
+
+
+# =========================================================================== commands
+
+def out(obj, code, args=None, file_extra=None):
+    """Print the one JSON object (harness contract v1). With --run-dir, also write it there
+    (plus `file_extra`, e.g. every sample) as memprobe_<cmd>.json."""
+    obj = {"tool": TOOL, "contract": CONTRACT, **obj}
+    obj["ok"] = code == OK
+    obj.setdefault("error", None)
+    obj.setdefault("pid", None)
+    run_dir = getattr(args, "run_dir", None) if args is not None else None
+    obj["run_dir"] = os.path.abspath(run_dir) if run_dir else None
+    obj["granted"] = getattr(args, "granted", None) if args is not None else None
+    if run_dir:
+        try:
+            os.makedirs(run_dir, exist_ok=True)
+            path = os.path.join(run_dir, f"memprobe_{obj.get('cmd') or 'run'}.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({**obj, **(file_extra or {})}, f, indent=1, default=str)
+            obj["file"] = os.path.abspath(path)
+        except OSError as e:
+            log(f"warning: could not write to --run-dir: {e}")
+    indent = 1 if (args is not None and getattr(args, "pretty", False)) else None
+    print(json.dumps(obj, indent=indent, default=str))
+    return code
+
+
+def cmd_ps(args):
+    names = [n.strip() for n in (args.name or "").split(",") if n.strip()]
+    procs = win().processes()
+    if names:
+        want = {n.lower() for n in names}
+        procs = [p for p in procs if p["name"].lower() in want]
+    else:
+        procs = [p for p in procs if p["name"].lower() in {n.lower() for n in DEFAULT_NAMES}]
+    return out({"cmd": "ps", "processes": procs}, OK if procs else NOT_FOUND, args)
+
+
+def cmd_regions(args):
+    with open_target(args) as p:
+        regs = select_regions(p, args)
+        summ = {}
+        for r in regs:
+            k = f"{TYPE_NAMES.get(r.type)}/{hex(r.protect & 0xFF)}"
+            s = summ.setdefault(k, {"regions": 0, "bytes": 0})
+            s["regions"] += 1
+            s["bytes"] += r.size
+        res = None
+        if args.resident:
+            res = 0
+            for r in regs:
+                off = 0
+                while off < r.size:
+                    n = min(CHUNK, r.size - off)
+                    res += sum(x[1] for x in p.resident_runs(r.base + off, n))
+                    off += n
+        mods = p.modules()
+        main = mods[0] if mods else None
+        o = {"cmd": "regions", "pid": p.pid, "regions": len(regs), "bytes": sum(r.size for r in regs),
+             "resident_bytes": res, "by_type": summ,
+             "main_module": {"name": main["name"], "base": hexaddr(main["base"]), "size": main["size"]} if main else None}
+        if args.list:
+            o["list"] = [r.info() for r in regs[:args.list]]
+        return out(o, OK, args)
+
+
+def cmd_scan(args):
+    with open_target(args) as p:
+        regs = select_regions(p, args)
+        if args.hex:
+            rx, n, literal = hex_pattern(args.hex)
+            m = RegexMatcher("hex", rx, args.align or 1, args.max_hits)
+            ov = n
+        elif args.ascii:
+            m = LiteralMatcher("ascii", args.ascii.encode("latin-1"), args.align or 1, args.max_hits)
+            ov = len(m.needle)
+        elif args.utf16:
+            m = LiteralMatcher("utf16", args.utf16.encode("utf-16-le"), args.align or 2, args.max_hits)
+            ov = len(m.needle)
+        elif args.u64 is not None:
+            m = LiteralMatcher("u64", struct.pack("<Q", parse_int(args.u64)), args.align or 1, args.max_hits)
+            ov = 8
+        elif args.u32 is not None:
+            m = LiteralMatcher("u32", struct.pack("<I", parse_int(args.u32) & 0xFFFFFFFF), args.align or 1, args.max_hits)
+            ov = 4
+        elif args.f32:
+            vals = [float(x) for x in args.f32.split(",")]
+            if args.tol or args.spacing != 1:
+                m = F32Matcher("f32", vals, args.tol, args.spacing, args.align or 4, args.max_hits)
+            else:
+                m = LiteralMatcher("f32", struct.pack("<%df" % len(vals), *vals), args.align or 4, args.max_hits)
+            ov = 4 * len(vals) * args.spacing
+        elif args.ptr:
+            tgt = p.parse_addr(args.ptr)
+            m = PtrMatcher("ptr", tgt, args.window, args.align or 8, args.max_hits)
+            ov = 8
+        else:
+            raise ProbeError(USAGE, "scan needs one of --hex --ascii --utf16 --u64 --u32 --f32 --ptr")
+        t0 = time.time()
+        st = scan_regions(p, regs, [m], overlap=ov, resident=not args.all_pages,
+                          deadline=(t0 + args.timeout) if args.timeout else None)
+        r = m.result()
+        if args.modules:
+            r["hits_module"] = [p.module_of(int(h if isinstance(h, str) else h[0], 16)) for h in r["hits"]]
+        o = {"cmd": "scan", "pid": p.pid, "seconds": round(time.time() - t0, 2), **st, **r}
+        return out(o, OK if r["count"] else NOT_FOUND, args)
+
+
+def cmd_read(args):
+    with open_target(args) as p:
+        a = p.parse_addr(args.addr)
+        d = p.read(a, args.len)
+        if d is None:
+            return out({"cmd": "read", "pid": p.pid, "addr": hexaddr(a), "error": "unreadable"}, NOT_FOUND, args)
+        o = {"cmd": "read", "pid": p.pid, "addr": hexaddr(a), "len": len(d), "module": p.module_of(a)}
+        o["values"] = decode_as(d, args.as_)
+        return out(o, OK, args)
+
+
+def decode_as(d, kind):
+    if kind == "hex":
+        return [d[i:i + 16].hex(" ") for i in range(0, len(d), 16)]
+    fmt = {"f32": "f", "u32": "I", "i32": "i", "u64": "Q"}[kind]
+    n = len(d) // struct.calcsize(fmt)
+    vals = struct.unpack_from("<%d%s" % (n, fmt), d)
+    if kind == "f32":
+        return [round(v, 6) if math.isfinite(v) else str(v) for v in vals]
+    if kind == "u64":
+        return [hexaddr(v) for v in vals]
+    return list(vals)
+
+
+def cmd_chain(args):
+    with open_target(args) as p:
+        a = p.parse_addr(args.base)
+        offs = [parse_int(o) for o in args.offsets]
+        steps = [{"addr": hexaddr(a), "module": p.module_of(a)}]
+        for o in offs[:-1]:
+            v = p.u64(a + o)
+            if v is None:
+                return out({"cmd": "chain", "pid": p.pid, "steps": steps,
+                            "error": f"unreadable at {hexaddr(a + o)}"}, NOT_FOUND, args)
+            steps.append({"read_at": hexaddr(a + o), "value": hexaddr(v), "module": p.module_of(v)})
+            a = v
+        final = a + (offs[-1] if offs else 0)
+        d = p.read(final, args.len)
+        return out({"cmd": "chain", "pid": p.pid, "steps": steps, "final": hexaddr(final),
+                    "values": decode_as(d, args.as_) if d is not None else None},
+                   OK if d is not None else NOT_FOUND, args)
+
+
+def cmd_watch(args):
+    with open_target(args) as p:
+        a = p.parse_addr(args.addr)
+        size = struct.calcsize({"f32": "f", "u32": "I", "i32": "i", "u64": "Q", "hex": "B"}[args.as_]) * args.count
+        rows, t0 = [], time.time()
+        nxt = t0
+        while time.time() - t0 <= args.seconds:
+            d = p.read(a, size)
+            rows.append([round(time.time() - t0, 3), decode_as(d, args.as_) if d is not None else None])
+            nxt += 1.0 / args.hz
+            time.sleep(max(0.0, nxt - time.time()))
+        changed = len({json.dumps(r[1]) for r in rows}) > 1
+        return out({"cmd": "watch", "pid": p.pid, "addr": hexaddr(a), "samples": rows, "changed": changed},
+                   OK if any(r[1] is not None for r in rows) else NOT_FOUND, args)
+
+
+def cmd_hot(args):
+    with open_target(args) as p:
+        regs = p.regions((MEM_PRIVATE,), writable=True, max_region=args.max_region)
+        t0 = time.time()
+        hot, total = hot_pages(p, regs, args.passes, args.interval, not args.all_pages)
+        runs = merge_pages(hot)
+        runs.sort(key=lambda r: -r[1])
+        return out({"cmd": "hot", "pid": p.pid, "seconds": round(time.time() - t0, 2), "pages_seen": total,
+                    "hot_pages": len(hot), "hot_bytes": len(hot) * PAGE, "runs": len(runs),
+                    "largest_runs": [[hexaddr(a), n] for a, n in runs[:args.max_hits]]},
+                   OK if hot else NOT_FOUND, args)
+
+
+def cmd_fingerprint(args):
+    fps = load_fingerprints(args)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump({"tool": TOOL, "fingerprints": [fp.to_json() for fp in fps]}, f)
+    o = {"cmd": "fingerprint", "fingerprints": [fp.summary() for fp in fps], "written": args.out}
+    if args.detail:
+        for fp, s in zip(fps, o["fingerprints"]):
+            s["pinned"] = fp.pinned
+            s["waist"] = fp.waist
+            s["hem"] = fp.hem
+            s["rest_first4"] = [[round(c, 5) for c in p] for p in fp.rest[:4]]
+    return out(o, OK, args)
+
+
+def cmd_kilt(args):
+    if args.lod is None and not args.addr:
+        args.lod = "lod0"
+    fps = load_fingerprints(args)
+    byk = {fp.key: fp for fp in fps}
+    axis = "xyz".index(args.up.lstrip("+-"))
+    sign = -1.0 if args.up.startswith("-") else 1.0
+    with open_target(args) as p:
+        rep = {"cmd": "kilt", "pid": p.pid, "fingerprints": [fp.summary() for fp in fps]}
+        t0 = time.time()
+        if args.addr:
+            if not args.layout or len(fps) != 1:
+                raise ProbeError(USAGE, "--addr needs --layout and exactly one fingerprint (--lod)")
+            fp = fps[0]
+            c = classify(p, fp, p.parse_addr(args.addr), args.layout)
+            cands = [dict(c, found_by="addr")] if c else []
+        else:
+            cands = locate(p, fps, args, rep)
+        rep["locate_seconds"] = round(time.time() - t0, 2)
+        shown = [{k: v for k, v in c.items() if not k.startswith("_")} for c in cands[:20]]
+        rep["candidates"] = shown
+        usable = [c for c in cands if c["shape_ok"] and c["kind"] != "rest_copy"]
+        if not usable:
+            rep["error"] = "kilt particle buffer not located"
+            return out(rep, NOT_FOUND, args)
+        live = [c for c in usable if c["kind"] == "live"] or usable
+        rep["locator"] = {k: v for k, v in live[0].items() if not k.startswith("_")}
+        if args.locate_only:
+            return out(rep, OK, args)
+        picks = live[:args.max_buffers]
+        rep["live_buffers"] = len([c for c in usable if c["kind"] == "live"])
+        per, prim_rows = [], None
+        for c in picks:
+            st, rows = sample(p, byk[c["fp"]], c["_addr"], c["layout"], args.seconds / len(picks)
+                              if (args.split and args.all_buffers) else args.seconds, args.hz, axis, sign,
+                              follow=c.get("_follow"))
+            e = {"addr": c["addr"], "fp": c["fp"], "layout": c["layout"], **st}
+            if prim_rows is None:
+                prim_rows = [list(r[:3]) for r in rows]
+            if args.samples:
+                e["samples"] = [list(r[:3]) for r in rows]
+            per.append(e)
+            if not args.all_buffers:
+                break
+        prim = per[0]
+        rep["rest"] = {"hem_drop_m": round(byk[picks[0]["fp"]].rest_drop, 4), "up": args.up}
+        rep["stats"] = {k: prim[k] for k in ("n", "valid", "invalid", "unreadable", "reseated", "hem_drop_m",
+                                             "ratio_to_rest")}
+        if args.samples:
+            rep["samples"] = prim_rows
+        if len(per) > 1:
+            rep["buffers"] = per
+        if not prim["valid"]:
+            rep["error"] = "no valid sample: the buffer stopped holding the cloth"
+        return out(rep, OK if prim["valid"] else NOT_FOUND, args,
+                   file_extra={"samples": prim_rows, "sample_columns": ["t_s", "hem_z_m", "waist_z_m"]})
+
+
+# =========================================================================== selftest
+
+def _child_main(argv):
+    """Selftest target: hold known values in memory, animate a fake kilt, wait for stdin EOF."""
+    import ctypes
+    fp = synthetic_fingerprint()
+    marker = os.urandom(16)
+    blk = ctypes.create_string_buffer(65536)                   # a big block: its middle page is all ours
+    ctypes.memmove(ctypes.addressof(blk) + 32768, marker, 16)
+    text = b"grb_memprobe selftest " + marker.hex().encode()
+    sbuf = ctypes.create_string_buffer(text)
+    wtext = ("GRB probe \u2713 " + marker.hex()[:8]).encode("utf-16-le")
+    wbuf = ctypes.create_string_buffer(wtext)
+    vec = (ctypes.c_float * 4)(1234.5, -987.25, 42.0625, 1.0)
+    u64v = int.from_bytes(os.urandom(8), "little") | (1 << 62)
+    u64b = (ctypes.c_uint64 * 2)(u64v, 0)
+    mid = (ctypes.c_uint64 * 4)(0, ctypes.addressof(vec), 0, 0)    # [mid+0x8] -> vec
+    root = (ctypes.c_uint64 * 8)()
+    root[3] = ctypes.addressof(mid)                                # [root+0x18] -> mid
+    Vp = len(fp.rest)
+
+    keep = []
+
+    def aligned(ctype, n, align=32, header=None):                  # SIMD-style 32-byte alignment
+        raw = ctypes.create_string_buffer(ctypes.sizeof(ctype) * n + align + 16)
+        keep.append(raw)
+        a = ctypes.addressof(raw) + 16                             # room for an allocator-style header
+        a += (-a) % align
+        if header is not None:
+            ctypes.c_uint64.from_address(a - 8).value = header
+        return (ctype * n).from_address(a)
+    aos = aligned(ctypes.c_float, Vp * 4, header=Vp * 16 + HEADER_FLAGS)   # like GRB's: size + 0x13
+    aos_b = aligned(ctypes.c_float, Vp * 4)                                # a second copy, no header
+    soa = aligned(ctypes.c_float, ((fp.V + 7) // 8) * 32)
+    # a GRB-style cloth instance: vtable, (1, V), five {ptr, count} slots; slot 0 swaps A <-> B
+    fake_vt = 0x7FF6_0000_0000 | (int.from_bytes(os.urandom(4), "little") << 4)
+    inst = (ctypes.c_uint64 * 12)(fake_vt, (fp.V << 32) | 1, ctypes.addressof(aos), Vp,
+                                  ctypes.addressof(soa), Vp, 0, Vp, 0, fp.V, 0, fp.V)
+    restb = ctypes.create_string_buffer(b"".join(struct.pack("<4f", *r) for r in fp.rest))
+    yaw, T = math.radians(37.0), (1500.25, -2300.5, 118.75)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    ztop = max(r[2] for r in fp.rest[:fp.V])
+    zbot = min(r[2] for r in fp.rest[:fp.V])
+    stop = threading.Event()
+
+    def pose(t):
+        f = (t % 2.0) / 1.0
+        f = f if f <= 1.0 else 2.0 - f                             # triangle wave 0..1..0, period 2 s
+        zf = zbot + f * (ztop - zbot) / 2.0                        # fold line: hem .. mid-height
+        pts = []
+        for x, y, z, w in fp.rest[:fp.V]:
+            if z < zf:                                             # fold the part below up (a cuff)
+                z = 2 * zf - z
+                rr = math.hypot(x, y)
+                x, y = x * (rr + 0.02) / rr, y * (rr + 0.02) / rr
+            pts.append((cy * x - sy * y + T[0], sy * x + cy * y + T[1], z + T[2], w))
+        return pts
+
+    def animate():
+        t0 = time.time()
+        nswap = 0
+        while not stop.is_set():
+            t = time.time() - t0
+            pts = pose(t)
+            for i, (x, y, z, w) in enumerate(pts):
+                aos[4 * i], aos[4 * i + 1], aos[4 * i + 2], aos[4 * i + 3] = x, y, z, w
+                aos_b[4 * i], aos_b[4 * i + 1], aos_b[4 * i + 2], aos_b[4 * i + 3] = x, y, z, w
+                b, l = (i // 8) * 32, i % 8
+                soa[b + l], soa[b + 8 + l], soa[b + 16 + l], soa[b + 24 + l] = x, y, z, w
+            if int(t / 0.5) != nswap:                              # reseat slot 0 every 0.5 s
+                nswap = int(t / 0.5)
+                inst[2] = ctypes.addressof(aos_b) if nswap % 2 else ctypes.addressof(aos)
+            time.sleep(1 / 60)
+
+    th = threading.Thread(target=animate, daemon=True)
+    th.start()
+    time.sleep(0.05)
+    info = {"pid": os.getpid(), "marker": marker.hex(), "marker_addr": ctypes.addressof(blk) + 32768,
+            "block_addr": ctypes.addressof(blk), "ascii": text.decode(), "ascii_addr": ctypes.addressof(sbuf),
+            "utf16": wtext.decode("utf-16-le"), "utf16_addr": ctypes.addressof(wbuf),
+            "vec_addr": ctypes.addressof(vec), "u64": u64v, "u64_addr": ctypes.addressof(u64b),
+            "chain_root": ctypes.addressof(root), "chain_offsets": [0x18, 0x8, 0x0],
+            "aos16_addr": ctypes.addressof(aos), "aos16_b_addr": ctypes.addressof(aos_b),
+            "soa8x4_addr": ctypes.addressof(soa), "rest_addr": ctypes.addressof(restb),
+            "fake_vtable": fake_vt, "instance_addr": ctypes.addressof(inst)}
+    sys.stdout.write(json.dumps(info) + "\n")
+    sys.stdout.flush()
+    threading.Timer(180, lambda: os._exit(0)).start()             # never outlive a stuck parent
+    sys.stdin.read()
+    stop.set()
+    os._exit(0)
+
+
+class _NS:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+def selftest():
+    checks = []
+
+    def check(name, ok, detail=None):
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+        log(f"  [{'PASS' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail is not None else ""))
+        return ok
+
+    # 0. the read-only guarantee, checked on this file's own source
+    src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    banned = ["Write" + "ProcessMemory", "Virtual" + "ProtectEx", "Create" + "RemoteThread",
+              "Virtual" + "AllocEx", "NtWrite" + "VirtualMemory", "Set" + "ThreadContext",
+              "Queue" + "UserAPC", "PROCESS_VM_" + "WRITE", "PROCESS_VM_" + "OPERATION",
+              "PROCESS_CREATE_" + "THREAD", "PROCESS_ALL_" + "ACCESS"]
+    check("source names no write/inject API", not [b for b in banned if b in src],
+          [b for b in banned if b in src] or None)
+    check("access mask is VM_READ|QUERY_INFORMATION", ACCESS == 0x0410, hex(ACCESS))
+
+    me = os.path.abspath(__file__)
+    child = subprocess.Popen([sys.executable, me, "_child"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL)
+    try:
+        line = child.stdout.readline()
+        info = json.loads(line)
+        pid = info["pid"]
+        check("child started", pid == child.pid, pid)
+        with Proc(pid) as p:
+            regs = p.regions()
+            r = p.region_of(info["marker_addr"])
+            check("regions walk sees the marker's region", any(x.base <= info["marker_addr"] < x.base + x.size
+                                                              for x in regs), r.info() if r else None)
+            check("modules list the interpreter", any(m["name"].lower().startswith("python") for m in p.modules()))
+
+            def scan1(m, ov):
+                scan_regions(p, regs, [m], overlap=ov, resident=False)
+                return m.hits
+
+            mk = bytes.fromhex(info["marker"])
+            pat = " ".join([mk[:4].hex(" "), "??", "??", mk[6:].hex(" ")])
+            rx, n, _ = hex_pattern(pat)
+            check("hex scan with wildcards finds the marker", info["marker_addr"] in scan1(RegexMatcher("hex", rx), n))
+            check("ascii scan", info["ascii_addr"] in scan1(LiteralMatcher("a", info["ascii"].encode()), 64))
+            check("utf16 scan", info["utf16_addr"] in scan1(LiteralMatcher("w", info["utf16"].encode("utf-16-le"), 2), 64))
+            check("f32 scan with tolerance", info["vec_addr"] in scan1(F32Matcher("f", [1234.49, -987.26, 42.06], 0.02), 12))
+            check("u64 scan", info["u64_addr"] in scan1(LiteralMatcher("q", struct.pack("<Q", info["u64"])), 8))
+            mid_ptr = p.u64(info["chain_root"] + 0x18)
+            hits = scan1(PtrMatcher("p", mid_ptr), 8)
+            check("pointer scan (exact)", info["chain_root"] + 0x18 in [h if isinstance(h, int) else h[0] for h in hits])
+            hits = scan1(PtrMatcher("p", info["vec_addr"] + 0x8, window=0x10), 8)
+            check("pointer scan (window)", any((h if isinstance(h, int) else h[0]) == mid_ptr + 0x8 for h in hits))
+            a = info["chain_root"]
+            for o in info["chain_offsets"][:-1]:
+                a = p.u64(a + o)
+            a += info["chain_offsets"][-1]
+            vals = struct.unpack("<3f", p.read(a, 12))
+            check("pointer chain resolves to the vector", a == info["vec_addr"] and vals[0] == 1234.5, hexaddr(a))
+            check("unreadable address reads as None", p.read(8, 8) is None)
+            fp = synthetic_fingerprint()
+            b1 = p.read(info["aos16_addr"], 64 * 16)
+            time.sleep(0.15)
+            b2 = p.read(info["aos16_addr"], 64 * 16)
+            check("watch sees the animated buffer change", b1 != b2)
+            priv = p.regions((MEM_PRIVATE,), writable=True)
+            hot, total = hot_pages(p, priv, passes=3, interval=0.2, resident=False)
+            hs = set(hot)
+            a0 = info["aos16_addr"]
+            pgs = set(range(a0 - a0 % PAGE, a0 + 64 * 16, PAGE))       # every page the buffer covers
+            still = info["marker_addr"] - info["marker_addr"] % PAGE
+            check("hot pages: the animated buffer is hot", pgs & hs, f"{len(hot)} of {total} pages hot")
+            check("hot pages: a static page is not", still not in hs)
+            check("resident filter keeps the marker", any(a0 <= info["marker_addr"] < a0 + n0
+                                                         for a0, n0 in p.resident_runs(info["block_addr"], 65536)))
+            # the kilt locator, end to end, on the synthetic cloth. GRB's vtable RVA means
+            # nothing in python.exe, so the guard is stood in for by the child's fake vtable.
+            global cloth_vtable
+            real_vt = cloth_vtable
+            cloth_vtable = lambda proc, report: info["fake_vtable"]
+            try:
+                args = _NS(all_pages=False, max_region=None, anchors=False, geometric=False, passes=3,
+                           interval=0.2, layouts=None, wlane=False)
+                rep = {}
+                cands = locate(p, [fp], args, rep)
+            finally:
+                cloth_vtable = real_vt
+            by = {c["_addr"]: c for c in cands}
+            a0 = p.u64(info["instance_addr"] + 0x10)
+            check("kilt vtable path: the instance is found, slot 0 is the locator",
+                  cands and cands[0]["found_by"] == "vtable:slot0" and cands[0]["kind"] == "live"
+                  and cands[0]["_addr"] in (info["aos16_addr"], info["aos16_b_addr"])
+                  and rep.get("cloth_instances", [{}])[0].get("particles") == fp.V, (a0 and hexaddr(a0)))
+            check("kilt header signature finds the buffer behind a size+0x13 header",
+                  any(c["_addr"] == info["aos16_addr"] and c["found_by"] in ("header", "vtable:slot0")
+                      for c in cands) and rep["pass1"]["header"][-1]["count"] >= 1, rep["pass1"]["header"])
+            args = _NS(all_pages=False, max_region=None, anchors=True, geometric=True, passes=3, interval=0.2,
+                       layouts=None, wlane=True)
+            rep = {}
+            cands = locate(p, [fp], args, rep)
+            kinds = {(c["_addr"], c["layout"]): c["kind"] for c in cands}
+            check("kilt L1 (w lanes) finds the live AoS buffer",
+                  kinds.get((info["aos16_addr"], "aos16")) == "live")
+            check("kilt labels the rest-pose copy rest_copy", kinds.get((info["rest_addr"], "aos16")) == "rest_copy")
+            check("kilt L3 (geometry) finds the SoA-8 buffer", kinds.get((info["soa8x4_addr"], "soa8x4")) == "live",
+                  rep.get("pass3"))
+            st, rows = sample(p, fp, info["aos16_addr"], "aos16", 2.2, 20)
+            rt = st["ratio_to_rest"] or {}
+            check("kilt sampling: hanging reads ~1, folded reads ~0",
+                  st["valid"] >= 30 and rt.get("max", 0) > 0.9 and rt.get("min", 1) < 0.35, rt)
+            st3, _ = sample(p, fp, info["aos16_addr"], "aos16", 1.3, 20, follow=info["instance_addr"] + 0x10)
+            check("kilt sampling follows a reseated slot", st3["reseated"] >= 1 and st3["valid"] >= 15,
+                  {"reseated": st3["reseated"], "valid": st3["valid"]})
+            st2, _ = sample(p, fp, info["soa8x4_addr"], "soa8x4", 0.5, 20)
+            check("kilt sampling works on SoA-8 too", st2["valid"] >= 5, st2["ratio_to_rest"])
+        # the CLI contract, end to end
+        def cli(*a):
+            r = subprocess.run([sys.executable, me, *a], capture_output=True, text=True, timeout=120)
+            try:
+                return r.returncode, json.loads(r.stdout)
+            except Exception:
+                return r.returncode, {"_raw": r.stdout[:200], "_err": r.stderr[-300:]}
+        code, j = cli("scan", "--pid", str(pid), "--ascii", info["ascii"], "--all-pages")
+        check("CLI scan: JSON, exit 0, hit at the address",
+              code == 0 and j.get("ok") and hexaddr(info["ascii_addr"]) in j.get("hits", []), code)
+        code, j = cli("scan", "--pid", str(pid), "--hex", "de ad be ef 13 37 c0 de 99 88 77 66 55 44 33 22 11 00 aa bb")
+        check("CLI scan: nothing found -> exit 1", code == 1 and j.get("ok") is False, code)
+        code, j = cli("kilt", "--pid", str(pid), "--synthetic", "--seconds", "1", "--hz", "20")
+        check("CLI kilt --synthetic: exit 0 with stats", code == 0 and j.get("stats", {}).get("valid", 0) >= 5
+              and j.get("contract") == CONTRACT,
+              (code, j.get("stats", {}).get("ratio_to_rest"), j.get("error")))
+        code, j = cli("read", "--pid", "4", "0x1000")
+        check("CLI no access -> exit 3", code == 3 and j.get("ok") is False, code)
+        code, j = cli("scan", "--pid", str(pid))
+        check("CLI usage error -> exit 2", code == 2 and j.get("ok") is False, code)
+        code, j = cli("chain", "--pid", str(pid), hexaddr(info["chain_root"]), "0x18", "0x8", "0x0", "--len", "12")
+        check("CLI chain", code == 0 and j.get("values", [None])[0] == 1234.5, j.get("final"))
+    finally:
+        try:
+            child.stdin.close()
+            child.wait(timeout=10)
+        except Exception:
+            child.kill()
+    ok = all(c["ok"] for c in checks)
+    return out({"cmd": "selftest", "passed": sum(c["ok"] for c in checks), "total": len(checks),
+                "failed": [c["name"] for c in checks if not c["ok"]],
+                "checks": checks}, OK if ok else NOT_FOUND)
+
+
+# =========================================================================== CLI
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        print(json.dumps({"tool": TOOL, "cmd": None, "contract": CONTRACT, "ok": False,
+                          "error": f"usage: {message}", "pid": None, "run_dir": None, "granted": None}))
+        sys.exit(USAGE)
+
+
+def build_parser():
+    ap = _Parser(prog="grb_memprobe.py", description="Read-only memory probe for a running GRB.",
+                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("READ-ONLY")[0])
+    ap.add_argument("--selftest", action="store_true", help="scan a child process this starts; no game needed")
+    ap.add_argument("--mem-mb", type=int, default=1536, help="hard RAM cap for this process (Job Object)")
+    sub = ap.add_subparsers(dest="cmd")
+
+    def common(p):
+        p.add_argument("--run-dir", help="write memprobe_<cmd>.json (with every sample) under this folder")
+        p.add_argument("--granted", help="harness contract: who granted the window (recorded, not required)")
+        p.add_argument("--pretty", action="store_true")
+
+    def target(p):
+        p.add_argument("--pid", type=int, help="exactly this process; never pick by name when given")
+        p.add_argument("--name", help=f"process name(s), comma-separated (default {','.join(DEFAULT_NAMES)})")
+        common(p)
+
+    def space(p):
+        p.add_argument("--types", help="region types: private,image,mapped (default private,image)")
+        p.add_argument("--writable", action="store_true", help="only read-write regions")
+        p.add_argument("--max-region", type=int, help="skip regions larger than this many bytes")
+        p.add_argument("--all-pages", action="store_true", help="also read pages not in the working set")
+
+    p = sub.add_parser("ps"); p.add_argument("--name"); common(p)
+    p = sub.add_parser("regions"); target(p); space(p)
+    p.add_argument("--list", type=int, default=0, help="also list the first N regions")
+    p.add_argument("--resident", action="store_true", help="count working-set bytes (slower)")
+    p = sub.add_parser("scan"); target(p); space(p)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--hex"); g.add_argument("--ascii"); g.add_argument("--utf16")
+    g.add_argument("--u64"); g.add_argument("--u32"); g.add_argument("--f32"); g.add_argument("--ptr")
+    p.add_argument("--tol", type=float, default=0.0, help="f32: tolerance per value")
+    p.add_argument("--spacing", type=int, default=1, help="f32: values every N floats (4 = vec4 x of each)")
+    p.add_argument("--window", type=lambda s: int(s, 0), default=0, help="ptr: also values up to N below")
+    p.add_argument("--align", type=int, default=0)
+    p.add_argument("--max-hits", type=int, default=100)
+    p.add_argument("--modules", action="store_true", help="name the module of each hit")
+    p.add_argument("--timeout", type=float, default=0)
+    p = sub.add_parser("read"); target(p); p.add_argument("addr")
+    p.add_argument("--len", type=lambda s: int(s, 0), default=64)
+    p.add_argument("--as", dest="as_", default="hex", choices=["hex", "f32", "u32", "i32", "u64"])
+    p = sub.add_parser("chain"); target(p); p.add_argument("base"); p.add_argument("offsets", nargs="*")
+    p.add_argument("--len", type=lambda s: int(s, 0), default=16)
+    p.add_argument("--as", dest="as_", default="f32", choices=["hex", "f32", "u32", "i32", "u64"])
+    p = sub.add_parser("watch"); target(p); p.add_argument("addr")
+    p.add_argument("--as", dest="as_", default="f32", choices=["hex", "f32", "u32", "i32", "u64"])
+    p.add_argument("--count", type=int, default=4)
+    p.add_argument("--seconds", type=float, default=2.0)
+    p.add_argument("--hz", type=float, default=10.0)
+    p = sub.add_parser("hot"); target(p)
+    p.add_argument("--passes", type=int, default=3); p.add_argument("--interval", type=float, default=0.25)
+    p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
+    p.add_argument("--max-hits", type=int, default=40)
+
+    def cloth(p):
+        p.add_argument("--cloth", action="append", help="cloth .data / .Cloth (repeatable); default: the staged vanilla kilt")
+        p.add_argument("--fingerprint", help="a JSON written by `fingerprint --out`")
+        p.add_argument("--oodle", help="oo2core_7_win64.dll, to read a cloth .data")
+        p.add_argument("--lod", help="only these fingerprints, e.g. male0,female0; 'all' for every LOD "
+                                     "(kilt default: LOD0 only)")
+        p.add_argument("--synthetic", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("fingerprint"); cloth(p); common(p)
+    p.add_argument("--out"); p.add_argument("--detail", action="store_true")
+    p = sub.add_parser("kilt"); target(p); cloth(p)
+    p.add_argument("--seconds", type=float, default=5.0)
+    p.add_argument("--hz", type=float, default=10.0)
+    p.add_argument("--samples", action="store_true", help="include every sample [t, hem_z, waist_z]")
+    p.add_argument("--locate-only", action="store_true")
+    p.add_argument("--anchors", action="store_true", help="also report static anchors (names, rest bytes, ids)")
+    p.add_argument("--wlane", action="store_true", help="also try the w-lane signature (male cloth; noisy in GRB)")
+    p.add_argument("--geometric", action="store_true", help="always run the hot-page geometry pass")
+    p.add_argument("--layouts", help=f"geometry layouts (default {','.join(DEFAULT_GEO_LAYOUTS)}; all: {','.join(LAYOUTS)})")
+    p.add_argument("--passes", type=int, default=3); p.add_argument("--interval", type=float, default=0.25)
+    p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
+    p.add_argument("--addr", help="skip locating: the buffer address (needs --layout and --lod)")
+    p.add_argument("--layout", choices=list(LAYOUTS))
+    p.add_argument("--up", default="z", help="up axis: z (default), y, x, or -z ...")
+    p.add_argument("--all-buffers", action="store_true", help="sample every live candidate, not just the best")
+    p.add_argument("--split", action="store_true", help="with --all-buffers: share --seconds between them")
+    p.add_argument("--max-buffers", type=int, default=4)
+    p = sub.add_parser("_child")
+    return ap
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["_child"]:
+        return _child_main(argv)
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    memory_cap(args.mem_mb)
+    try:
+        if args.selftest:
+            return selftest()
+        cmds = {"ps": cmd_ps, "regions": cmd_regions, "scan": cmd_scan, "read": cmd_read, "chain": cmd_chain,
+                "watch": cmd_watch, "hot": cmd_hot, "fingerprint": cmd_fingerprint, "kilt": cmd_kilt}
+        if args.cmd not in cmds:
+            raise ProbeError(USAGE, "give a command (see --help) or --selftest")
+        return cmds[args.cmd](args)
+    except ProbeError as e:
+        return out({"cmd": args.cmd, "ok": False, "error": str(e), "pid": getattr(args, "pid", None)}, e.code, args)
+    except MemoryError:
+        return out({"cmd": args.cmd, "ok": False, "error": f"hit the {args.mem_mb} MB RAM cap",
+                    "pid": getattr(args, "pid", None)}, INTERNAL, args)
+    except Exception as e:                                         # keep the contract: JSON + exit 4
+        import traceback
+        traceback.print_exc()
+        return out({"cmd": args.cmd, "ok": False, "error": f"{type(e).__name__}: {e}",
+                    "pid": getattr(args, "pid", None)}, INTERNAL, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

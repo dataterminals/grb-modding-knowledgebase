@@ -8903,3 +8903,69 @@ named, and the community's claims sorted into verified, field-reported and wrong
 `reference/community-tutorials.md` (four rows absorbed, inventory and next picks trimmed);
 `meta/coverage-map.md` (G5 and its ranking row); `meta/next-session.md` (lane 1 checks 6 and 7
 only); this entry. The scratch scripts and the zip stay in the session's scratch folder.
+
+## Entry — 2026-12-03 — The harness memory probe: the kilt's particle buffer read live, and the cloth-instance object behind it
+
+**Question.** The in-game test harness (layer 3) needs STEP 1's outcome as a number, not a
+judgement by eye. Can a read-only probe find the worn Tactical Kilt's cloth particles in the
+running game, and report how far the hem hangs below the waist?
+
+**Method.**
+- `tools/grb_memprobe.py`: new; stdlib + ctypes; read-only.
+  - `OpenProcess(VM_READ | QUERY_INFORMATION)` only.
+  - Reads only pages resident in the game's working set, in 8 MB chunks.
+  - Capped at 1.5 GB by a Job Object.
+  - Its selftest (32/32) scans a child process holding a fake, animated kilt.
+- The fingerprint was decoded offline with `motioncloth.py` from the staged vanilla cloths
+  (`D:\GRB_Backups\2026-11-30_lane2a\source\`).
+- One live session on SylDesk, with the maintainer in game: `GRB.exe` DX11, vanilla install, a
+  female Ghost in the kilt, solo. Commands: `regions`, `kilt --locate-only`, `read`, `scan --ptr`,
+  `scan --u64`, and sampling while the character stood, walked and crouched.
+
+### VERIFIED (bytes, offline)
+- §4363 is `Vector4[]`, padded to a multiple of 16 with zero entries.
+- On the male cloth, `w = −1` marks the 32 (LOD0) and 16 (LOD1) topmost particles, the waist.
+  They are not the MaxDistance paint (111 zeros on LOD0).
+- The female cloth carries no `w` flags.
+- Gravity is `(0, 0, −10)` in all four copies of all four bodies, and `BodyTransform` is the identity.
+- **The eight staged STEP 1 cloths keep the vanilla rest pose and triangles byte for byte**, with
+  gravity `(0, 0, +10)` in every copy. So one locator measures both the vanilla run and STEP 1.
+- A cloth resource's header carries its 64-bit file ID at byte 1.
+
+### VERIFIED (live, one launch, build 7793716)
+- **The particle buffer is `Vector4[]`, cloth-local, Z up.**
+  - Walking doesn't translate it; crouching lowers the waist by ~0.3 m.
+  - The waist particles stay rigid (score 1.0 in every sample).
+  - `hem_drop` read 0.44–0.56 m standing, down to 0.10 m in a crouch.
+- **Every simulated cloth is an object with a vtable pointer to GRB.exe+0x4B28850.**
+  - That address is in a read-only image section and points into GRB.exe code.
+  - The object has `(1, V)` at `+0x08`, then five `{ptr, count}` slots (three × V rounded up to
+    16, two × V).
+  - **Slot 0 is the particle buffer.** It held one address for 1,111 reads over 3 s.
+  - Ten instances in that scene: V = 262 (the kilt's LOD0), 120 (its LOD1, static all session),
+    368 ×2, 319 ×2, 168 ×2, 88 ×2.
+- **The `u64` before each buffer is its byte size + `0x13`** (5/5 buffers).
+- **Five live copies** of the kilt's LOD0 positions exist; their hem drops agree within 5–8 mm.
+- **Only the worn gender's cloth is resident.**
+- The male `w`-lane signature matched 3,073 times on unrelated memory: none of them a cloth.
+- **Locate time** fell from 322 s to 12–22 s (L0 vtable + L2 header, LOD0 fingerprints).
+  `kilt --seconds 10` runs in 32 s end to end.
+
+### INFERRED
+- "vtable" and "allocation header" are readings of the structure; the probe uses them as byte
+  patterns behind a shape check.
+- The RVA and the `0x13` flag will survive a relaunch of the same build. Not yet checked: the
+  stable-locator check needs a second launch.
+- Slots 1–4 hold other solver stages (previous or predicted positions). Not needed for the number.
+- The male kilt's instance looks the same (V = 262). Not seen live.
+
+### Consequence for STEP 1
+Vanilla's standing ratio varied from 0.76 to 0.95 with the idle pose, and a crouch pulled it down
+to ~0.2. A STEP 1 reading needs a vanilla run under the same walk script, without crouching. The
+probe reports numbers only; the thresholds sit in the harness's run spec.
+
+### Files
+`tools/grb_memprobe.py` (new); `meta/notes-harness-memory.md` (new: method, the fingerprint, the
+live structure, the locators, the readings, what's left); a pointer in
+`docs/15-runtime-and-photo-mode.md`; this entry. `tools/README.md` and `meta/test-harness.md` are
+left to the hub and the integrator.
