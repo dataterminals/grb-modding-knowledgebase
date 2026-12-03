@@ -67,7 +67,7 @@ RUN SPEC (tools\\harness\\<test>.run.json; relative paths are relative to the sp
   until world|menu (world), watch_minutes (30), refs (null)    step 3's watch
   repack: null, or {tool ("atk_repack.py"), optional, force (false), max_seconds (600),
           compare_max_seconds (300), pairs: [{folder, expected}, ...]}       step 1
-  in_world: {probe: step + ready_file (false), ready_timeout (45); drive: step}   step 4
+  in_world: {probe: step + ready_file (false), ready_timeout (60); drive: step}   step 4
   end: a step, with fallback "maintainer"                      step 5
   end_wait_minutes (10)                                        step 5's watch --max-minutes
   verdict: {source, path, rules: [{le|lt|ge|gt|eq: x, say}], else ("unclear"), note,
@@ -190,8 +190,10 @@ GRACE_S = 60.0                  # §10.1: a tool is stopped 60 s past its bound
 UNKNOWN_SETTLE_S = 60.0         # a launch watch with no usable result: let a launch in flight show itself
 DEFAULT_BOUNDS = {"probe": 120.0, "hook_show": 120.0, "preflight": 120.0, "check": 1800.0, "hook_run": 900.0,
                   "in_world": 600.0, "end": 300.0}
-PROBE_LOCATE_S = 60.0           # layer 3 locates the kilt (12-22 s live) before its --seconds of samples
-READY_TIMEOUT_S = 45.0
+PROBE_LOCATE_S = 60.0           # layer 3 locates the kilt (12-22 s live; 30.9 s on a fresh launch) before its samples
+READY_TIMEOUT_S = 60.0          # the drive's wait for the probe's ready file, counted from the probe's own start
+                                # (never from a chat message): 45 s missed a 30.9 s fresh-launch locate plus slack
+                                # in layer 2's Part A, 2026-12-03; layer 3 asks for at least 60 s
 REPACK_MAX_S, COMPARE_MAX_S = 600.0, 300.0
 EXIT_STALL_S = 600.0            # the exit watch's --stall: a static pause menu is not a hang
 CREATE_NO_WINDOW = 0x08000000
@@ -1152,7 +1154,8 @@ def in_world(H, spec, G, ctx):
     probe, drive = iw.get("probe"), iw.get("drive")
     info = {"probe": probe["name"] if probe else None, "drive": drive["name"] if drive else None,
             "ready_file": None, "probe_ready": None, "probe_not_ready": False, "probe_exited_before_ready": False,
-            "ready_after_s": None, "drive_started_after_s": None, "cues": []}
+            "ready_after_s": None, "drive_started_after_s": None, "cues": [],
+            "ready_timeout_s": probe["ready_timeout"] if probe and probe["ready_file"] else None}
     ctx["in_world"] = info
     t0 = time.time()
     H.threads = []
@@ -1525,6 +1528,7 @@ def write_reports(H, res):
     iw = res.get("in_world")
     if iw:
         L.append(f"- in the world: probe {iw['probe']}, ready {iw['probe_ready']} after {iw['ready_after_s']} s"
+                 + (f" (waited up to {fmt_num(iw['ready_timeout_s'])} s)" if iw.get("ready_timeout_s") is not None else "")
                  + (" (**probe_not_ready**)" if iw["probe_not_ready"] else "")
                  + (" (the probe exited before it was ready)" if iw["probe_exited_before_ready"] else "")
                  + f"; drive {iw['drive']} started at +{iw['drive_started_after_s']} s")
@@ -2133,6 +2137,17 @@ def selftest():
                 ok(not sw, f"shipped spec {f} loads without warnings: {sw}")
             except SpecError as e:
                 ok(False, f"shipped spec {f} loads: {e}")
+        ok(60.0 <= READY_TIMEOUT_S <= PROBE_LOCATE_S,
+           f"the default ready wait is {READY_TIMEOUT_S:g} s: at least 60 (a fresh launch's locate took 30.9 s), "
+           f"and no more than the probe's locate allowance ({PROBE_LOCATE_S:g} s)")
+        for f in shipped:
+            try:
+                sp, _sw = load_spec(os.path.join(hdir, f))
+            except SpecError:
+                continue
+            pr = sp["in_world"].get("probe")
+            if pr and pr["ready_file"]:
+                ok(pr["ready_timeout"] >= 60.0, f"shipped spec {f}: the probe's ready wait is {pr['ready_timeout']:g} s, at least 60")
         if "s1a-pad.run.json" in shipped:
             sp, _sw = load_spec(os.path.join(hdir, "s1a-pad.run.json"))
             dr = sp["in_world"].get("drive") or {}
@@ -2282,6 +2297,26 @@ def selftest():
             mp = argv_of(calls, PROBE)
             ok(mp[mp.index("--ready-file") + 1] == os.path.join(res["run_dir"], "grb_memprobe", "ready"),
                f"{n}: the probe got --ready-file <its run-dir>\\ready")
+
+        @block
+        def _():
+            # no ready_timeout in the spec: the drive waits the default 60 s for the ready file, counted
+            # from the probe's start; the report records the wait, and plan says it
+            n = "probe-ready-default-wait"
+            drop = lambda s: s["in_world"]["probe"].pop("ready_timeout", None)
+            res, code, calls, H = scenario(n, {PROBE: dict(happy[PROBE], ready_after=0.6)}, edit=drop)
+            iw = res.get("in_world") or {}
+            drive_ns = next((c["t"] for c in calls if c["key"] == DRIVE), 0)
+            with open(iw["ready_file"], encoding="utf-8") as f:
+                ready_ns = int(f.read())
+            ok(code == 0 and iw.get("ready_timeout_s") == READY_TIMEOUT_S == 60.0 and iw["probe_ready"] is True
+               and drive_ns > ready_ns and "(waited up to 60 s)" in open(os.path.join(res["run_dir"], "report.md"),
+                                                                        encoding="utf-8").read(),
+               f"{n}: with no ready_timeout the drive waited for the ready file under the 60 s default: "
+               f"ready_timeout_s {iw.get('ready_timeout_s')}, ready at +{iw.get('ready_after_s')} s")
+            res, code, calls, H = scenario(n + "-plan", edit=drop, cmd="plan")
+            note = next((st.get("note") or "" for st in res.get("steps", []) if st["tool"] == "grb_memprobe.py"), "")
+            ok(code == 0 and "waits up to 60 s for its ready file" in note, f"{n}: plan says the 60 s wait: {note!r}")
 
         @block
         def _():
@@ -2694,7 +2729,7 @@ def selftest():
                 f.result()
             except Exception as e:
                 ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
-        ok(len(blocks) == 52, f"all {len(blocks)} scenario blocks ran")
+        ok(len(blocks) == 53, f"all {len(blocks)} scenario blocks ran")
     except Exception as e:
         ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
     secs = round(time.time() - t0, 1)

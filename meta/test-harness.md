@@ -298,9 +298,13 @@ The thresholds are provisional: layer 3's human-driven vanilla numbers back them
 **The pad option.** [`s1a-pad.run.json`](../tools/harness/s1a-pad.run.json) is the same test, with
 the same hooks, with scripted motion from layer 2's virtual pad. It is not the default. Step 4
 changes:
-- The cue asks the maintainer to stand on open ground, because foliage under-reads
-  `did_not_arrive`. When asked, they click into GRB, then keep their hands off the keyboard, the
-  mouse and any pad for about a minute.
+- The cue asks the maintainer to stand on open ground in daylight, because foliage and night
+  under-read `did_not_arrive`. They click into GRB at once, then keep their hands off the keyboard,
+  the mouse and any pad for about two minutes.
+- The cue reaches the maintainer late (about 29 s in Part A), so the drive waits up to 45 s for
+  the click (`--wait-focus 45`; layer 2's default is 10 s, which would refuse a late click with
+  exit 5 and no phases). It never pulls GRB forward itself: `--take-focus` would, and that is the
+  maintainer's call. The probe samples 60 s, so the motion stays inside its window.
 - Once layer 3 is sampling, the drive runs `kilt-motion` on the pad. The verdict is the standing
   median over its stand, stop, settle and settle2 phases, with layer 2's camera metric as the
   cross-check.
@@ -324,7 +328,7 @@ changes:
 >   (the check that a menu screenshot isn't black passes). The first version was topmost on the top
 >   edge, and the maintainer saw it as colour blocks across their screen.
 > - **Covered only by a live run:** the screen-copy fallback, and everything against the real GRB.
-> - **The orchestrator's selftest: 341 checks on fake tools, all pass,** in 21–60 s depending on
+> - **The orchestrator's selftest: 346 checks on fake tools, all pass,** in 21–60 s depending on
 >   load. They include every standing-phase and aborted-drive case, and the maintainer cues. They
 >   also check that every shipped run spec in `tools/harness/` loads with no warnings.
 >
@@ -854,7 +858,7 @@ when a test needs it:
  "launch": "steam", "until": "world",
  "in_world": {
   "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "40", "--hz", "10"],
-            "optional": true, "ready_file": true, "ready_timeout": 45,
+            "optional": true, "ready_file": true, "ready_timeout": 60,
             "cue_before": "Stand still in third person … until the harness says you may move",
             "cue_after": "Probe done: you may move. The harness quits the game next."}
  },
@@ -884,11 +888,18 @@ when a test needs it:
    - **The probe's `cue_before` is said first**, loudly on stderr, and its `cue_after` once both
      tools are done. S1a uses them to have the maintainer stand still while the probe samples. Its
      spec has no drive, because injected input proved unreliable live (§10.2).
-   - **The probe starts first** and writes its ready file once it samples. Finding the buffer takes
-     12–22 s, longer than the whole walk.
+   - **The probe starts first,** started by the orchestrator itself, and writes its ready file once
+     it samples. Finding the buffer takes 12–22 s, and took 30.9 s on a fresh launch (layer 2's
+     Part A, 2026-12-03): longer than the whole walk.
    - **Then the drive starts.** The orchestrator first asks the maintainer to click into GRB.
-   - **If the ready file doesn't come within 45 s,** the drive starts anyway, and the report says
-     `probe_not_ready`.
+   - **If the ready file doesn't come within 60 s** (`ready_timeout`; the default since Part A),
+     the drive starts anyway, and the report says `probe_not_ready`. The wait counts from the
+     probe's own start, never from a chat message. In Part A the cue reached the maintainer about
+     29 s after it was said, and a 30 s fallback ran the drive before the probe sampled. The
+     report records the wait as `in_world.ready_timeout_s`.
+   - **Cues travel through the hub, so they arrive late.** Brief the maintainer with a spec's cues
+     before the launch; the live cue then only confirms. A drive that needs a click waits for it
+     with a `--wait-focus` long enough for the relay (`s1a-pad`: 45 s).
 5. **The end:** layer 2's quit script, or the maintainer quits (the orchestrator says so on stderr).
    Then `watch --pid P --until exit`, with hang rules on. If the game is still alive at the bound, the
    run stops with `outcome: test-still-in` and exit 1, and **no take-out runs**. The hub takes over.
@@ -900,7 +911,7 @@ when a test needs it:
 > end checks. The one exception is a game that is still alive, and then the report says the test is
 > still in.
 
-**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (341
+**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (346
 checks on fake tools). [`tools/harness/s1a.run.json`](../tools/harness/s1a.run.json) is the first run
 spec. The tool's docstring lists every spec key. Choices the sequence above left open:
 - **The take-out gate:** the take-out runs only when the last watch's `alive` is not true **and** a

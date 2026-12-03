@@ -9106,7 +9106,7 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
 - **The full `grb_launch_watch.py --selftest`: 84/84,** after the hub's all-clear, with the
   stand-ins off-screen. `PrintWindow` does show an off-screen window's updates: the "menu screenshot
   isn't black" check passes.
-- `grb_harness.py --selftest`: **341/341** on fake tools, 21–60 s depending on load. That includes
+- `grb_harness.py --selftest`: **346/346** on fake tools, 21–60 s depending on load. That includes
   every §11 path, the bound overrun, both ready-file cases, the repack failure, every
   standing-phase and aborted-drive case, and the maintainer cues. It also loads every shipped
   `tools/harness/*.run.json`. On its first run that caught `s1a.run.json` with two warnings: its
@@ -9154,6 +9154,17 @@ attached to GRB, screenshotted it, ran a hook, ran a heavy job, or ran a selftes
   - The orchestrator gained a spec-level `preflight` list, read-only steps run before `check
     start`. `s1a-pad` uses it for `grb_drive_pad.py probe`, so a machine without the ViGEm bus
     stops before the put-in, not after a launch.
+  - **Layer 2's Part A** (`--input pad`, live, relayed by the hub) missed layer 3's sample. The cue
+    reached the maintainer about 29 s late, a fresh launch's locate took 30.9 s (19–22 s that
+    morning), and a 30 s fallback ran the drive before the probe sampled. Part A also gave a
+    false `did_not_arrive` at night (1.84).
+  - So the orchestrator's default ready wait went from 45 s to **60 s**, as layer 3 asked,
+    still counted from the probe's own start. Both shipped specs now use 60 s.
+  - `s1a-pad` asks for the click in its first cue and gives the drive `--wait-focus 45`, since
+    10 s would refuse a late click. It samples 60 s, and its cue asks for daylight too.
+  - The selftest checks the default, the shipped specs and a run with no `ready_timeout`:
+    346/346. **Inferred:** 60 s and 45 s fit one morning's numbers, and a slower machine or
+    relay may need more.
 - **Layer 3, live on vanilla:**
   - `kilt --seconds 10` took about 32 s, 12–22 s of it locating the buffer;
   - the buffer is character-local, with Z up;
