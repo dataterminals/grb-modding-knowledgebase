@@ -415,6 +415,16 @@ option, not the default, and its drive step is this command.
 > - ~~**Whether the bottom-fifth crop** keeps the foliage problem in check.~~ Foliage is handled by the
 >   coarse fingerprint of §1.11; the crop is only for the toasts.
 
+> **As the hub relayed it (S1a, 2026-12-03, self-paced, no pad or input):**
+> - The kilt hung normally with S1 in: memprobe ratio 0.953.
+> - The launch watch never reached `world?`, because GRB's open world kept streaming reads. A pad run
+>   (`s1a-pad`) gated on `world?` would never have started its drive. That gate is layer 1's, and the
+>   integrator has the bug. Nothing in `grb_drive.py` changes.
+>
+> **Inferred, not built:** a frame-based gate could stand in. `where` (§3) scores a frame against
+> reference screens, and the calibration run is to collect `world`, `menu` and `loading`
+> references. It is untested on GRB's real screens.
+
 ### 1.10 Background input through a fake activation (live, 2026-12-03 15:37)
 
 The pad works only with GRB in front (§1.8). The idea was to tell GRB's window it was active
