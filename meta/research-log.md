@@ -8915,7 +8915,8 @@ running game, and report how far the hem hangs below the waist?
   - `OpenProcess(VM_READ | QUERY_INFORMATION)` only.
   - Reads only pages resident in the game's working set, in 8 MB chunks.
   - Capped at 1.5 GB by a Job Object.
-  - Its selftest (32/32) scans a child process holding a fake, animated kilt.
+  - Its selftest (32/32 at first, 34/34 after the review) scans a child process holding a fake,
+    animated kilt.
 - The fingerprint was decoded offline with `motioncloth.py` from the staged vanilla cloths
   (`D:\GRB_Backups\2026-11-30_lane2a\source\`).
 - One live session on SylDesk, with the maintainer in game: `GRB.exe` DX11, vanilla install, a
@@ -8969,3 +8970,62 @@ probe reports numbers only; the thresholds sit in the harness's run spec.
 live structure, the locators, the readings, what's left); a pointer in
 `docs/15-runtime-and-photo-mode.md`; this entry. `tools/README.md` and `meta/test-harness.md` are
 left to the hub and the integrator.
+
+### Addendum, same day: a second launch, a review, and the calibration
+The maintainer gave a second live window: a fresh `GRB.exe`, the female operator in the kilt.
+
+Before that window, two read-only subagents went over the probe:
+- **A code review.** Its main catch: the L3 geometry fallback read a window outside its region
+  list, which could take in a thread's stack `PAGE_GUARD` page. **Inferred:** reading a guard page
+  from outside clears the guard, and the thread then crashes when its stack next grows. Cheat Engine
+  skips guard pages for this reason. Fixed: every read now refuses guard, uncommitted and
+  unreadable pages. The other real findings were fixed too:
+  - no unbounded reads;
+  - a static-only locate exits 1;
+  - sampling re-checks the cloth instance every sample;
+  - a male/female tie-break;
+  - NaN becomes null in the JSON;
+  - usage exit codes.
+- **A KB sweep.** It found that the vtable RVA wasn't tied to a build. The probe now reads the
+  running image's own `ChangeList:` string and gates L0 on it.
+
+**VERIFIED (live, second launch, a fresh process):**
+- **The build, from memory.** `ChangeList:7793716;Version:E450_1.24;` sits at RVA `0x50AA990`,
+  which is docs/15's file offset `0x50A8F90` mapped through the PE section table. TimeDateStamp is
+  `0x64FF3174` (2023-09-11 15:25:40 UTC); SizeOfImage is `0x2038E000`.
+- **The stable-locator check passes (step 6).**
+  - The vtable is at the same RVA, GRB.exe+0x4B28850. Its guard and the ChangeList gate both pass.
+  - The `size + 0x13` header matched 52 and 81 times.
+  - The locator is `vtable:slot0` on female LOD0. The locate took 18.8 s.
+  - The `--ready-file` fired 22.4 s after start.
+- **Calibration**, the maintainer at her own pace, 90 s at 10 Hz, 899 of 900 valid. Ratio to rest,
+  median (p10–p90):
+
+  | Phase | Ratio | Waist Z |
+  | --- | --- | --- |
+  | Spawn-idle stand | 0.758 (0.757–0.760) | 0.936 |
+  | Walk | 0.836 (0.721–0.893) | |
+  | Held crouch | 0.303 (0.295–0.319) | 0.472 |
+  | Standing after moving | 0.970 (0.964–0.976) | 1.056 |
+
+  - The spawn-idle value repeats the first launch's 0.756–0.760.
+  - The cloth frame is root-anchored: the waist's Z follows the stance.
+- **Single-frame spikes.** About one sample in 800 puts the waist 0.47 m higher for one frame, with
+  the hem unchanged.
+- **A failed run worth recording.** Before the calibration, a run with cues given in the chat saw
+  no motion at all: hem SD 0.4 mm over 70 s. The operator can't read cues in another window while
+  driving the game. Self-paced runs, split by the motion afterwards, work.
+
+**INFERRED:** the spike is a read that lands while the solver uses the buffer as scratch space.
+
+**Consequence for STEP 1:**
+- A vanilla crouch (0.30) sits on the harness's placeholder "rides up" line, so kilt-motion
+  shouldn't crouch, or should judge phases separately.
+- Vanilla standing never read below 0.75. A hem that rides up should show up as a standing median
+  near or below 0.
+- Use medians or p10/p90, not min/max.
+
+Files: `tools/grb_memprobe.py` (the fixes, `--ready-file`, `--allow-static`, `--locate-timeout`,
+the build gate), `meta/notes-harness-memory.md` (the second launch, the calibration table,
+*Reading safely*), `docs/15-runtime-and-photo-mode.md` (the build-from-memory fact and the
+guard-page rule).

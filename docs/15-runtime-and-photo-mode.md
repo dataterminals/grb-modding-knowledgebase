@@ -158,17 +158,25 @@ for byte patterns, typed values and pointers, and follows pointer chains (`scan`
 `watch`, `hot`). Its `kilt` command reports the worn Tactical Kilt's hem height, for the in-game
 test harness. Full notes: [`../meta/notes-harness-memory.md`](../meta/notes-harness-memory.md).
 
-> **Verified (live, SylDesk, 2026-12-03, GRB.exe DX11, ChangeList 7793716):**
+> **Verified (live, SylDesk, 2026-12-03, two launches of GRB.exe DX11):**
 > - Opening the process read-only works; no anti-cheat interfered.
-> - Every simulated cloth is an object whose first qword points at GRB.exe+0x4B28850. That
->   address is in a read-only image section and points into code, so it is read as a vtable.
->   The object holds `(1, V)` at `+0x08`, then five `{ptr, count}` slots.
-> - Slot 0 is the particle buffer: `Vector4[]`, cloth-local, Z up.
-> - Ten cloth instances were live in one scene.
+> - **The running build can be read from memory.** The image's
+>   `ChangeList:7793716;Version:E450_1.24;` string sits at RVA `0x50AA990`, which is the file offset
+>   above mapped through the PE section table. The PE header's TimeDateStamp is `0x64FF3174`
+>   (2023-09-11).
+> - Each simulated cloth seen so far (ten per launch, in both launches) is an object whose first
+>   qword points at GRB.exe+0x4B28850. That address is in a read-only image section and points
+>   into code, so it is read as a vtable. The object holds `(1, V)` at `+0x08`, then five
+>   `{ptr, count}` slots.
+> - Slot 0 is the particle buffer: `Vector4[]`, cloth-local (root-anchored), Z up.
+> - The RVA held across a relaunch (ASLR moved only the base).
 >
-> **Inferred:** the RVA is stable for this build, but a second launch hasn't checked it yet. Like
-> the photo-mode patches planned above, a runtime tool should find the vtable by its RVA *and*
-> check what sits there. `grb_memprobe.py` does so before it trusts it.
+> **The rule for runtime tools**, the same as for the photo-mode patches planned above: find a
+> structure by its RVA *and* check what sits there.
+> - `grb_memprobe.py` gates its RVA on the running image's ChangeList, then checks the page
+>   protections.
+> - It also never reads a `PAGE_GUARD` page. A read-only tool can still crash a game thread by
+>   clearing its stack guard. Cheat Engine skips guard pages for the same reason.
 
 ## Tooling on the reference machine (SylDesk, 2026-10-13)
 

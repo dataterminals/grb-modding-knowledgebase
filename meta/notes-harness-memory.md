@@ -14,13 +14,22 @@ is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 (layers 1–4, the orchestrator, the interface contract v1) is described in `meta/test-harness.md`,
 which the integrator owns.
 
-> **Status (2026-12-03):** working on vanilla.
-> - The selftest passes 32/32.
-> - One live session on SylDesk, with the maintainer in game, found the kilt's particle buffer,
+> **Status (2026-12-03):** working on vanilla, verified across two launches.
+> - The selftest passes 34/34.
+> - **First launch** (SylDesk, the maintainer in game). The probe found the kilt's particle buffer,
 >   read it while the character stood, walked and crouched, and built three locators.
-> - `kilt --seconds 10 --pid P` runs in about 32 s end to end.
-> - **Not yet checked:** that the locator survives a relaunch (live step 6). The male kilt has
->   not been seen live either; only the female one was worn.
+> - **Second launch**, a fresh process the same day. The locator held:
+>   - same ChangeList, read from the process;
+>   - same vtable RVA;
+>   - header signature found again.
+>
+>   A 90 s run then calibrated vanilla stand / walk / crouch (see
+>   [Vanilla readings](#vanilla-readings)).
+> - `kilt --seconds 10 --pid P` runs in about 32 s end to end. Locating takes 19–22 s.
+> - An independent code review was run before the second launch, and its findings are fixed.
+>   The most important: **no read ever touches a guard page** (see
+>   [Reading safely](#reading-safely)).
+> - **Not yet seen live:** the male kilt. Only the female one was worn.
 
 ## The number
 
@@ -29,7 +38,7 @@ hem_drop(t) = mean_z(waist particles) − mean_z(hem particles)      metres, +Z 
 ratio(t)    = hem_drop(t) / hem_drop(rest pose)
 ```
 
-- **Hanging** hem: ratio near 1. Standing on vanilla read 0.76–0.95, depending on the idle pose.
+- **Hanging** hem: ratio near 1. Standing on vanilla read 0.76 or 0.97, depending on the stance.
 - **Riding** hem: ratio falls well below that.
 - **Above the waist**: ratio goes negative once the hem passes the waist.
 
@@ -93,14 +102,37 @@ fingerprint --pretty` prints it.
 
 ## What GRB's memory holds (verified live, 2026-12-03)
 
-One launch: SylDesk, `GRB.exe` (DX11), build ChangeList 7793716 (`E450_1.24`), vanilla install,
-female Ghost in the kilt, solo. Every read was read-only.
+Two launches, the same day: SylDesk, `GRB.exe` (DX11), vanilla install, female Ghost in the kilt,
+solo. Every read was read-only. Most of the detail below is from the first launch; the second
+launch confirmed the locator and gave the calibration.
+
+> **Verified (live, second launch, a fresh process):**
+> - **The build, read from the process itself.** The image's `ChangeList:7793716;Version:E450_1.24;`
+>   string sits at RVA `0x50AA990`. The probe gets there by mapping docs/15's file offset
+>   `0x50A8F90` through the PE section table.
+>   - The PE header reads TimeDateStamp `0x64FF3174` (2023-09-11 15:25:40 UTC, matching the link
+>     date in docs/06) and SizeOfImage `0x2038E000`.
+> - **The locator survives a relaunch.**
+>   - The vtable is still at GRB.exe+0x4B28850 (ASLR moved the base). Its guard passes, and the
+>     ChangeList gate passes too.
+>   - The `size + 0x13` header signature matched 52 and 81 times.
+>   - The locator is again `vtable:slot0` on female LOD0.
+>   - Ten cloth instances again, a different mix: V = 262, 120, 368 ×3, 168 ×3, 319, 88.
+> - **The frame is root-anchored, not pelvis-anchored.** The waist's Z changes with stance:
+>   - 0.936 m in the spawn idle;
+>   - 1.056 m standing after moving;
+>   - 0.472 m in a held crouch.
+>
+>   The hem stays at about 0.49 m in both standing stances.
+> - **Single-frame spikes.** About one sample in 800 (one per run in both runs) shows the waist
+>   0.47 m higher for one frame. The hem is unchanged, and the rigid check still passes. Medians and
+>   p10/p90 ignore it; min and max don't.
 
 > **Verified (live):**
 > - **Access.** `OpenProcess(VM_READ | QUERY_INFORMATION)` works. The process had 10.15 GB of
 >   private read-write memory, 3.5–3.9 GB of it resident.
 > - **The particle buffer is `Vector4[]` (AoS, 16 B), in cloth-local space, Z up, metres.**
->   - Walking does not translate it; a crouch lowers the waist by about 0.3 m.
+>   - Walking does not translate it, but a crouch lowers the waist (see the root-anchored frame above).
 >   - The `w` lanes are `0.0`, like the female rest file's. The padding entries are zero.
 >   - Five live copies of female LOD0 exist. Their hem drops agree within 5–8 mm on average
 >     (means within 3.5 mm). The sizes are 272 or 262 entries.
@@ -133,7 +165,9 @@ female Ghost in the kilt, solo. Every read was read-only.
 > - What slots 1–4 hold (previous positions? predicted? the mapping's copy?). Two of the five live
 >   copies are referenced from a second table (around `0x…85152f8` that launch), not from the
 >   instance.
-> - That the RVA and the header flag `0x13` survive a relaunch (step 6, not yet run).
+> - That *every* simulated cloth uses this object. Seen so far: ten per launch, in two launches.
+> - The single-frame spike is a read that lands while the solver uses the buffer as scratch space.
+>   A pelvis can't jump 0.47 m and back within 0.1 s.
 
 ## How the probe finds the buffer
 
@@ -141,10 +175,17 @@ The probe never relies on an absolute address. It runs one pass over GRB's resid
 read-write memory, searching for three needles at once:
 
 1. **L0, the cloth-instance vtable.** It looks for the qword `GRB.exe base + 0x4B28850`. The
-   default `kilt` only does so after a guard passes: that address must be in a read-only image
-   page, and its first four slots must point into GRB.exe's executable pages. A different build
-   fails the guard, and L0 is skipped. Each hit whose `V` matches a fingerprint offers its slot
-   buffers. **Slot 0 is the preferred locator.**
+   default `kilt` does so only after two guards pass:
+   - **The build gate.** The running image's own `ChangeList:` string must read 7793716, the
+     build the RVA was read from. The report's `build` key shows it. If the string can't be found,
+     the report says `build_gate: structural only`.
+   - **The structural guard.** The address must be in a read-only image page, and its first four
+     slots must point into GRB.exe's executable pages.
+
+   If either guard fails, L0 is skipped. Each hit whose `V` matches a fingerprint offers its slot
+   buffers. **Slot 0 is the preferred locator.** Sampling re-checks the instance's vtable qword
+   every sample. If the instance is gone, or its slot reads 0, the sample counts as
+   `instance_lost`, not as valid.
 2. **L2, the allocation header.** A `u64` of `V × 16 + 0x13` or `Vpad × 16 + 0x13`, 16-byte
    aligned, directly before the buffer. It works without the RVA.
 3. Each hit is then checked for **shape**:
@@ -163,7 +204,30 @@ read-write memory, searching for three needles at once:
 - **L1, the `w`-lane regex** (`--wlane`): useless in GRB (see above), kept for offline tests.
 - **L3, geometry over pages that keep changing** (`--geometric`): layout-agnostic (`aos16`,
   `soa8x4`, `soa4x4`; `aos12` and `soa8x3` with `--layouts`). It found the female buffers on the
-  first live run, before L0 and L2 existed, but took 172 s.
+  first live run, before L0 and L2 existed, but took 172 s. `--locate-timeout` (default 60 s) now
+  bounds the whole locate; past it, L3 is skipped.
+
+If only static copies turn up (a paused game, or a sim that stopped), `kilt` exits 1 rather than
+sample a frozen buffer that would read as "hangs". `--allow-static` overrides that. `stats.unchanged`
+counts samples byte-identical to the one before.
+
+For the orchestrator, `--ready-file PATH` is written atomically once the buffer is found and one
+valid sample is read. It is never written after a failed locate.
+
+## Reading safely
+
+Read-only access (`PROCESS_VM_READ | PROCESS_QUERY_INFORMATION`, nothing else) is necessary but not
+enough. **Reading a `PAGE_GUARD` page from outside the process can clear the guard.** If that page
+is a thread's stack guard, the thread crashes the next time its stack grows. Cheat Engine skips
+guard pages for the same reason.
+
+The first version's L3 pass read a window around each hot run without checking what the window
+covered. Since the review, every read first walks the regions it spans with `VirtualQueryEx`. It
+refuses any uncommitted, unreadable or guard page. Scans also stay on resident pages, so the probe
+never forces the game to page memory back in, and they read in 8 MB chunks under a Job Object cap.
+
+> **Inferred, not tested:** the guard-clearing effect. It comes from how guard pages work and from
+> Cheat Engine's default; the probe makes sure it never has to find out.
 
 By default `kilt` tries only the LOD0 fingerprints (`male0`, `female0`; `--lod all` for every LOD).
 `male0` and `female0` share their sizes, so one search covers both.
@@ -176,21 +240,49 @@ By default `kilt` tries only the LOD0 fingerprints (`male0`, `female0`; `--lod a
 | L2 only, LOD0 | 12.6 s | |
 | L0 + L2, LOD0 | 21–22 s | `bytes.find` ≈ 1.1 GB/s per needle |
 | End to end, `kilt --seconds 10` | 32 s | |
+| Second launch, fresh process, L0 + L2 + build gate | 18.8 s | 2.8 GB read; the `--ready-file` fired at 22.4 s in the sampled run |
+| `--addr` on a known buffer | under 1 s | no locate pass |
 
 ## Vanilla readings
 
-These come from the live session, female LOD0, on the slot-0 buffer or its copies. They are a
-first look, not a baseline: the baseline must use layer 2's walk script.
+### Calibration run (second launch, female LOD0, slot 0, rest hem drop 0.5875 m)
+
+The maintainer drove the operator at her own pace through stand, walk, crouch, stand, while the
+probe sampled 90 s at 10 Hz. That was 900 samples, 899 valid: 0 reseated, 0 instance lost, 2
+unchanged. Phases were split from the motion itself (the hem's spread and the waist height), with
+the transitions left out. The one single-frame spike was dropped.
+
+| Phase | Samples | ratio_to_rest median (p10–p90) | min – max | hem_drop median (m) | waist Z (m) | hem Z (m) |
+| --- | ---: | --- | --- | ---: | ---: | ---: |
+| Stand, spawn idle | 150 | 0.758 (0.757–0.760) | 0.755 – 0.862 | 0.445 | 0.936 | 0.490 |
+| Walk | 205 | 0.836 (0.721–0.893) | 0.512 – 0.933 | 0.491 | 0.953 | 0.464 |
+| Crouch, held | 85 | 0.303 (0.295–0.319) | 0.281 – 0.324 | 0.178 | 0.472 | 0.296 |
+| Stand, after the crouch | 384 | 0.970 (0.964–0.976) | 0.953 – 0.979 | 0.570 | 1.056 | 0.487 |
+
+The data: `live2/redo.json` and `redo_phases.json` in the session scratchpad (not kept). The
+numbers above are the record.
+
+> **Verified (live):**
+> - The spawn-idle reading is reproducible across launches. It was 0.756–0.760 at noon and 0.758
+>   in the second launch.
+> - Two standing stances exist, 0.76 and 0.97. The hem sits at the same height in both; the waist
+>   is 12 cm higher in the second.
+
+### First look (first launch)
 
 | Stretch | hem_drop (m) | ratio_to_rest | Notes |
 | --- | --- | --- | --- |
 | Standing idle, 25 s | 0.444 – 0.447 | 0.756 – 0.760 | waist Z 0.9357 constant |
-| Standing, later (3 runs, 10–20 s each) | 0.548 – 0.564 | 0.93 – 0.96 | another idle pose |
+| Standing, later (3 runs, 10–20 s each) | 0.548 – 0.564 | 0.93 – 0.96 | the second stance |
 | Walking and crouching, 25 s | 0.103 – 0.552 | 0.18 – 0.94 | walking 0.59–0.92; crouches push it down to ~0.18 |
 
-> **Take-away for the thresholds:** vanilla standing already varies between 0.76 and 0.95, and a
-> crouch drags the ratio down to ~0.2. A STEP 1 reading means something only against a vanilla
-> run with the same script, without crouching.
+> **Take-away for the thresholds** (they sit in the harness's run spec, not here):
+> - A vanilla crouch reads ~0.30, so crouching doesn't belong in a kilt-motion script, or it gets
+>   its own threshold.
+> - Vanilla standing never read below 0.75, in either stance.
+> - A STEP 1 hem that rides up should push the *standing* median toward 0 or below. That's the
+>   cleanest test.
+> - Use medians or p10/p90, never min/max alone (the single-frame spikes).
 
 ## Live recon: done and left
 
@@ -199,17 +291,16 @@ first look, not a baseline: the baseline must use layer 2's walk script.
 | 1 | Access works (`regions`) | ✅ 2026-12-03 |
 | 2 | Locate the buffer | ✅ found by L3, then by L0 and L2 |
 | 3 | Read it while standing, walking, crouching | ✅ the numbers track the motion |
-| 4 | Vanilla baseline for the thresholds | ⏳ partly; needs layer 2's walk script and the orchestrator |
+| 4 | Vanilla baseline for the thresholds | ✅ human-driven calibration (above); the scripted run with layer 2 is still to do |
 | 5 | Stable locator | ✅ L0 (vtable + slot 0) and L2 (header) |
-| 6 | Second launch: L0 and L2 still find it | ⏳ not run |
+| 6 | Second launch: L0 and L2 still find it | ✅ 2026-12-03, fresh process, ChangeList read live |
 | — | Male kilt seen live | ⏳ not run; its fingerprint shares the female's sizes |
 
 ## What's left
 
-- [ ] **Step 6:** relaunch, then `kilt --locate-only --pretty`. Check that `vtable.check` is true,
-      the locator is `vtable:slot0`, and the `header:*` counts are non-zero. If the header flag has
-      changed, L0 still works; if the RVA has changed, L2 does.
-- [ ] Step 4 with the harness: a vanilla run under the same walk script as S1a.
+- [x] **Step 6:** relaunch check. Done on the second launch (see above).
+- [ ] Step 4 with the harness: a vanilla run under the same walk script as S1a, through the
+      orchestrator (`--ready-file`, then layer 2's kilt-motion).
 - [ ] A male character in the kilt, to confirm the male LOD0 instance looks the same (V = 262).
 - [ ] What slots 1–4 hold. Not needed for the number.
 - [ ] Generalise beyond the kilt. `kilt` is the cloth locator with the kilt's fingerprints; any

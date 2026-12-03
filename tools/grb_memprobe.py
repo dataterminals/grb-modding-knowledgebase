@@ -36,13 +36,17 @@ READ-ONLY, BY CONSTRUCTION:
   * By default only pages already resident in the target's working set are read
     (K32QueryWorkingSetEx), so a scan never pages the game's memory back in.
     --all-pages turns that off.
+  * Every read first checks, region by region, that the span is committed, readable
+    and holds NO guard page: reading a PAGE_GUARD page from outside can clear the
+    guard, and a thread whose stack guard is gone crashes later.
   * This process caps itself with a Job Object (default 1536 MB, --mem-mb), and
     reads in 8 MB chunks; it never buffers the whole target.
 
 OUTPUT CONTRACT (for the harness): every command prints ONE JSON object on stdout
-(diagnostics go to stderr). Keys always present: tool, cmd, ok, error.
+(diagnostics go to stderr). Keys always present: tool, contract (1), cmd, ok,
+error, pid, run_dir, granted. Non-finite floats are written as null.
 Exit codes: 0 ok; 1 ran but found nothing / a check failed; 2 usage error;
-3 no target process or access denied; 4 internal error.
+3 no target process or access denied (or the game exited mid-run); 4 internal error.
 
 THE KILT LOCATOR (`kilt`). The fingerprint comes from the vanilla cloth resources
 (decoded with motioncloth.py): per cloth LOD the particle count V, the rest
@@ -52,10 +56,13 @@ each simulated cloth is an object whose first qword points at GRB.exe+0x4B28850
 (a vtable), then (1, V), then five {ptr, count} slots; slot 0 is the particle
 buffer: Vector4[] in cloth-local space, Z up. One pass over resident private
 read-write memory looks for:
-  L0 "vtable" - that vtable pointer (only if the RVA still points at a vtable into
-                GRB.exe's code; another build skips L0), then the slots of each
-                instance whose V matches. Slot 0 is preferred, and sampling
-                re-reads the slot pointer every time.
+  L0 "vtable" - that vtable pointer, only if the running image's own
+                "ChangeList:" string reads 7793716 and the RVA still points at a
+                vtable into GRB.exe's code (another build skips L0); then the
+                slots of each instance whose V matches. Slot 0 is preferred.
+                Sampling re-reads the slot pointer and re-checks the instance's
+                vtable every sample (a torn-down instance counts as instance_lost).
+                Verified across two launches of build 7793716.
   L2 "header" - the u64 just before the buffer: its byte size + 0x13.
 Every hit is checked for the cloth's SHAPE (waist particles rigid within 15 %,
 mesh edges within 0.4-1.6 x rest; translation/rotation-free), then read twice:
@@ -64,6 +71,8 @@ Fallbacks when nothing live turns up: L3 "geo" (--geometric), every aligned
 offset of pages that keep changing, layouts aos16/soa8x4/soa4x4 (+aos12, soa8x3
 with --layouts); L1 "wlane" (--wlane), the male rest file's w = -1 flags (junk
 in GRB: kept for offline tests). Default: LOD0 fingerprints only (--lod all).
+Only static copies found -> exit 1 (--allow-static samples them anyway).
+--ready-file PATH is written once the buffer is found and a valid sample is read.
 See meta/notes-harness-memory.md for what is verified and what is inferred.
 
 Stdlib + ctypes only. Windows only (it reads another Windows process).
