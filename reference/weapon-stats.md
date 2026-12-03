@@ -282,5 +282,5 @@ These are follow-ups for the tool, not fixed here.
 ## Sources
 
 - *Tier 1 Imports* `#mod-tutorials`: White IVORson, [`1343727167598759976`](https://discord.com/channels/1302392670181916722/1343727167598759976/1343727167598759976) (705 messages, 2025-02-24 → 2026-10-23); Duke of Shao, [`1302752877529534575`](https://discord.com/channels/1302392670181916722/1302752877529534575/1302752877529534575) (33 messages) and [`1302753691023052832`](https://discord.com/channels/1302392670181916722/1302753691023052832/1302753691023052832) (6 messages; the attached letter table has slips, such as `n-61` for `6E`, so use any ASCII chart instead); Tenebrae, [`1423456750438191154`](https://discord.com/channels/1302392670181916722/1423456750438191154/1423456750438191154) (6 messages plus the zip).
-- Method and the full provenance: the 2026-12-03 entry in [`../meta/research-log.md`](../meta/research-log.md).
+- Method and the full provenance: the 2026-12-03 (third) entry in [`../meta/research-log.md`](../meta/research-log.md).
 - Related: [`hex-item-swaps.md`](hex-item-swaps.md) (handles, attachment sets), [`weapon-attachments.md`](weapon-attachments.md) (adding attachment options), [`community-tutorials.md`](community-tutorials.md).

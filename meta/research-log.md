@@ -8627,7 +8627,7 @@ answered the question that mattered: what they do and whether a new chain owes t
 
 ---
 
-## Entry — 2026-12-03 — ATK's GRB gates re-checked: `HairMesh`, `LODSelector`, the schema path, `Animation`, and what Compile writes after an error
+## Entry — 2026-12-03 (second) — ATK's GRB gates re-checked: `HairMesh`, `LODSelector`, the schema path, `Animation`, and what Compile writes after an error
 
 **Trigger:** the FTC hub's card for five fact-check items:
 - the three pages the 2026-12-01 (fourth) session found contradicting ATK 1.3.1's source;
@@ -8790,7 +8790,7 @@ The probe scripts and the decompile stay in the session scratch.
 
 ---
 
-## Entry — 2026-12-03 — Weapon stats (G5): `GR_WeaponDBEntry` field-mapped and named, lane 1's checks 6 and 7 closed
+## Entry — 2026-12-03 (third) — Weapon stats (G5): `GR_WeaponDBEntry` field-mapped and named, lane 1's checks 6 and 7 closed
 
 **Question.** Coverage-map row G5 was "mentioned": the forum's weapon-stat edits were hex folklore
 (offsets, "96 45", "the number before damage"). Can the offsets be confirmed by tool, the fields

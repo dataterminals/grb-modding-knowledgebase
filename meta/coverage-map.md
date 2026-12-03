@@ -124,7 +124,7 @@ mentioned, and 1 is not covered at all.
 | D1 | BuildTables | **documented.** ATK's XML round trip is byte-exact (2026-09-17). Proof of load (SylG5: 1,819 added, 239 modified) | [docs/03](../docs/03-data-and-resources.md), [buildtable-xml](../reference/buildtable-xml.md), [mod-anatomy](../reference/mod-anatomy.md), [weapon-attachments](../reference/weapon-attachments.md) | What an item is built from; slot moves; skeleton and cloth rows | Tag rules (`TagRules` is gated off in ATK); the other BuildTable kinds | Absorb Shadow Slayer's `LoadOut_Vest` and Seven's "missing arms" threads (Discord) |
 | D2 | Entities, components and builders | **verified in game:** converted Entities, EntityGroups (after the `SoundAmbienceStamperComponent` fix) and GridCell registration load and render (W6, W7) | [notes-entities](notes-entities.md), [`grw_entities.py`](../tools/grw_entities.py) | Place, add or remove objects and their components | About 15 component types per vehicle; the FX, sound, Houdini-instancer and GI-volume components have no layout | Map the most common unmapped GRB component from GRB-only samples, as was done for `PropsPropertiesComponent` *(install read)* |
 | D3 | Character templates (`PLAYER_`, `TEAMMATE_Template`) | **documented** | [mod-anatomy](../reference/mod-anatomy.md), [docs/07](../docs/07-modding-workflow.md), [research-log](research-log.md) (2026-09-09 third) | Heads, outfits and slots for the player and teammates | How a slot is chosen at runtime | Export `TEAMMATE_Template`'s slot tables with `atk_bridge.py --xml` from the `DataPC_patch_01` backup on `D:`, and list which tables each slot can draw from |
-| D4 | Weapons and attachments (assembly) | **documented** (field-reported, plus bytes) | [weapon-attachments](../reference/weapon-attachments.md), [hex-item-swaps](../reference/hex-item-swaps.md), [USP case study](../examples/case-study-usp-tactical.md) | Scopes, lasers, triggers, parts | Lane 1's offline checks 1, 3 and 6 | Lane 1's check 6: run a `GR_WeaponDBEntry` through `db_inspect.py` to confirm the `CompatibleAttachmentSet` layout (staged DB copy) |
+| D4 | Weapons and attachments (assembly) | **documented** (field-reported, plus bytes) | [weapon-attachments](../reference/weapon-attachments.md), [hex-item-swaps](../reference/hex-item-swaps.md), [USP case study](../examples/case-study-usp-tactical.md) | Scopes, lasers, triggers, parts | Lane 1's offline checks 1 and 3 (check 6 done 2026-12-03: 2,430 `CompatibleAttachmentSet`s, 9 per weapon, position = category; see [weapon-stats](../reference/weapon-stats.md)) | Lane 1's check 3: resolve `1377104419531`, the mesh jur3uk's reticle fix points at, against `DataPC.forge` |
 
 ### E. Physics
 
@@ -231,7 +231,7 @@ walk exists, but its output stayed in a session scratch. It needs one install re
 ## For the hub: pages the decompile contradicted (all three fixed 2026-12-03)
 
 This session wrote new files only, so these went to whoever next edited the pages. All three were
-re-checked against ATK 1.3.1 and fixed on 2026-12-03 (research log, that day's entry):
+re-checked against ATK 1.3.1 and fixed on 2026-12-03 (research log, the 2026-12-03 (second) entry):
 
 1. ~~[`resource-types.md`](../reference/resource-types.md) marks `LODSelector` "✅ (Anvil-wide)" and
    `HairMesh` "✅" in its GRB column.~~ Both rows now say ATK gates them away from GRB. ATK's own GRB
