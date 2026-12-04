@@ -9928,3 +9928,46 @@ as `load-timeout`. Both bugs are layer 1's and the orchestrator's. The fixes are
 ### Files
 - `tools/grb_launch_watch.py`, `tools/grb_harness.py`, `meta/test-harness.md` §3.2, §3.3, §3.6, §3.8,
   §8, §10.2, §11.
+
+---
+
+## Entry — 2026-12-04 (second) — The watch after a click-through: from `boot` straight to the world
+
+**Trigger:** the hub's report on S1's run of 2026-12-04 04:14. That run is the entry above this one
+on main's side. The watch never left `boot`, though GRB was in the world. The fix is on the
+`test-harness` branch. Nothing here touched the install or launched the game.
+
+### VERIFIED (the run's `watch\samples.jsonl`, SylDesk, pid 56328)
+- `splash` at +18.4 s, `boot` at +30.9 s (the engine window after 15.6 s).
+- The maintainer clicked through the title and the menu before reads settled:
+  - Between 200 and 1,536 MB read, the quietest 20-s window still read **38.4 MB** (at +68.9 s,
+    ~600 MB). `menu?` needs under 2 MB, so it never fired, and nor did `loading`.
+  - 572.9 MB at +60 s, 1,809.8 MB at +91 s, 3,227.8 MB at +120 s; then **9.6–15.3 MB per 20 s**
+    from +136 s, in the world.
+- The phase was still `boot` at +161 s. The world edge from the day before ran only from `loading`.
+  With `--kill-on-hang`, `boot-timeout` (300 s after the process started at +16.3 s) would have
+  killed GRB in the world at about +316 s. The hub stopped the watch by hand at 04:18:48.
+- **Replayed offline:** with the edge also running from `boot`, `world?` comes at **+136.3 s**, with
+  15.3 MB in the last 20 s.
+- **Selftests:** layer 1 `--no-windows` 67/67, full **98/98**; the orchestrator 354/354.
+
+### What changed (layer 1)
+- The world edge (past `--world-min-mb`, under `--world-settle-mb` per `--settle-secs`) now also
+  applies from `boot`, `menu?`, `menu` and `loading-settled?`, with the engine window up.
+  `world_signal` is `stream` (or `settle`), and the reason names the skipped phase.
+- `boot-timeout` is a hang only under `--world-min-mb`. Past it, an engine window that answers is
+  taken as `world?` (`world_signal: boot-timeout`) and never killed; a hung one is left to
+  `not-responding`. This is the same rule `load-timeout` got the day before.
+- Three new stand-ins read straight from the boot into a streaming world: `click-through`,
+  `click-heavy` and `boot-hang`.
+
+### INFERRED
+- **The menu never reads 1.5 GB.** On SylDesk the menu sat at ~0.57 GB in 2026-10, at 568.9 MB in
+  S1a, and around 600 MB here. A phase past `--world-min-mb` is taken as a world on that basis.
+  A future menu that streams more (a new season's assets, say) would need the threshold raised.
+- **The menu doesn't always settle either.** Here it read at least 38 MB per 20 s, though the
+  maintainer moved through it quickly. Whether an idle menu settles under 2 MB is shown only by
+  S1a (0.5 MB windows), not by this run.
+
+### Files
+- `tools/grb_launch_watch.py`, `meta/test-harness.md` §3.2, §3.3, §3.8, §10.2.

@@ -28,15 +28,21 @@ PHASES (furthest one reached is the outcome's headline)
   reads fall under --world-settle-mb per --settle-secs (25 MB per 20 s; S1a on 2026-12-03 read
   9-12 MB per 20 s standing in the world, against ~1700 MB per 20 s during the load; inferred
   from that one run). Under --world-min-mb only --settle-mb counts ("loading-settled?").
-  The JSON's world_signal says what made it "world?": settle, stream, load-timeout (below),
-  attached (a --pid past the world threshold) or ref.
+  The same edge applies from "boot", "menu?", "menu" and "loading-settled?" with the engine
+  window up: a maintainer who clicks through the title and the menu before reads settle goes
+  from "boot" straight to the world (S1, 2026-12-04: still "boot" at 3,248 MB, in the world).
+  The JSON's world_signal says what made it "world?": settle, stream, load-timeout or
+  boot-timeout (below), attached (a --pid past the world threshold) or ref.
 
 HANG RULES (each one is a reason in the report; only --kill-on-hang acts on them)
   splash-timeout   no engine window N s after the process started (vanilla: ~8 s)
   not-responding   a game window has been hung (IsHungAppWindow) for N s
   frozen           the picture has not changed and nothing was read for N s (not while minimized)
   stall-on-ref     settled on a screen that matches a "loading" reference for N s
-  boot-timeout     never settled N s after the process started
+  boot-timeout     never settled N s after the process started, and the read total is still
+                   under --world-min-mb. Past it, an engine window that answers is taken as
+                   "world?" (world_signal boot-timeout) and never killed; a hung one is left to
+                   not-responding. (S1 on 2026-12-04 would have been killed in the world.)
   load-timeout     reads resumed after the menu (a save load) and never settled within N s, and
                    the read total is still under --world-min-mb. Past it, a window that answers
                    is taken as "world?" (world_signal load-timeout) and never killed; a hung one
@@ -1104,7 +1110,8 @@ class Watch:
         self.capture_failed = 0
         self.settle_read = None
         self.loading_since = None
-        self.world_by = None            # what put the watch in the world: settle, stream, load-timeout, attached, ref
+        self.world_by = None            # what put the watch in the world: settle, stream, load-timeout,
+                                        # boot-timeout, attached, ref
         self.last_shot_t = -1e9
         self.ended = None               # (outcome, reason)
         self.refs = json.load(open(a.refs, encoding="utf-8"))["refs"] if a.refs else []
@@ -1345,7 +1352,18 @@ class Watch:
                     self.set_phase(t, "splash")
                 if has_engine and PHASE_RANK.get(self.phase, 0) < PHASE_RANK["boot"]:
                     self.set_phase(t, "boot", f"engine window after {age:.1f} s")
-                if self.phase == "boot" and read_total >= a.boot_min_read and prog is not None and prog < a.settle_bytes:
+                skipped = self.phase in ("boot", "menu?", "menu", "loading-settled?")
+                if skipped and has_engine and read_total >= a.world_min_read and prog is not None \
+                        and prog < a.world_settle_bytes:
+                    # past the world threshold without a "loading" phase: the maintainer clicked through
+                    # the title and the menu before reads settled (S1, 2026-12-04: still "boot" at
+                    # 3,248 MB, in the world). The menu never reads 1.5 GB, so this is a world
+                    self.settle_read = read_total
+                    self.world_by = "settle" if prog < a.settle_bytes else "stream"
+                    self.set_phase(t, "world?", f"reads eased to {mb(prog)} MB per {a.settle_secs:g} s at "
+                                                f"{mb(read_total)} MB, past the world threshold, straight from "
+                                                f"{self.phase} (no menu settle and load seen: a fast click-through)")
+                elif self.phase == "boot" and read_total >= a.boot_min_read and prog is not None and prog < a.settle_bytes:
                     self.settle_read = read_total
                     self.set_phase(t, "menu?", f"reads settled at {mb(read_total)} MB")
                 elif self.phase in ("menu?", "menu") and self.settle_read is not None \
@@ -1378,6 +1396,16 @@ class Watch:
                                                 f"{now - self.loading_since:.0f} s of loading, at {mb(read_total)} MB: "
                                                 f"past the world threshold and the window answers, so taken "
                                                 f"as the world, unconfirmed")
+                elif PHASE_RANK.get(self.phase, 0) <= PHASE_RANK["boot"] and start_age > a.boot_timeout \
+                        and has_engine and read_total >= a.world_min_read and not hung:
+                    # boot-timeout's twin of the case above: a click-through into a world that streams
+                    # harder than world_settle_bytes. Never killed; a hung window is not-responding's
+                    self.settle_read = read_total
+                    self.world_by = "boot-timeout"
+                    self.set_phase(t, "world?", f"still reading {mb(prog or 0)} MB per {a.settle_secs:g} s "
+                                                f"{start_age:.0f} s after the start, still in {self.phase} at "
+                                                f"{mb(read_total)} MB: past the world threshold and the window "
+                                                f"answers, so taken as the world, unconfirmed")
                 # ---- picture
                 change, stats, frame, cap_state = None, None, None, None
                 if mw and not mw["iconic"] and not hung:
@@ -1414,10 +1442,14 @@ class Watch:
                         and (self.read_progress(now, a.stall) or 0) < a.settle_bytes \
                         and now - self.start - (self.phase_at.get(self.phase) or 0) >= a.stall:
                     reason = ("stall-on-ref", f"settled on a 'loading' screen for {a.stall:.0f} s at {mb(read_total)} MB")
-                elif PHASE_RANK.get(self.phase, 0) <= PHASE_RANK["boot"] and start_age > a.boot_timeout:
+                elif PHASE_RANK.get(self.phase, 0) <= PHASE_RANK["boot"] and start_age > a.boot_timeout \
+                        and read_total < a.world_min_read:
+                    # past the world threshold a long "boot" is a click-through into the world: taken as
+                    # world? above, or, hung, left to not-responding (S1, 2026-12-04, would have been
+                    # killed in the world at 300 s)
                     reason = ("boot-timeout", f"not settled {start_age:.0f} s after the process "
                               f"{'was attached' if getattr(tp, 'late', False) else 'started'} "
-                              f"(read {mb(read_total)} MB)")
+                              f"(read {mb(read_total)} MB, under the world threshold)")
                 elif self.phase == "loading" and now - self.loading_since > a.load_timeout \
                         and read_total < a.world_min_read:
                     # past the world threshold a long load is taken as the world above (or, hung,
@@ -1958,7 +1990,7 @@ def cli_selftest(a, out):
 # =========================================================================== the stand-in game (selftest)
 
 FAKE_SLOTS = ("menu", "world", "splash-hang", "not-responding", "frozen", "crash", "handoff", "stream",
-              "stream-heavy")
+              "stream-heavy", "clickthrough", "clickthrough-heavy")
 
 
 def fake_game(scenario, life=60.0):
@@ -2112,6 +2144,12 @@ def fake_game(scenario, life=60.0):
             pump(3.0)
             read_mb(40, 1.5)
             gap = 1.0 if scenario == "stream" else 0.2      # 4 MB a gap: ~8 or ~40 MB per 2 s
+            while time.time() < t_end:
+                read_mb(4, gap)
+            return
+        if scenario in ("clickthrough", "clickthrough-heavy"):   # no settle between the boot and the world
+            read_mb(40, 1.5)
+            gap = 1.0 if scenario == "clickthrough" else 0.2
             while time.time() < t_end:
                 read_mb(4, gap)
             return
@@ -2599,7 +2637,12 @@ def selftest(no_windows=False):
                 # S1a, 2026-12-03: the open world streams, so reads never "settle" after a load
                 ("world-stream", dict(game="stream", until="world")),
                 ("world-heavy", dict(game="stream-heavy", until="world", load_timeout=6.0, kill_on_hang=True)),
-                ("load-hang", dict(game="stream", world_min_read=400 << 20, load_timeout=6.0, kill_on_hang=True))]
+                ("load-hang", dict(game="stream", world_min_read=400 << 20, load_timeout=6.0, kill_on_hang=True)),
+                # S1, 2026-12-04: a click-through, the menu never settles, so no menu? and no loading
+                ("click-through", dict(game="clickthrough", until="world")),
+                ("click-heavy", dict(game="clickthrough-heavy", until="world", boot_timeout=8.0, kill_on_hang=True)),
+                ("boot-hang", dict(game="clickthrough-heavy", world_min_read=400 << 20, boot_timeout=8.0,
+                                   kill_on_hang=True))]
         results = {}
         threads = []
 
@@ -2655,6 +2698,22 @@ def selftest(no_windows=False):
            and lhf.get("hang_rule") == "load-timeout" and bool(lh.get("kill")) and lh["kill"]["gone_after_s"] is not None,
            f"load-hang: the same reads under the world threshold are still a load-timeout hang, killed "
            f"({show('load-hang')})")
+        ct = r["click-through"]
+        ok(ct["outcome"] == "reached" and ct["furthest_phase"] == "world?" and ct.get("world_signal") == "stream"
+           and not any(k in ct.get("phase_at_s", {}) for k in ("menu?", "loading")),
+           f"click-through: reads never settle between the boot and the world, so boot -> world? by stream, "
+           f"no menu? or loading ({show('click-through')}; phases {sorted(ct.get('phase_at_s', {}))})")
+        ch, chf = r["click-heavy"], jf["click-heavy"]
+        ok(ch["outcome"] == "reached" and ch.get("world_signal") == "boot-timeout" and not ch.get("kill")
+           and chf.get("killed") is False and chf.get("alive") is True,
+           f"click-heavy: still in boot past --boot-timeout and past the world threshold, the window answering: "
+           f"world?, never killed even with --kill-on-hang ({show('click-heavy')}; killed {chf.get('killed')}, "
+           f"alive {chf.get('alive')})")
+        bh, bhf = r["boot-hang"], jf["boot-hang"]
+        ok(bh["outcome"] == "hang" and str(bh.get("reason", "")).startswith("boot-timeout")
+           and bhf.get("hang_rule") == "boot-timeout" and bool(bh.get("kill")) and bh["kill"]["gone_after_s"] is not None,
+           f"boot-hang: the same reads under the world threshold are still a boot-timeout hang, killed "
+           f"({show('boot-hang')})")
         sh = r["splash-hang"]
         ok(sh["outcome"] == "hang" and sh["reason"].startswith("splash-timeout"), f"splash hang ({show('splash-hang')})")
         ok(bool(sh.get("kill")) and sh["kill"]["gone_after_s"] is not None, "splash hang: killed by pid, process gone")
