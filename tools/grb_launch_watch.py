@@ -70,7 +70,10 @@ USAGE
         [--splash-timeout 90] [--boot-timeout 300] [--load-timeout 300] [--hung 60] [--stall 120]
         [--interval 2] [--shot-every 10] [--max-minutes 30]
         [--settle-secs 20] [--settle-mb 2] [--world-min-mb 2560] [--world-settle-mb 25]
-        [--select-min-mb 1200] [--no-minimap]
+        [--select-min-mb 1200] [--no-minimap] [--stop-file F]
+  --stop-file F ends the watch once F exists: outcome stopped, exit 0, the game left as it is and never
+  killed. The orchestrator's unattended route uses it: layer 2 drives GRB to the world while this watch
+  guards the launch, and the orchestrator ends it once layer 2's path is done.
   python grb_launch_watch.py hook show HOOKS.json putin|takeout   # extract, check the pin; runs nothing
   python grb_launch_watch.py hook pin  HOOKS.json putin|takeout   # the hash to pin after reviewing
   python grb_launch_watch.py hook run  HOOKS.json putin|takeout --granted TEXT [--run-dir DIR]
@@ -748,6 +751,132 @@ def steam_dir():
     return None
 
 
+_VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])|(//[^\n]*)|([^\s{}"]+)')
+STEAM_ID64_BASE = 76561197960265728          # SteamID64 - this = the account id, userdata's folder name
+
+
+def vdf_load(text):
+    """Valve's KeyValues text (localconfig.vdf, loginusers.vdf) as nested dicts of strings. Keys keep
+    their case; of a repeated key the first wins. Raises ValueError on a broken file."""
+    root, key = {}, None
+    stack = [root]
+    for m in _VDF_TOKEN.finditer(text):
+        q, brace, comment, bare = m.groups()
+        if comment is not None:
+            continue
+        if brace == "{":
+            if key is None:
+                raise ValueError("a { with no key before it")
+            d = {}
+            stack[-1].setdefault(key, d)              # a repeated key's block is parsed and dropped
+            stack.append(d)
+            key = None
+        elif brace == "}":
+            if key is not None or len(stack) == 1:
+                raise ValueError("a key with no value, or an unmatched }")
+            stack.pop()
+        else:
+            tok = q if q is not None else bare
+            if q is not None:
+                tok = re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t"}.get(e.group(1), e.group(1)), tok)
+            if key is None:
+                key = tok
+            else:
+                stack[-1].setdefault(key, tok)
+                key = None
+    if len(stack) != 1 or key is not None:
+        raise ValueError("the file ends inside a block")
+    return root
+
+
+def kv_get(d, key):
+    """A KeyValues lookup, case-insensitive as Steam's own; None if absent or d isn't a block."""
+    if not isinstance(d, dict):
+        return None
+    if key in d:
+        return d[key]
+    lk = key.lower()
+    return next((v for k, v in d.items() if k.lower() == lk), None)
+
+
+def steam_account(steam):
+    """(account id, how) of the Steam account in use: the running client's ActiveUser, else
+    loginusers.vdf's MostRecent. (None, why) if neither says. The id never leaves this process
+    in a report: it names a folder under userdata."""
+    if IS_WIN:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam\ActiveProcess") as k:
+                v = int(winreg.QueryValueEx(k, "ActiveUser")[0] or 0)
+            if v:
+                return v, "the running Steam client's active user"
+        except (OSError, ValueError):
+            pass
+    try:
+        with open(os.path.join(steam, "config", "loginusers.vdf"), encoding="utf-8", errors="replace") as f:
+            users = kv_get(vdf_load(f.read()), "users") or {}
+    except (OSError, ValueError):
+        users = {}
+    recent = [k for k, v in users.items() if kv_get(v, "MostRecent") == "1" and k.isdigit()]
+    if len(recent) == 1:
+        return int(recent[0]) - STEAM_ID64_BASE, "loginusers.vdf's most recent account"
+    return None, "no Steam account in use found (Steam's ActiveUser is 0 and loginusers.vdf names no single most recent one)"
+
+
+def steam_input_state(appid=STEAM_APPID, steam=None, account=None):
+    """Is Steam Input off for GRB? Read-only, from the account's userdata\\<id>\\config\\localconfig.vdf:
+      off True   GRB's own setting is "Disable Steam Input" (apps\\<appid>\\UseSteamControllerConfig
+                 "0"; Steam > GRB > Properties > Controller), or GRB has none and Steam Input is off
+                 for Xbox pads globally (SteamController_XBoxSupport "0");
+      off False  anything else that is readable: GRB's setting is another value, or it has none and
+                 the global Xbox support is on;
+      off None   can't tell (no Steam, no account, no file, a broken file).
+    Verified on SylDesk 2026-12-04: GRB's own "0" beside the global "1", the state in which pad
+    buttons reached GRB (layer 2's notes, section 1.15). Which other values mean what is inferred,
+    so only "0" counts as off. The JSON never carries the account id or the file's path."""
+    out = {"app": str(appid), "off": None, "game": None, "xbox_global": None, "account_from": None, "why": None}
+    steam = steam or steam_dir()
+    if not steam:
+        out["why"] = "Steam's folder was not found (HKCU\\Software\\Valve\\Steam SteamPath)"
+        return out
+    if account is None:
+        account, how = steam_account(steam)
+        if account is None:
+            out["why"] = how
+            return out
+    else:
+        how = "given"
+    out["account_from"] = how
+    lc = os.path.join(steam, "userdata", str(account), "config", "localconfig.vdf")
+    try:
+        if os.path.getsize(lc) > 64 << 20:
+            out["why"] = "the account's localconfig.vdf is over 64 MB; not read"
+            return out
+        with open(lc, encoding="utf-8", errors="replace") as f:
+            root = vdf_load(f.read())
+    except OSError:
+        out["why"] = "the account's localconfig.vdf could not be read"
+        return out
+    except ValueError as e:
+        out["why"] = f"the account's localconfig.vdf did not parse ({e})"
+        return out
+    store = kv_get(root, "UserLocalConfigStore") or root
+    game = kv_get(kv_get(kv_get(store, "apps"), str(appid)), "UseSteamControllerConfig")
+    xbox = kv_get(store, "SteamController_XBoxSupport")
+    game = game if isinstance(game, str) else None
+    xbox = xbox if isinstance(xbox, str) else None
+    out.update(game=game, xbox_global=xbox)
+    if game == "0":
+        out.update(off=True, why="GRB's own setting: Steam Input disabled (UseSteamControllerConfig \"0\")")
+    elif game is None and xbox == "0":
+        out.update(off=True, why="no setting of GRB's own; Steam Input off for Xbox pads globally")
+    elif game is None and xbox is None:
+        out["why"] = "neither GRB's own setting nor the global Xbox one is in localconfig.vdf"
+    else:
+        out.update(off=False, why=f"Steam Input is on for GRB (its setting {game!r}, the global Xbox support "
+                                  f"{xbox!r}): Steam > GRB > Properties > Controller > Disable Steam Input")
+    return out
+
+
 def find_install(explicit=None):
     """GRB's folder: --install, $GRB_INSTALL, Steam's library folders, then the two known machines."""
     cands = [explicit, os.environ.get("GRB_INSTALL")]
@@ -1353,6 +1482,9 @@ class Watch:
                                       + (" (Steam's DX11/Vulkan picker, a Steam or Ubisoft Connect update, or a sign-in?)"
                                          if a.launch != "none" else ""))
                         break
+                    if getattr(a, "stop_file", None) and os.path.exists(a.stop_file):
+                        self.ended = ("stopped", "the stop file appeared before any game process; nothing done")
+                        break
                     if t > a.max_seconds:
                         self.ended = ("timeout", f"watch reached {a.max_seconds:.0f} s with no game process")
                         break
@@ -1556,6 +1688,11 @@ class Watch:
                     break
                 if a.until == "world" and PHASE_RANK.get(self.phase, 0) >= 6:
                     self.ended = ("reached", f"phase {self.phase}; --until world")
+                    break
+                if getattr(a, "stop_file", None) and os.path.exists(a.stop_file):
+                    # the orchestrator's other tools took over (layer 2 drove GRB into the world): end the
+                    # watch as asked, the game left as it is, never killed
+                    self.ended = ("stopped", f"the stop file appeared in phase {self.phase}; game left as it is")
                     break
                 if t > a.max_seconds:
                     self.ended = ("timeout", f"watch reached {a.max_seconds:.0f} s in phase {self.phase}; game left running")
@@ -1824,8 +1961,8 @@ def _watch_body(a, log, flog, run_dir, install, spec, verified, notes, extra):
 
 def watch_exit(outcome, until):
     """The contract's exit code for a watch outcome: 0 reached --until (or, for --until exit, a
-    clean exit), 1 hang / crash / exit / timeout, 3 no process."""
-    if outcome == "reached" or (outcome == "exited" and until == "exit"):
+    clean exit), or stopped by --stop-file; 1 hang / crash / exit / timeout; 3 no process."""
+    if outcome in ("reached", "stopped") or (outcome == "exited" and until == "exit"):
         return EXIT_OK
     if outcome == "no-process":
         return EXIT_NOPROC
@@ -1912,8 +2049,11 @@ def cmd_probe(a, out):
         say(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(mt))} {size:>10,} B  {scrub(f)}")
     grb = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["grb"]})
     atk = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["atk"]})
+    si = steam_input_state()
+    say(f"steam input      for GRB: {'off' if si['off'] else 'ON' if si['off'] is False else 'unknown'} ({si['why']})")
     out.update({"install": install, "build": {"ok": bool(bs and bs.encode().startswith(BUILD_PREFIX)), "found": bs},
-                "running": {"grb": grb, "atk": atk}, "pid": grb[0] if len(grb) == 1 else None})
+                "running": {"grb": grb, "atk": atk}, "pid": grb[0] if len(grb) == 1 else None,
+                "steam_input": si})
     return EXIT_OK                    # informational: a missing install is install null, build.ok false
 
 
@@ -2304,7 +2444,7 @@ def _ns(**kw):
                 interval=2.0, shot_every=10.0, max_minutes=30.0, max_seconds=None, settle_secs=20.0,
                 settle_bytes=2 << 20, resume_bytes=50 << 20, boot_min_read=200 << 20,
                 world_min_read=2560 << 20, select_min_read=1200 << 20, world_settle_bytes=25 << 20,
-                no_minimap=False, minimap_fn=None, frozen_change=0.002, ref_bits=28,
+                no_minimap=False, minimap_fn=None, stop_file=None, frozen_change=0.002, ref_bits=28,
                 handoff_grace=45.0,
                 launch_timeout=120.0, exe_names=list(GAME_NAMES), descendants_of=None, capture="auto",
                 attach_only_new=False, strict_build=False, check_launch=False, launch_cmd=None,
@@ -2743,6 +2883,60 @@ def selftest(no_windows=False):
            "defaults: --world-min-mb 2560 (worlds 3,236-3,365 MB), --select-min-mb 1200 (character "
            "select 1,601.5-1,605.8 MB sits between them)")
 
+        say("Steam Input for GRB from localconfig.vdf (read-only), and --stop-file")
+        doc = vdf_load('// a comment\n"Root"\n{\n\t"a"\t\t"1"\n\t"Blk" { "k" "v \\"q\\"" }\n'
+                       '\t"a"\t\t"2"\n\t"Blk" { "k" "dropped" }\n}\n')
+        ok(doc == {"Root": {"a": "1", "Blk": {"k": 'v "q"'}}} and kv_get(doc["Root"], "blk") == {"k": 'v "q"'},
+           "vdf_load: nested blocks, escapes and comments; the first of a repeated key wins; lookups ignore case")
+        try:
+            vdf_load('"x" { "y" "z"')
+            ok(False, "vdf_load refuses a file that ends inside a block")
+        except ValueError:
+            ok(True, "vdf_load refuses a file that ends inside a block")
+        fake_steam = os.path.join(tmp, "steam")
+
+        def fake_lc(body):
+            d = os.path.join(fake_steam, "userdata", "424242", "config")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "localconfig.vdf"), "w", encoding="utf-8") as f:
+                f.write('"UserLocalConfigStore"\n{\n\t"Software" { "Valve" { "Steam" { "apps" { "2231380" '
+                        '{ "LastPlayed" "1" } } } } }\n' + body + '}\n')
+            return steam_input_state(STEAM_APPID, steam=fake_steam, account=424242)
+        cases = [
+            ('\t"apps" { "2231380" { "UseSteamControllerConfig" "0" } }\n\t"SteamController_XBoxSupport" "1"\n',
+             True, "GRB's own 0 beside the global 1 (SylDesk's state, 2026-12-04) -> off"),
+            ('\t"SteamController_XBoxSupport" "0"\n', True, "no setting of GRB's own, the global Xbox support 0 -> off"),
+            ('\t"apps" { "2231380" { "UseSteamControllerConfig" "2" } }\n\t"SteamController_XBoxSupport" "0"\n',
+             False, "GRB's own 2 -> on, whatever the global says"),
+            ('\t"SteamController_XBoxSupport" "1"\n', False, "no setting of GRB's own, the global 1 -> on"),
+            ('', None, "neither setting -> can't tell"),
+        ]
+        for body, want, what in cases:
+            got = fake_lc(body)
+            flat = json.dumps(got)
+            ok(got["off"] is want and "424242" not in flat and fake_steam not in flat,
+               f"steam_input_state: {what} (off {got['off']}); the JSON names no account id or path")
+        missing = steam_input_state(STEAM_APPID, steam=fake_steam, account=7)
+        ok(missing["off"] is None and "could not be read" in missing["why"],
+           "steam_input_state: an account with no localconfig.vdf -> can't tell")
+        if IS_WIN:
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            try:
+                sf = os.path.join(tmp, "watch.STOP")
+                threading.Timer(1.5, lambda: open(sf, "w").close()).start()
+                args = _ns(pid=sleeper.pid, until="world", stop_file=sf, kill_on_hang=True, interval=0.4,
+                           exe_names=[own_image()], max_seconds=20.0, splash_timeout=60.0, boot_timeout=60.0,
+                           run_dir=os.path.join(tmp, "run_stop"), label="st-stop", no_minimap=True)
+                rep_, _rd, fields = cmd_watch(args, log=lambda m: None)
+                ok(rep_["outcome"] == "stopped" and fields.get("killed") is False and sleeper.poll() is None
+                   and watch_exit("stopped", "world") == EXIT_OK,
+                   f"--stop-file: a watch (--pid on a windowless child) ends 'stopped', exit 0, the process "
+                   f"untouched ({rep_['outcome']}: {rep_.get('reason')})")
+            finally:
+                sleeper.kill()
+
         say("hooks schema 2 and the JSON contract (no windows, no capture)")
         _selftest_contract(ok, cli, child, tmp, md, rb, spec, hooks_json)
         shapes("contract checks")
@@ -3033,6 +3227,8 @@ def parse(argv):
     w.add_argument("--capture", choices=("auto", "printwindow", "screen"), default="auto")
     w.add_argument("--strict-build", action="store_true")
     w.add_argument("--attach-only-new", action="store_true", help="ignore a GRB already running when the watch starts")
+    w.add_argument("--stop-file",
+                   help="end the watch (outcome stopped, exit 0, nothing killed) once this file exists")
     w.add_argument("--no-minimap", action="store_true",
                    help="don't use layer 2's HUD-minimap detector as the world signal; the read volume alone decides")
     for name, default in (("splash-timeout", 90.0), ("boot-timeout", 300.0), ("load-timeout", 300.0),

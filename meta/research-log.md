@@ -10435,3 +10435,92 @@ nothing touched the install or launched the game.
 
 ### Files
 - `tools/grb_launch_watch.py`, `meta/test-harness.md` §3.2, §3.8, §10.2.
+
+---
+
+## Entry — 2026-12-04 (fifth) — M5: the unattended run, wired into the orchestrator
+
+**Trigger:** the hub assigned M5, the last milestone of layer 2's unattended-run plan (notes
+§3.3). The steps had all run live in two goes (M3b, then M4); only the one command that runs them was
+missing. **The decision it rests on:** the maintainer answered `test-harness.md` §8 ("May the
+harness take focus and own the machine for the whole run?") in layer 2's pane, verbatim: "Yes,
+it owns it". Built offline on `test-harness` from `177c553`; nothing launched.
+
+### What was built
+- **The orchestrator's unattended route** (a spec's `to_world` block, `test-harness.md` §11.1):
+  1. Layer 2's `await-game` starts first. It leaves out every window already open when it starts, so
+     the launch waits for its "waiting up to" line.
+  2. Layer 1 launches through Steam and guards the launch in the background, with its hang rules.
+  3. Layer 2's path takes GRB from the title through character select into the world. Its classifier
+     is the authority for the world.
+  4. A new `--stop-file` ends layer 1's watch without a kill.
+  5. A new `in_world.prepare` sets a known start before the probe and `kilt-motion --take-focus`.
+  6. Then quit, the take-out gate, the take-out.
+- **Fail-closed pre-flight:**
+  - tool pins: SHA-256 of each layer-2 file the route runs, at `7ad4203`; a mismatch refuses
+    before any call;
+  - Steam Input confirmed off for GRB;
+  - the ViGEm bus;
+  - GRB closed.
+- **`putin: false`:** a vanilla run that puts nothing in, takes nothing out, and runs the end checks.
+  `vanilla-pad.run.json` is the done run and the scripted vanilla calibration in one.
+- **Layer 1:** `--stop-file`; `probe` reports `steam_input`, read from the logged-in Steam account's
+  `localconfig.vdf` by a small KeyValues reader.
+
+### VERIFIED
+- **Where Steam keeps GRB's Steam Input setting** (SylDesk, read-only): `userdata\<account>\config\
+  localconfig.vdf` → `UserLocalConfigStore` → `apps` → `2231380` → `UseSteamControllerConfig "0"`,
+  beside the global `SteamController_XBoxSupport "1"`.
+  - That is the state in which pad buttons reached GRB (layer 2's notes §1.15), and it matches the
+    hub's earlier read.
+  - The account is the running client's `ActiveUser` (HKCU), else `loginusers.vdf`'s most recent one.
+- **`await-game` leaves out windows already open** and logs "waiting up to …" right before
+  `await_loop` (`grb_drive.py` at `3abfccf` and `7ad4203`, `cmd_await`). That's why it must start
+  before the launch. The orchestrator waits for the words "for GRB's main window", which only
+  `await-game` prints.
+- **Selftests:**
+  - the orchestrator: **410** on fake tools, ten of them for the route;
+  - layer 1 `--no-windows`: **79**, including `--stop-file` on a windowless child process and the
+    Steam Input reader on fake Steam trees.
+- **`plan` on `s1a-pad` and `vanilla-pad`:**
+  - from this branch, every step is in order and Steam Input is off. Four of the five tool pins
+    mismatch, because layer 2's branch isn't merged.
+  - On a copy of the tools with `7ad4203`'s files in place, both plans are ready, with no problems.
+  - Layer 1's minimap import also works against `7ad4203`'s `grb_drive.py`.
+- **The pin moved once.** It was first `3abfccf`. Layer 2's branch then went on: `28b1e0b`, the hem
+  metric, and `7ad4203`, its second reader's two should-fix items (the click re-checks its spot right
+  before the button goes down; no click until the mouse hook has seen the pointer move). Each
+  changed `grb_drive.py` only, and no exit kind changed. At the hub's word the specs pin `7ad4203`;
+  the other four files are the same as at `3abfccf`.
+
+### The standing median: `stand` and `settle2` only (the orchestrator's call, 2026-12-04)
+- **Layer 2's suggestion,** relayed by the hub (notes §4.4): judge on `stand` and `settle2`, not on
+  `stand`, `stop`, `settle` and `settle2`.
+- **Taken for both pad specs.**
+  - `stop` and `settle` follow a walk and a sprint by 0.5 s, and the hem can still swing there.
+  - `stand` (after `prepare` and the probe's locate) and `settle2` (5 s or more after the sprint)
+    are the calm windows. That is about 40 samples, over `min_samples` 20.
+- **The reasoning is not "idle versus after moving".** Layer 3's three vanilla standing readings
+  (0.758, 0.862, 0.970, its notes "Vanilla readings") are stances.
+  - They differ in the waist height (0.936, 0.996, 1.056 m), with the hem at about 0.49 m in each,
+    and they persisted (384 samples at 0.970).
+  - No choice of phases removes that spread. All three sit far above the 0.6 line, and a ride-up
+    would read near 0.3 or below.
+- **No layer-3 run** has yet sampled the kilt during a scripted `kilt-motion`. The only two probe
+  files were self-paced: S1a's (2026-12-03) and S1's (2026-12-04). So the per-phase effect is
+  inferred, not measured.
+- **The camera metric's first vanilla baseline** (layer 2, 2026-12-04 08:28, standing, daylight) is
+  valid only for its own place and light. The pad specs therefore don't pass it to the drive, and the
+  camera's word stays a cross-check: shown, never used.
+
+### INFERRED
+- **Only `UseSteamControllerConfig "0"` is taken as off.** Which other values mean what isn't
+  documented by Steam, so the check fails closed on them.
+
+### Not yet run live
+- The route as one command. Each step ran live on 2026-12-04, in two goes; the character step's 5 s
+  wait and retries (`3abfccf`) haven't.
+
+### Files
+- `tools/grb_harness.py`, `tools/grb_launch_watch.py`, `tools/harness/s1a-pad.run.json`,
+  `tools/harness/vanilla-pad.run.json` (new), `meta/test-harness.md` §3.8, §8, §10.2, §11, §11.1.
