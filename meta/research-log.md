@@ -10936,3 +10936,17 @@ maintainer kept working; GRB 56288 was launched by the hub.
     the second.
 - **So the background route holds.** Still to build and check: the blips (W3, W4, W6), and a click
   gated on the popup.
+
+**Then (offline, layer 2): the background route, built** (notes §3.4, "Built"). Swallow mode in the
+guard (held back from every window, at most 3 s, the deadline read inside the hook; ups always pass),
+`Keys.blip()`, background mode (between blips any outgoing event is refused and the maintainer's input
+stops nothing), a focus keeper that stands back only after a real click or Alt/Win/Tab,
+`await-game --background`, path steps with `"focus": "blip"`, `run --background`,
+`prepare --observe-only`, and `launch-to-world-bg.json`.
+- **The character click now waits for the card's popup** (`press_on`) on both routes: the spinner is
+  no longer clicked into.
+- **VERIFIED (offline):** selftest 41 + 1 skip (blip, abort, swallow deadline, refusal between blips,
+  the launch keeper, `press_on`, blip retries); record replay 14/14; S1a 7/7.
+- **NOT YET RUN:** the never-stick checks (window round: kill, stall, an exception in a blip) and W3, W4
+  and W6. Both need a granted window, and a second reader reviews the swallow and blip code before the
+  merge.

@@ -63,16 +63,21 @@
     "charsel"
    ],
    "input": "mouse",
-   "send": "wait:4000 point:0.209,0.159 wait:200 mouse:4,0 wait:100 mouse:-4,0 wait:700 click:0.209,0.159",
+   "send": "wait:1500 point:0.209,0.159 wait:200 mouse:4,0 wait:100 mouse:-4,0 wait:700 click:0.209,0.159",
    "until": [
     "connecting",
     "loading",
     "world"
    ],
    "timeout_s": 12,
-   "retries": 3,
+   "retries": 2,
    "stable": 2,
-   "note": "The first click on a freshly loaded character select did nothing in both pad-route runs (M3b 08:23, ~3 s in; the done run 09:23, ~8 s in, past the record's 3.7 s of busy spinners); the retry loaded each time. The probe click at 08:05 took at once, after a probe had woken GRB's cursor with small relative mouse moves. click_at's own absolute move comes ~0.3 s before every down and didn't help. Inferred: after pad A at the title GRB is in gamepad mode and wakes its mouse mode on relative motion (raw input), not on an absolute move. So: 4 s for the menu to finish, the pointer onto the card, a 4 px relative wiggle there (no button), 0.7 s, then one click on the card, gated right before the button goes down on character select, on the guard having seen the move, and on the pointer still there with GRB's window under it (else click_blocked). Each click's gate frame is kept (<n>_character_click<k>.png). Up to 3 more tries, 17 s apart, each only while character select still shows. A click that lands goes to connecting (seen 08:05, ~7 s) or straight to loading"
+   "note": "The click waits for the card's popup (charselect_hover: Select, Delete character), right before the button goes down. Character select first shows busy: a spinner mid-screen, the operator model up or not, and a click then does nothing (M3b, the done run, 10:41, 11:13: the first click each time; the kept click frames show the spinner at the first and the popup at the second). With the pointer on the card and a 4 px relative wiggle, the popup shows once GRB is ready. No popup yet: nothing is pressed (not_ready), and after 1.5 s the pointer and wiggle go again, up to 15 times (~45 s). Gated as before on the guard having seen the move, the pointer still there and GRB's window under it (else click_blocked). Each click's gate frame is kept (<n>_character_click<k>.png). A click that lands goes to connecting (seen 08:05, ~7 s) or straight to loading; if neither shows in 12 s, the step clicks again (at most twice more), each time on the popup",
+   "press_on": [
+    "charselect_hover"
+   ],
+   "ready_tries": 15,
+   "ready_wait_s": 1.5
   },
   {
    "id": "load-world",

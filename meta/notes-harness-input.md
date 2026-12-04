@@ -2090,6 +2090,80 @@ popup). At its second the popup shows and the click loads. That's two runs alike
 **Next for the click:** after the wiggle, wait for `charselect_hover` (the popup) before the button goes
 down, instead of a fixed wait.
 
+**Built (offline, 2026-12-04, after window W; the hub's go, D1 yes, D2/D3 as designed).** Nothing here
+has run live yet.
+- **Swallow mode in the guard** (`Guard.swallow`/`unswallow`/`swallowing`, `SWALLOW_MAX_S` = 3 s).
+  - While it's on, the hooks hold back (return 1, so the event reaches no window): every real key-down,
+    mouse button-down, wheel and mouse move, and everything injected by anyone else.
+  - Each held-back event trips the guard, a single move included.
+  - Ups always pass, so no key or button is left stuck down anywhere.
+  - Our own marked events pass.
+  - The deadline is read inside the hook on every event, so nothing outside the hook can stretch it.
+- **`Keys.blip(press)`**: the nine steps of the design.
+  - It waits for a `BLIP_QUIET_S` = 2 s gap (the guard's `last_real` and `GetLastInputInfo`). If GRB is
+    already in front with nobody at the machine, it doesn't wait for GRB to go behind.
+  - It notes the front window and the pointer, turns swallow mode on and takes the focus (0.3 s).
+  - It settles `QUIET_S`, then calls `press()`, where every event passes `check()`: GRB in front, and
+    inside the swallow window (else `deadline_blip`).
+  - Then it lets go of everything, puts the pointer back (one marked absolute move), gives the front back,
+    and turns swallow mode off.
+  - A touch (`real_input`), a lost front (`focus_lost`), a toast under the click (`click_blocked`) or the
+    swallow window ending (`deadline_blip`) ends the blip as `blip_aborted`, with the trip.
+- **Background mode in `Keys`** (`background`): between blips `check_guard` forgives the maintainer's
+  input (it stops nothing), and `check()` **refuses any outgoing event** (kind `internal`). A wait
+  (`sleep`) is not an event and goes on.
+- **The focus keeper** (`_keep_focus`, its own thread every 50 ms, `keeper_start`).
+  - When GRB takes the front by itself, the front goes back to the maintainer's last window at once, at
+    most once a second.
+  - It stands back only after a real **click, Alt, Win or Tab** within the last second (`last_switch`).
+    Typing alone brings no window forward, so a GRB that pops up mid-sentence is sent back rather than
+    receiving the rest of the sentence.
+- **`await-game --background`**: the launch's windows (Connect's, GRB's splash and main window) each have
+  the front given back the first time they take it. A window brought forward again later is left alone.
+- **The path engine.**
+  - A step's `"focus": "blip"` runs its send inside a blip (in background mode). A `blip_aborted` is
+    tried again at the next gap, up to `BLIP_TRIES` = 5.
+  - **A step's `"press_on"`** makes its button presses wait for those screens: a frame still on the
+    step's screen but not ready is `not_ready`, nothing is pressed, and the send is tried again after
+    `ready_wait_s`, up to `ready_tries`. Past that, `did_not_arrive`.
+  - `run.json` carries each step's `not_ready`, `blip_aborted` and the `trips`.
+  - `path_check` refuses, in background mode, a sending step without `"focus": "blip"`.
+- **The paths.**
+  - `launch-to-world-pad.json` (the foreground route): the character step clicks only on the card's popup,
+    `press_on: ["charselect_hover"]`. The pointer and wiggle go again every 1.5 s, up to 15 times, so the
+    busy spinner no longer costs a wasted click. **Pinned file changed: re-pin.**
+  - **`launch-to-world-bg.json`** (new): the background route's path. `pass-title` is a blip (pad A). The
+    character step is a blip, sized to fit the 3 s swallow window (~2 s): the pointer, the wiggle, the
+    click on the popup, up to 20 not-ready tries 2 s apart.
+- **`run --background`**: for a path JSON. It arms the guard without taking focus, captures through
+  `printwindow`, plugs the pad, starts the keeper, and gives the step budget room for gaps.
+  `kilt-motion` is refused with it, since driving needs the front.
+- **`prepare --observe-only`** (implied by `--background`): the world, HUD and light read from GRB's own
+  frames, with nothing sent, no guard and no focus. Input, camera, stance and third person are flagged
+  (she has been seen spawning standing).
+
+> **Verified (offline):**
+> - **Selftest 41 passed, 1 skipped.** New:
+>   - a blip borrows the front (GRB in front, swallow on, `in_blip`) and gives it back;
+>   - a touch aborts it as `blip_aborted`, given back with swallow off;
+>   - outlasting the swallow window aborts it;
+>   - between blips an event is refused and a wait is not;
+>   - the launch keeper gives the front back once per new window;
+>   - `press_on` waits through two not-ready looks and presses once;
+>   - a path retries an aborted blip.
+> - **Record replay: 14 of 14** (`busy` one click, `pointer_ignored` no click, `bg_path` one click). **S1a's replay:** 7 of 7.
+
+**Written, not yet run: the hub's never-stick checks**, in the selftest's window round (`_never_stick`).
+With the tool's own test window in front, an unmarked F24 is held back while a guard swallows. It must
+reach the window again:
+- **kill:** after the swallowing child process is killed (`TerminateProcess`);
+- **stall:** while the child's hook stalls 1.5 s, past `LowLevelHooksTimeout`, so Windows lets it through
+  despite swallow mode;
+- **blip:** after an exception raised inside a blip.
+
+They need a real desktop: `--selftest` without `--no-window`, in a granted window, with the maintainer's
+keys held back for under 3 s each. Then W3, W4 and W6 live.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

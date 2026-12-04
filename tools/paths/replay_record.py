@@ -17,14 +17,17 @@ pad records every report; stand-ins for Keys.point_at, Keys.click_at and Keys.mo
   happy             A at the title, one click on the card at character select, the world
   a_lost            the first A is ignored: A again, from the title only
   busy              character select starts busy (its spinners, 00141-00151, for the first 12 grabs) and
-                    ignores clicks meanwhile, as GRB did in M3b: a second click lands
+                    ignores clicks meanwhile, as GRB did in M3b: the click waits for the card's popup
+                    (press_on), so one click lands
   click_connecting  a click that lands shows the connecting dialog before loading (seen live at 08:05)
   pad_mode          after pad A, GRB swallows the first click unless a relative mouse move woke its mouse
                     mode first (inferred from M3b and the done run): the path's wiggle makes one click land
   click_lost        the first click is ignored: one more click, from character select only
-  click_dead        clicks never land: four clicks, then the run stops (did_not_arrive)
-  pointer_ignored   the pointer doesn't reach the card (GRB not following it): four clicks that land elsewhere,
-                    then the run stops
+  click_dead        clicks never land: three clicks (each on the popup), then the run stops (did_not_arrive)
+  pointer_ignored   the pointer doesn't reach the card (GRB not following it): no popup ever, so no click at
+                    all, and the run stops
+  bg_path           launch-to-world-bg.json (the background route's path, its blips run in the foreground
+                    here) on a busy character select: one click
   late_loading      started during the first loading: no A, one click
   at_charselect     started at character select: one click
   in_world          started in the world: nothing sent
@@ -32,7 +35,7 @@ pad records every report; stand-ins for Keys.point_at, Keys.click_at and Keys.mo
   m3a               launch-to-charselect-pad.json: A, then it stops at character select, nothing clicked
 
 Exit 0 when every case behaves, 1 otherwise. stdlib only; reads PNGs, writes nothing. Memory is capped at
-1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB). ~5.5 min. The fake's pace is
+1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB). ~6.5 min. The fake's pace is
 one frame per grab, so a loaded machine slows it; the timeouts are scaled by 0.1 to leave room."""
 import argparse
 import glob
@@ -205,9 +208,11 @@ def main():
     gd.memory_cap(1500)
     world = json.load(open(os.path.join(HERE, "launch-to-world-pad.json"), encoding="utf-8"))
     m3a = json.load(open(os.path.join(HERE, "launch-to-charselect-pad.json"), encoding="utf-8"))
+    bg = json.load(open(os.path.join(HERE, "launch-to-world-bg.json"), encoding="utf-8"))
     refs = gd.refs_load(os.path.join(HERE, world["refs"]))
     gd.path_check(world, refs, "pad")
     gd.path_check(m3a, refs, "pad")
+    gd.path_check(bg, refs, "pad", background=True)
     fd = os.path.join(a.record, "frames")
     frames = {}                                    # decoded once, before any clock runs
     for _n, lo, hi in SEGMENTS:
@@ -222,12 +227,13 @@ def main():
     want = {
         "happy": (world, {}, None, ok_all, [A, N], 1),
         "a_lost": (world, {"ignore_a": 1}, None, ok_all, [A, N, A, N], 1),
-        "busy": (world, {"busy": True}, None, ok_all, [A, N], 2),
+        "busy": (world, {"busy": True}, None, ok_all, [A, N], 1),
         "click_connecting": (world, {"connect_after_click": True}, None, ok_all, [A, N], 1),
         "pad_mode": (world, {"pad_mode": True}, None, ok_all, [A, N], 1),
         "click_lost": (world, {"ignore_click": 1}, None, ok_all, [A, N], 2),
-        "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 4),
-        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 4),
+        "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 3),
+        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 0),
+        "bg_path": (bg, {"busy": True}, None, ok_all, [A, N], 1),
         "late_loading": (world, {"start": "loading1"}, None,
                          [("pass-title", "already there"), ("connect", "already there"), ("load", "ok"),
                           ("character", "ok"), ("load-world", "ok"), ("settle", "ok")], [], 1),
