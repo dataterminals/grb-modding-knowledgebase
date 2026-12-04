@@ -2035,8 +2035,9 @@ Elsewhere: the integrator's spec without a drive (`background-pad.run.json`), an
 background GRB.
 
 **Decisions for the maintainer:**
-- **D1, swallow mode.** Yes would mean their one or two keystrokes during a blip are lost rather than
-  typed into GRB. (At character select, Del deletes the character; the card's popup says so.)
+- **D1, swallow mode: decided yes** (2026-12-04; asked "Swallow your keystrokes during a blip?", the
+  maintainer: "Yes, swallow them"). Their one or two keystrokes during a blip are lost rather than typed
+  into GRB. (At character select, Del deletes the character; the card's popup says so.)
 - **D2, the pointer.** Blip 2 moves their pointer onto GRB's card and back, for about 2 s.
 - **D3, launch steals.** GRB's and Connect's windows will pop to the front during the launch, given
   back within ~0.2 s by the focus keeper.
