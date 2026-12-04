@@ -10871,3 +10871,17 @@ take-out and the end checks then passed: vanilla, in sync, the run unjudged.
   ("Yes, that was me"). The path's `run.json` had kept the trip: two injected `vk` 176 (Media Next
   Track) events without our mark. Trip records now also carry `flags`, `extra` (the sender's mark) and,
   for mouse events, `from_ours_px`.
+
+**Then (offline): a background route, designed** (notes §3.4). The maintainer wants runs on SylDesk
+while they keep working. The design:
+- GRB stays behind their windows. Focus is borrowed only for two short blips (pad A at the title, the
+  click at character select), each waiting for a 2 s gap in their input and giving focus and the
+  pointer back.
+- During a blip, real input is swallowed (bounded to 3 s, decision D1) and aborts the blip, which
+  retries at the next gap. Nothing is ever pressed into their window.
+- No driving in the world: layer 3 measures the standing hem with GRB in the background.
+- Captures come through `printwindow`, which reads GRB's own surface.
+- **INFERRED, until window W** (7 short checks): that `printwindow` reads a covered GRB; that focus
+  round-trips cleanly; that GRB registers a pad plugged while it's unfocused and takes a 1 s blip's A;
+  that the cloth simulates the same behind other windows (GRB drops to 20 fps there). Nothing is built
+  yet.

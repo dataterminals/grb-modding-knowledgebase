@@ -1922,6 +1922,141 @@ So the next trip explains itself without asking anyone.
   a bivouac menu path (deploy the bivouac, then change the time). That needs its own recording and
   is left out of the done run unless the maintainer wants it.
 
+### 3.4 A background route: runs while the maintainer works (design, offline, 2026-12-04)
+
+**Why.** The unattended run (§3.3) owns SylDesk for ~6 min: GRB in front, the pad, a guard that stops
+on any touch. The maintainer is rarely away from the machine for that long, and they wanted the
+harness "to run in the background". Asked about the sketch below, they said "okay"; the hub asked for
+this design and a window plan. Building waits for that review. (A second machine, SylG5, is the other
+answer. It waits for a session opened on G5 itself.)
+
+**What already rules out a plain background run (verified):**
+- GRB reads our pad only while it's in front (§1.8).
+- Posted activation messages bring up GRB's "Input device connected." toast, but the character doesn't
+  move (§1.10).
+
+**What already works in the background (verified):**
+- GRB keeps rendering behind other windows; `printwindow` reads its own surface (§2, run A).
+- `WM_CLOSE` quits it with nothing in front (§5, run Q).
+- Layer 3 reads memory, with no input at all.
+
+So focus is needed only for the presses.
+
+**The route.**
+
+| Step | Focus | What happens |
+| --- | --- | --- |
+| launch, `await-game` | none (see the focus keeper) | as today, read-only |
+| plug the pad | none | right after `await-game`, so GRB has seen it long before the first press (whether GRB registers a pad while unfocused: check W3) |
+| the title | **blip 1** | pad A, as today |
+| connecting, loading | none | the screen read from `printwindow` frames of the covered window |
+| character select | **blip 2** | the click: the pointer onto the card, the 4 px wiggle, the click, every gate as today |
+| loading, the world | none | the world read from the minimap, through `printwindow` |
+| a known start | none | `prepare`, observe-only: world, HUD, light, read from frames. No walking or sprinting. The stance isn't set: she was seen spawning standing after the 08:05 click; whether she always does, W5's frames show |
+| the measurement | none | layer 3's probe, 60 s, with GRB behind the maintainer's windows. Unfocused, GRB drops to `BackgroundFpsLimit=20` (§2); whether the cloth still simulates the same is check W5 |
+| quit | none | `WM_CLOSE` |
+
+No `kilt-motion`: the verdict is layer 3's standing median, and reversed gravity should float the hem
+standing still. The camera cross-check (§4) can't run without the camera behind her, so it's left out.
+
+**A blip, step by step.** A blip is one press with focus borrowed for it:
+1. **Wait for a quiet gap:** no real keyboard or mouse input for `BLIP_QUIET_S` = 2 s, by the guard's
+   `last_real` (with `GetLastInputInfo` as a cross-check). A gap that never comes within the step's
+   timeout is `did_not_arrive`, as today.
+2. **Note what to give back:** the foreground window (`prev`) and the cursor position.
+3. **Swallow mode on** (proposed; decision D1): the guard's hooks hold back every real keyboard and
+   mouse event, so it reaches neither GRB nor any other window, and the first one aborts the blip.
+   - The mode carries its own deadline, checked inside the hook: past `BLIP_MAX_S` = 3 s it lets
+     everything through again, even if this process hangs.
+   - Windows also drops a hook that stops answering (`LowLevelHooksTimeout`). So nothing can hold the
+     maintainer's input longer than that.
+4. **Take the focus** with `take_focus()`: the AttachThreadInput route, nothing injected. GRB must be in
+   front within 0.3 s.
+5. **Settle** `QUIET_S` = 0.5 s for GRB's input to re-acquire, as `_arm` does today.
+6. **The gate,** as today: a fresh frame must show the step's screen.
+7. **The press:**
+   - blip 1: pad A, 150 ms;
+   - blip 2: the click sequence, with the guard's heard check, the 2 px spot check and the window under
+     the point, right before the down.
+
+   Every event goes through `check()`, which needs GRB in front right before it goes out.
+8. **Give back:** `take_focus(prev)` by the same route, and, after a click, the cursor back where it
+   was (one marked absolute move). The foreground must be `prev` again.
+9. **Swallow mode off.**
+
+A blip should hold the front about 1 s for pad A and about 2 s for the click (its wiggle waits),
+check W2.
+
+**If the maintainer types, clicks or moves the mouse mid-blip:**
+- The guard swallows that event: it reaches no window. One or two keystrokes are lost, not typed into
+  GRB.
+- The blip aborts at once:
+  - nothing more is pressed;
+  - what's down is let go (pad neutral; a button up, at the click point, which is still GRB's);
+  - focus and the cursor go back to the maintainer within ~0.1 s;
+  - swallow mode ends.
+- **Nothing is ever pressed into the maintainer's window.** Every injected event needs GRB in front
+  right before it goes out, and after the give-back no injected event leaves that blip.
+- The step logs `blip_aborted`, with the trip, and **retries at the next quiet gap**: at most
+  `BLIP_TRIES` = 5 per step, then `did_not_arrive`. One touch costs a few seconds, not the run.
+
+**What the guard watches during a blip:** everything it watches today, made stricter:
+- **any** real key, mouse button or wheel;
+- **a single** real mouse move (`MOVE_TRIP` is 3 events in 0.25 s outside a blip);
+- any other pad's input;
+- the heartbeat of our own events, and the hooks' health;
+- the foreground leaving GRB before the give-back.
+
+Outside blips it watches as today. It never stops a background wait, so the maintainer can type
+freely between blips.
+
+**The focus keeper.** While a background run is up, GRB and Ubisoft Connect windows (the launch, the
+splash, GRB's main window) may take the front by themselves. When one does without a real click or
+key right before it, the keeper gives the front back to the window that had it, within ~0.2 s. When
+the maintainer brings GRB forward themself, the keeper backs off, and blips wait until GRB is no
+longer in front and a quiet gap follows. The keeper is rate-limited (at most once a second) so it can
+never fight the maintainer.
+
+**Capture.** The screen gates read `printwindow` frames (GRB's own surface, verified in the
+background, not yet verified covered). `wgc` is the fallback once it has run live (§2). `dxgi` and
+`bitblt` read the screen, so they would see the maintainer's windows.
+
+**To build, after review.** In `grb_drive.py`:
+- swallow mode in the guard's hooks, deadline-bounded;
+- `blip()`, wrapping a step's send;
+- a path step key `"focus": "blip"`;
+- `run --background`: no `--take-focus`, `printwindow` capture, the pad plugged at the start, the
+  focus keeper;
+- `prepare --observe-only`;
+- selftests for each: a fake guard swallowing and aborting mid-blip, the give-back order, swallow mode
+  timing out.
+
+Elsewhere: the integrator's spec without a drive (`background-pad.run.json`), and layer 3's read of a
+background GRB.
+
+**Decisions for the maintainer:**
+- **D1, swallow mode.** Yes would mean their one or two keystrokes during a blip are lost rather than
+  typed into GRB. (At character select, Del deletes the character; the card's popup says so.)
+- **D2, the pointer.** Blip 2 moves their pointer onto GRB's card and back, for about 2 s.
+- **D3, launch steals.** GRB's and Connect's windows will pop to the front during the launch, given
+  back within ~0.2 s by the focus keeper.
+
+**The live checks: one window, W.** About 15 min; the maintainer at the machine, using it lightly. The
+hub launches GRB; layer 3 joins for W5. Each check stops on anything unexpected.
+
+| Check | What | Passes when |
+| --- | --- | --- |
+| W1 | `capture --method printwindow` (and `wgc`) with GRB at the title, covered by another window | GRB's title, not the cover; `where` reads `title` |
+| W2 | focus round-trips with nothing sent: `take_focus(GRB)`, then back to the previous window, ×5 | back each time, ≤ 0.3 s each way |
+| W3 | the pad plugged while GRB is in the background; ≥ 3 s later, blip 1 at the title (1 s; if not, 2 s) | the title passes (connecting shows); focus given back |
+| W4 | blip 2 at character select | the character loads; focus and pointer given back |
+| W5 | in the world, GRB behind other windows for 60 s, then 60 s in front, with nothing sent; layer 3 probes both | the background half's hem is a live reading in a plausible range, close to the front half's; and no pause menu in the frames |
+| W6 | a deliberate key tap mid-blip (the maintainer, on cue), with swallow mode on | the tap reaches no window; the blip aborts; focus comes back; a retry at the next gap passes |
+| W7 | `quit` with GRB in the background | GRB exits |
+
+W1, W2 and W7 need no new code. W3, W4 and W6 need the blip built. W5 needs only the probe and
+frames.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
