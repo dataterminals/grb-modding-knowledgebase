@@ -16,9 +16,12 @@ goes past the same gate a real click does. Cases:
 
   happy             A at the title, one click on the card at character select, the world
   a_lost            the first A is ignored: A again, from the title only
+  busy              character select starts busy (its spinners, 00141-00151, for the first 12 grabs) and
+                    ignores clicks meanwhile, as GRB did in M3b: a second click lands
+  click_connecting  a click that lands shows the connecting dialog before loading (seen live at 08:05)
   click_lost        the first click is ignored: one more click, from character select only
-  click_dead        clicks never land: two clicks, then the run stops (did_not_arrive)
-  pointer_ignored   the pointer doesn't reach the card (GRB not following it): two clicks that land elsewhere,
+  click_dead        clicks never land: four clicks, then the run stops (did_not_arrive)
+  pointer_ignored   the pointer doesn't reach the card (GRB not following it): four clicks that land elsewhere,
                     then the run stops
   late_loading      started during the first loading: no A, one click
   at_charselect     started at character select: one click
@@ -27,7 +30,7 @@ goes past the same gate a real click does. Cases:
   m3a               launch-to-charselect-pad.json: A, then it stops at character select, nothing clicked
 
 Exit 0 when every case behaves, 1 otherwise. stdlib only; reads PNGs, writes nothing. Memory is capped at
-1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB). ~4 min. The fake's pace is
+1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB). ~5.5 min. The fake's pace is
 one frame per grab, so a loaded machine slows it; the timeouts are scaled by 0.1 to leave room."""
 import argparse
 import glob
@@ -45,19 +48,26 @@ SEGMENTS = [("boot", 16, 21), ("title", 22, 89), ("connecting", 90, 118), ("titl
 SKIP = {201, 202, 203}
 PLAIN, HOVER = list(range(141, 201)) + [204], [205, 206, 207, 208]
 NEXT = {"boot": "title", "connecting": "title_back", "title_back": "loading1", "loading1": "charselect",
-        "loading2": "world"}
+        "connecting2": "loading2", "loading2": "world"}
 LOOPS = ("title", "charselect", "world", "grey")
 CARD = (0.06, 0.10, 0.33, 0.22)                     # the character card, fractions of the window (x0, y0, x1, y1)
+BUSY, BUSY_GRABS = list(range(141, 152)), 12        # character select's first frames: spinners, no operator model
 
 
 class FakeGRB:
-    def __init__(self, frames, start="boot", ignore_a=0, ignore_click=0, unknown_menu=False, follows=True):
+    def __init__(self, frames, start="boot", ignore_a=0, ignore_click=0, unknown_menu=False, follows=True,
+                 busy=False, connect_after_click=False):
         self.cache = frames
         self.seq = {n: [i for i in range(a, b + 1) if i not in SKIP] for n, a, b in SEGMENTS}
+        self.seq["connecting2"] = self.seq["connecting"]
         self.state, self.n = start, 0
         self.ignore_a, self.ignore_click, self.unknown_menu = ignore_a, ignore_click, unknown_menu
         self.follows, self.pointer = follows, None          # where GRB thinks the pointer is
+        self.busy, self.connect_after_click, self.cs_grabs = busy, connect_after_click, 0
         self.grey = None
+
+    def is_busy(self):
+        return self.busy and self.state == "charselect" and self.cs_grabs <= BUSY_GRABS
 
     def on_card(self):
         return self.pointer is not None and CARD[0] <= self.pointer[0] <= CARD[2] and \
@@ -84,11 +94,11 @@ class FakeGRB:
 
     def click(self, fx, fy):
         self.point(fx, fy)                                  # the click lands where GRB's pointer is
-        if self.state == "charselect" and self.on_card():
+        if self.state == "charselect" and self.on_card() and not self.is_busy():
             if self.ignore_click:
                 self.ignore_click -= 1
                 return
-            self._go("loading2")
+            self._go("connecting2" if self.connect_after_click else "loading2")
 
     def grab(self):
         if self.state == "grey":
@@ -96,6 +106,10 @@ class FakeGRB:
                 w = self.frame(141)
                 self.grey = gd.Frame(w.w, w.h, bytes([60, 60, 60, 255]) * (w.w * w.h))
             return self.grey
+        if self.state == "charselect":
+            self.cs_grabs += 1
+            if self.is_busy():
+                return self.frame(BUSY[min(self.cs_grabs, len(BUSY)) - 1])
         seq = (HOVER if self.on_card() else PLAIN) if self.state == "charselect" else self.seq[self.state]
         f = self.frame(seq[self.n % len(seq)])
         self.n += 1
@@ -191,9 +205,11 @@ def main():
     want = {
         "happy": (world, {}, None, ok_all, [A, N], 1),
         "a_lost": (world, {"ignore_a": 1}, None, ok_all, [A, N, A, N], 1),
+        "busy": (world, {"busy": True}, None, ok_all, [A, N], 2),
+        "click_connecting": (world, {"connect_after_click": True}, None, ok_all, [A, N], 1),
         "click_lost": (world, {"ignore_click": 1}, None, ok_all, [A, N], 2),
-        "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 2),
-        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 2),
+        "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 4),
+        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 4),
         "late_loading": (world, {"start": "loading1"}, None,
                          [("pass-title", "already there"), ("connect", "already there"), ("load", "ok"),
                           ("character", "ok"), ("load-world", "ok"), ("settle", "ok")], [], 1),

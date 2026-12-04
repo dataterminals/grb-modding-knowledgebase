@@ -2421,6 +2421,7 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
     With out_dir, the first frame of every screen met (each change of state, "unknown" included) is
     saved as seen_NN_<state>.png, up to SEEN_MAX: one run gathers the reference frames it lacks."""
     log = [] if log is None else log
+    t_run = time.perf_counter()
     groups, refines = path.get("groups", {}), path.get("refines") or None
     popups = {rule["state"]: rule for rule in path.get("popups", [])}
     dismissed = {}
@@ -2538,15 +2539,17 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                         "frame": keep(f, "unexpected")})
             raise Abort(EXIT_NEG, f"step {sid}: screen is {c['state']!r}, expected {sorted(expect)}",
                         kind="unknown_screen", log=log)
-        tries, c2 = 1 + int(step.get("retries", 0)), c
+        tries, c2, sent = 1 + int(step.get("retries", 0)), c, []      # sent: each send's start, s into the run
         for attempt in range(tries):
             if attempt and not arrived(c2, expect):
                 # Press again only from a screen the step expects: a toggle key (Esc) pressed blind
                 # from somewhere else undoes what the last press did.
                 log.append({"step": sid, "result": "stopped: drifted", "state": c2["state"],
-                            "expected": sorted(expect | until), "scores": c2["scores"], "frame": keep(f, "drifted")})
+                            "expected": sorted(expect | until), "scores": c2["scores"], "attempts": attempt,
+                            "sent_s": sent, "frame": keep(f, "drifted")})
                 raise Abort(EXIT_NEG, f"step {sid}: screen is {c2['state']!r}, not one to press again from",
                             kind="did_not_arrive", log=log)
+            sent.append(round(time.perf_counter() - t_run, 1))
             send(step, sid, until, expect)
             if not until:
                 break
@@ -2555,11 +2558,13 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                 break
         if until and not arrived(c2, until):
             log.append({"step": sid, "result": "stopped: did not arrive", "state": c2["state"],
-                        "expected": sorted(until), "scores": c2["scores"], "frame": keep(f, "stuck")})
+                        "expected": sorted(until), "scores": c2["scores"], "attempts": len(sent), "sent_s": sent,
+                        "frame": keep(f, "stuck")})
             raise Abort(EXIT_NEG, f"step {sid}: still {c2['state']!r} after the action", kind="did_not_arrive",
                         log=log)
         log.append({"step": sid, "result": "ok", "from": c["state"], "to": c2["state"] if until else None,
-                    "attempts": attempt + 1, "frame": keep(f, sid)})
+                    "attempts": attempt + 1, "sent_s": sent, "at_s": round(time.perf_counter() - t_run, 1),
+                    "frame": keep(f, sid)})
     return log
 
 
@@ -3701,8 +3706,11 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         run_path(path, refs, lambda: next(screens), fake_keys, poll_s=0.0)
         ok("runner stops on an unrecognised screen", False)
     except Abort as e:
+        lg = e.extra["log"]
         ok("runner stops on an unrecognised screen", e.code == EXIT_NEG and e.kind == "did_not_arrive"
-           and [s["result"] for s in e.extra["log"]] == ["ok", "stopped: did not arrive"])
+           and [s["result"] for s in lg] == ["ok", "stopped: did not arrive"]
+           and (lg[0]["attempts"], len(lg[0]["sent_s"]), lg[1]["attempts"], len(lg[1]["sent_s"])) == (1, 1, 1, 1)
+           and "at_s" in lg[0])
 
     # hem metric on synthetic bursts
     roi, sample, bg = (100, 70, 120, 170), (140, 110, 40, 40), (100, 205, 120, 30)
@@ -5878,7 +5886,8 @@ def script_path(a, t, rd, steps, out):
         for s in plog:
             _step(steps, s["step"], s["result"] in ("ok", "already there", "popup dismissed",
                                                     "window closed during the key"), s.get("frame"),
-                  result=s["result"], state=s.get("state") or s.get("to"))
+                  result=s["result"], state=s.get("state") or s.get("to"),
+                  **{k: s[k] for k in ("attempts", "sent_s", "at_s") if k in s})
         if proc and user32.IsWindow(hwnd):
             kernel32.CloseHandle(proc)
             proc = None

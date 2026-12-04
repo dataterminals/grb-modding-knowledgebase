@@ -24,7 +24,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0). Live in daylight: 3 of 3 pad runs `moved` (3.92–9.51) | **verified** offline on the live frames, then live; pitch dark untested | §1.11, §1.12 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
-| Can a run get from the title to the world with nobody at the machine? | **Every piece, live; not yet in one run.** `await-game` hands over GRB's main window from a Steam launch (twice). Pad A passes the title (twice). GRB has a character select, which takes neither the pad nor keys without list focus and never sees our pointer's hover; **one gated left click on the card selects** (2026-12-04 08:05). Any other screen stops the run, neutral and unplugged. Replayed offline on the 04:28 record's frames and on S1a's screenshots | **verified live** in pieces; the whole path **verified offline** | §3.1, §3.3 |
+| Can a run get from the title to the world with nobody at the machine? | **Yes, live, once** (M3b, 2026-12-04 08:21–08:24): a Steam launch, `await-game` (44.5 s), then the path from the title to the world, exit 0, nobody touching; `prepare`, `kilt-motion` and `quit` then ran exit 0 on the same GRB. Pad A passes the title. GRB has a character select, which takes neither the pad nor keys without list focus and never sees our pointer's hover; **a gated left click on the card selects**, once its busy spinners are gone. Any other screen stops the run, neutral and unplugged. Replayed offline on the 04:28 record's frames and on S1a's screenshots | **verified live** (once end to end); **verified offline** | §3.1, §3.3 |
 | Can a run make sure the operator stands, in third person, camera behind, before driving? | **Yes, live, by a sprint.** In the world, HUD, light, the pad acting and the camera behind were all established live (2026-12-04). The crouch toggle never set the stance: neither B nor R3 changed it, though those presses ran while Steam Input still ate every button. She was crouched, and a sprint stood her up for good. `prepare` now stands her up that way by default: a 2 s walk, then a held sprint, checked on the minimap (§1.16). **That route ran live once** (2026-12-04 08:08, §3.3), from a standing start: exit 0, the sprint 1.65× the walk, then `kilt-motion` and `quit` exit 0 right after it. Third person isn't checked on that route (GRB's default). Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified live** on the sprint route; standing up from a crouch by sprint seen live once (05:12) | §1.14–§1.16, §3.3 |
 | Can we see every screen from the Steam launch to the world, and what gets past each? | **Ran once, live** (2026-12-04): 264 frames of Connect, the splash and GRB, and the presses in them; it saw the world at +130 s but was stopped by its STOP file, since another app came to the front before the 3 s hold. `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); the capture and the world reading **verified live** | §3.2, §1.15 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
@@ -52,7 +52,7 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | `run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G` | from GRB's title to the world on the virtual pad (§3.1): A at the title, nothing after. Saves each screen it meets (`seen_NN_<state>.png`); stops at neutral, unplugged, on any screen it doesn't know. **Not run live** | GRB's main window up and in front; ViGEmBus |
 | `record --run-dir D --granted G [--log-input] [--max-s 600]` | watches a launch done by hand, to build a path from (§3.2). It sends nothing and takes no focus. While GRB's or Ubisoft Connect's window is in front, it saves their windows' frames at ~3 Hz, half size, unchanged ones skipped; with another app in front, nothing. It stops at the world (HUD minimap held 3 s), the stop file `D/STOP`, or `--max-s`. `--log-input` adds what was pressed in those windows, scoped and redacted (§3.2). **Not run live** | nothing; the maintainer at the machine |
 | `await-game --run-dir D --granted G [--max-s 300]` | from a Steam launch until GRB's main window is up (§3.3), read-only: it sends nothing, takes no focus, never clicks Ubisoft Connect. A Connect screen other than its launch splash held 30 s stops it (`connect_screen`), Connect up 120 s stops it (`connect_stuck`); GRB's main window (not its splash) held two looks is ready, with `pid` and `hwnd` in the JSON. **Ran live twice, exit 0** (69.5 s and 38.5 s; Connect's splash recognized and let pass, §3.3) | GRB launching; nothing in front |
-| `run --script tools/paths/launch-to-world-pad.json --input pad --pid P --take-focus --run-dir D --granted G` | from GRB's title to the world (§3.3): pad A at the title; at character select one left click on the card, gated on character select and on GRB's window being under the point; nothing else. Screens from the 2026-12-04 record (`grb-launch-screens.json`). Replayed 10 of 10 on the record's frames (`tools/paths/replay_record.py`). `launch-to-charselect-pad.json` stops at character select instead, pressing nothing there (M3a). **Live in pieces** (§3.3): pad A passed the title twice, and one click on the card selected the character; not yet one run from the title to the world | GRB's main window (from `await-game`); ViGEmBus; Steam Input off for GRB |
+| `run --script tools/paths/launch-to-world-pad.json --input pad --pid P --take-focus --run-dir D --granted G` | from GRB's title to the world (§3.3): pad A at the title; at character select one left click on the card, gated on character select and on GRB's window being under the point; nothing else. Screens from the 2026-12-04 record (`grb-launch-screens.json`). Replayed 10 of 10 on the record's frames (`tools/paths/replay_record.py`). `launch-to-charselect-pad.json` stops at character select instead, pressing nothing there (M3a). **Ran live end to end once** (M3b, 2026-12-04 08:22–08:24, §3.3): exit 0, from the title to the world, nobody touching. Since then the click waits 5 s for character select's busy spinners and may repeat 3 times; each step's JSON has `attempts`, `sent_s` and `at_s` | GRB's main window (from `await-game`); ViGEmBus; Steam Input off for GRB |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
 | `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
@@ -1429,8 +1429,8 @@ window needs the maintainer's go, and a heads-up to the hub first.
 | --- | --- | --- | --- |
 | M1 | `prepare` stands her up with a sprint (§1.16) | **Done:** `16acb30`, selftest 30 + 1 skip, the speedometer replayed on D1–D3 and 05:12 | ~20 s, GRB in the world and her crouched: one `prepare` |
 | M2 | `await-game`: Steam launch to GRB's main window, read-only, Connect watched (above) | a fake desktop in the selftest (Connect's splash, a stuck Connect, a sign-in-sized window, the splash, the main window); a replay of this morning's window timeline | none of its own: it rides along with M3a, read-only. **Live twice, exit 0** (06:41, 07:01) |
-| M3 | path v2, title to world on the pad: A at the title (retries only while the title shows), the connecting dialog, loading, character select (i), loading, the world. **A 3 s pad settle after the plug before the first press**, since GRB takes a pad ~2 s after it is plugged (§1.15) | reference screens from the record's frames (title, connecting, loading, character select away from the card, the world); a replay against a fake GRB built from the record's frames (happy path, a lost A, a late start, an unknown popup, a stop at character select); S1a's replay kept | **M3a** (~3 min, mostly waiting): the hub launches; `await-game` and the path run to character select and stop there, saving it in pad mode (no press on it); the maintainer finishes by hand. **M3b** (~3 min): the full path, title to world. **Live in pieces, 07:00–08:10:** pad A at the title, character select read, and one click on the card selects (character select is a click now, below); not yet one run end to end |
-| M4 | `prepare` → `kilt-motion` → `quit`, back to back on the pad (each plugs its own pad and stands 3 s) | all built; check the handoffs and timings in one dry chain | ~1 min, right after M3b reaches the world. **Live, 08:08–08:10: all three exit 0** |
+| M3 | path v2, title to world on the pad: A at the title (retries only while the title shows), the connecting dialog, loading, character select (i), loading, the world. **A 3 s pad settle after the plug before the first press**, since GRB takes a pad ~2 s after it is plugged (§1.15) | reference screens from the record's frames (title, connecting, loading, character select away from the card, the world); a replay against a fake GRB built from the record's frames (happy path, a lost A, a late start, an unknown popup, a stop at character select); S1a's replay kept | **M3a** (~3 min, mostly waiting): the hub launches; `await-game` and the path run to character select and stop there, saving it in pad mode (no press on it); the maintainer finishes by hand. **M3b** (~3 min): the full path, title to world. **Live in pieces, 07:00–08:10:** pad A at the title, character select read, and one click on the card selects (character select is a click now, below). **M3b live, 08:22–08:24: title to world in one run, exit 0, nobody touching** |
+| M4 | `prepare` → `kilt-motion` → `quit`, back to back on the pad (each plugs its own pad and stands 3 s) | all built; check the handoffs and timings in one dry chain | ~1 min, right after M3b reaches the world. **Live twice, all three exit 0** (08:08–08:10; 08:28–08:30 right after M3b) |
 | M5 | the integrator's orchestrator: layer 1's launch, then M2–M4, then one report | the interface below | **the done run:** the maintainer says go, and touches nothing until the report |
 
 **The interface the orchestrator needs from layer 2.** Every command prints one contract-v1 JSON
@@ -1700,9 +1700,63 @@ review, above) is replaced, on the live evidence and the maintainer's observatio
 >   then the run stops).
 > - **S1a's replay:** 7 of 7.
 
-Next: **M3b**, one window with the whole path: `await-game`, then `launch-to-world-pad.json` from the
-title to the world, with nobody touching. M4 can ride along. Then **M5**, the integrator's
-orchestrator, with the interface above.
+**M3b and M4, live (2026-12-04, 08:21–08:30, SylDesk, vanilla install, Steam Input off for GRB).** The
+maintainer said "go for M3b, im ready" with GRB closed, then "Yes, run M4" once it was in the world. The
+hub launched through layer 1's watch (`--launch steam`, no kill). Nobody touched the machine during
+either run. Run dir `D:\GRB_Backups\harness-runs\20261204-082141_m3b`.
+
+| Time | Step | Result |
+| --- | --- | --- |
+| 08:21:53 | `await-game`, then the hub's launch | **exit 0, ready after 44.5 s** (pid 35616). Connect: blank, one unknown frame, its splash (19–20 s), gone at 25 s. GRB's splash at 27.5 s, not handed over; the main window at 44.5 s |
+| 08:22:37–08:24:26 | `launch-to-world-pad.json` | **exit 0, all six steps `ok`.** The title at 08:22:50; pad A; connecting at 08:22:53 (with dark frames between); the title back and loading at 08:23:14; character select at 08:23:23; loading at 08:24:00; the world at 08:24:19. The pad was unplugged at the end. The maintainer: "you got in game properly" |
+| 08:27:50–08:30:04 | `prepare`, `kilt-motion`, `quit` (M4, the same chain as 08:08) | **all three exit 0.** `prepare`: world, HUD, day, input (2.16), camera behind, the stance set by a sprint at 2.43× the walk (walk 1.83 px/s from one pair, sprint 4.44 px/s). `kilt-motion`: moved 3.41 (line 2.0), 180 frames (17 duplicates). `quit`: GRB exited 3.5 s after `WM_CLOSE` |
+
+The maintainer moved the mouse a little after the path had ended. The guard watches the mouse for the
+whole run and never tripped.
+
+**Character select starts busy, and the first click went into that.** Loading came 37 s after
+character select first showed, past the character step's 30 s timeout. After the 08:05 click it had come
+within 10 s (connecting at 3 s). So the step's first click most likely did nothing, and its one retry
+loaded the character.
+- Character select's first frame (`seen_10_charselect.png`) shows two spinners mid-screen and no
+  operator model. The three menu labels are already there, so it reads `charselect`.
+- In the 04:28 record, the spinners show for 3.7 s (frames 00141–00151, 90.3–93.7 s). The centre then
+  fills with the operator's model: the centre's median brightness goes from 1 to 33–41.
+- The first click came ~3 s after character select showed: two looks to arrive, two to settle, then
+  1.5 s.
+
+> **Verified (live):**
+> - **The whole launch path works from a Steam launch, with no input from anyone:** `await-game`, then
+>   `launch-to-world-pad.json` from the title to the world (M3b).
+> - **M4 works again on a fresh launch:** `prepare`, `kilt-motion`, `quit`, all exit 0.
+> - Between them, the steps of the unattended run all ran live, in two goes with one go between them.
+>   Only the orchestrator that runs them as one command is missing (M5).
+> - Character select shows busy spinners for its first seconds (frames, live and recorded).
+
+> **Inferred:** GRB ignores a click while character select is busy. The timing says so (above), but the
+> run JSON then didn't say how many clicks went out.
+
+**Fixed after the window (offline):**
+- **The character step** waits 5 s before its first click, then makes up to 3 more clicks, 17 s apart.
+  - Each click is gated as before: on character select, and on GRB's window being under the point.
+  - A click that lands may show the connecting dialog first (08:05), so the step takes `connecting` as
+    arrival too, and `load-world` expects `connecting` or `loading`.
+  - A click into the busy screen is harmless: GRB ignores it, and the retry clicks the same card.
+  - Gating on the spinners instead was weighed and left out. Their look turns with the animation, and
+    the model that replaces them changes with the operator's outfit, which the kilt tests change.
+- **A path step's JSON now says what happened:** `attempts`, `sent_s` (each send's start, in seconds
+  from the path's start) and `at_s` (arrival), in the log, `run.json` and stdout.
+
+> **Verified (offline):**
+> - **Selftest:** 33 passed, 1 skipped. The runner's check now covers `attempts` and `sent_s`.
+> - **`replay_record.py`:** 12 of 12 (~5.5 min). S1a's replay: 7 of 7. New cases:
+>   - `busy`: character select ignores clicks for its first 12 grabs, on the record's spinner
+>     frames, and the second click lands.
+>   - `click_connecting`: a landed click shows the connecting dialog before loading.
+>   - `click_dead` and `pointer_ignored` now stop after four clicks.
+
+Next: **M5**, the integrator's orchestrator, with the interface above: layer 1's launch, `await-game`,
+`launch-to-world-pad.json`, `prepare`, `kilt-motion`, `quit`, one report. Then the done run.
 
 **Not covered yet:**
 - **Night.** `prepare` flags night, and `--need-day` stops on it. Setting the time of day would mean

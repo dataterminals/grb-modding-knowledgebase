@@ -10487,3 +10487,24 @@ and no stop that leaves anything held.
   presses ran while Steam Input still ate every button. The sprint route doesn't need it.
 - **NOT PROVEN YET:** the whole path from the title to the world in one run (M3b), then the
   orchestrator (M5).
+
+**Then (live, 08:21–08:30): M3b and M4, from a Steam launch to GRB closed** (notes §3.3). The maintainer
+said "go for M3b, im ready", then "Yes, run M4". The hub launched through layer 1's watch. Run dir
+`D:\GRB_Backups\harness-runs\20261204-082141_m3b`.
+- **VERIFIED (live):**
+  - `await-game` exit 0 after 44.5 s. `launch-to-world-pad.json` exit 0, all six steps `ok`, from the
+    title to the world in 1 min 50 s, **with nobody touching**.
+  - `prepare` (the stance by a sprint, 2.43×), `kilt-motion` (moved 3.41) and `quit` (3.5 s): all
+    exit 0 on the same GRB.
+  - So every step of the unattended run has now run live, in two goes with one go between them. Only
+    M5, the orchestrator that runs them as one command, is left.
+  - Character select's first frames are busy: two spinners mid-screen and no operator model. In the
+    record that lasts 3.7 s.
+- **INFERRED:** GRB ignores a click while character select is busy. Loading came 37 s after
+  character select showed, past the first attempt's 30 s timeout; after the 08:05 click it came within
+  10 s. The first click went out ~3 s in.
+- **FIXED (offline):**
+  - The character step waits 5 s, then makes up to 4 clicks, 17 s apart, each gated as before.
+  - It takes the connecting dialog as arrival, and `load-world` expects connecting or loading.
+  - A path step's JSON now carries `attempts`, `sent_s` and `at_s`.
+  - The record replay models the busy start and a click that goes through connecting.

@@ -6,7 +6,7 @@
   "title": "'Press [key] to start' under the logo. Matched on the words, not the key glyph (it changes with the device) or the account name at the top left. It comes back for a few seconds after the connecting dialog, with 'You are now online', and moves on by itself: nothing is pressed then.",
   "connecting": "the CONNECTING dialog over the dimmed title (~10 s in the record). Nothing pressed: on the pad, B would most likely cancel it.",
   "loading": "a hint panel ending in 'NNN/NNN < > BROWSE HINTS'. Twice: before character select and after it.",
-  "charselect": "character select: the character card, empty NEW slots, Store, Ubisoft Connect, Options, FAQ, Log out, Quit to desktop; news tiles on the right. Matched on the static labels, never on the card (it shows the character's name). One click on the card (0.209, 0.159 of the window) loads the character. A popup beside the card (Select, Delete character) shows when a real mouse rests on the card, not for ours.",
+  "charselect": "character select: the character card, empty NEW slots, Store, Ubisoft Connect, Options, FAQ, Log out, Quit to desktop; news tiles on the right. Matched on the static labels, never on the card (it shows the character's name). One click on the card (0.209, 0.159 of the window) loads the character. A popup beside the card (Select, Delete character) shows when a real mouse rests on the card, not for ours. It first shows busy (two spinners in the middle, no operator model) for a few seconds; the labels read the same then.",
   "world": "the in-world HUD minimap (the minimap detector).",
   "anything else": "an unknown screen: terms after a patch, a news or rewards card, a lost connection, the Ubisoft overlay. The step waiting there times out and the run stops.",
   "charselect_hover": "character select with that popup: kept as a reference screen (it is still character select), not needed by the path."
@@ -63,19 +63,21 @@
     "charsel"
    ],
    "input": "mouse",
-   "send": "wait:1500 click:0.209,0.159",
+   "send": "wait:5000 click:0.209,0.159",
    "until": [
+    "connecting",
     "loading",
     "world"
    ],
-   "timeout_s": 30,
-   "retries": 1,
+   "timeout_s": 12,
+   "retries": 3,
    "stable": 2,
-   "note": "1.5 s for the menu to settle, then one click on the card, gated right before the button goes down on character select and on GRB's window being under the point (else click_blocked). Live 2026-12-04 08:05: the click selected; connecting, loading, the world. A retry clicks again only while character select still shows"
+   "note": "Character select first shows with two busy spinners mid-screen and the operator's model missing (3.7 s in the record); a click then is ignored (M3b, 2026-12-04 08:23: the first click, ~3 s in, did nothing, the retry loaded). So: 5 s for the menu to finish, then one click on the card, gated right before the button goes down on character select and on GRB's window being under the point (else click_blocked). Up to 3 more clicks, 17 s apart, each only while character select still shows. A click that lands goes to connecting (seen 08:05, ~7 s) or straight to loading"
   },
   {
    "id": "load-world",
    "expect": [
+    "connecting",
     "loading"
    ],
    "send": "wait:1000",
@@ -84,7 +86,7 @@
    ],
    "timeout_s": 300,
    "stable": 3,
-   "note": "no key. Record: loading 113.7-125.7 s, a fade, the world at 130 s. stable 3 keeps a fade from counting as arrival"
+   "note": "after the click: connecting (sometimes), then loading, then the world. Record: loading 113-130 s; 08:05: connecting 3 s after the click, loading at 10 s"
   },
   {
    "id": "settle",
