@@ -9684,6 +9684,16 @@ also reports each instance's `obj+0x180` gravity. **Correction:** the vanilla-pa
 0.653 is the held lower stance (about 79% of the rows), not the slot-3 pick, which is worth at
 most about 0.03.
 
+**Window W5 (live, 2026-12-04): GRB keeps simulating in the background.** This was vanilla, female
+operator, pid 56288, with two read-only `kilt --slots` reads of 60 s each.
+- **VERIFIED:** slot 0 changed on 588 of 599 ticks in BG and 581 in FG; slot 3 on 588 and 580.
+  The hem was live in both (step median 0.2 mm, s.d. 2.5 and 2.3 mm). The mean slot-0 → slot-3
+  distance per particle is the same in both: 4.8 vs 4.5 mm median, 14.5 vs 16.2 mm p90.
+- **VERIFIED:** BG alone had a few glitch ticks, with per-particle maxima up to 1.59 m (FG: 32 mm).
+- **VERIFIED:** the ratio was 0.944 in BG and 0.921 in FG, a stance difference.
+- **INFERRED:** the glitches are reads landing while the solver rewrites its buffers.
+- `slots` gained its `changed_ticks` counters for this window (commit `88401cd`).
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1

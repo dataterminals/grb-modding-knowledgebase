@@ -621,6 +621,46 @@ the drive's `run.json` phases, and its 180 frames), had three surprises and one 
 >   whose slot 0 passes the shape check. `--no-early-stop` scans everything. `--anchors`,
 >   `--wlane`, `--geometric` and `--all-buffers` always do.
 
+## Window W5: GRB in the background vs in front (2026-12-04)
+
+The window was granted through the hub ("Yes, schedule W"), vanilla install, female operator
+standing in the world, pid 56288. Two read-only `kilt --slots` reads of 60 s each:
+- **BG:** GRB behind the maintainer's window, the PC in light use;
+- **FG:** GRB in front, hands off.
+
+Nothing was sent to GRB. The run files are `live-2026-12-04\W5-bg` and `W5-fg` in the session
+notes folder. `slots` now counts the ticks on which slot 0 (the sim) and slot 3 (the animated
+target) change. A paused game loop would freeze both; a resting sim freezes only slot 0.
+
+> **Verified (live):**
+>
+> | | BG | FG |
+> | --- | --- | --- |
+> | Locate | 16.3 s, `vtable:slot0` | 49.5 s, `vtable:slot0` |
+> | Valid samples | 598/600 | 600/600 |
+> | Slot 0 changed on | 588/599 ticks | 581/599 ticks |
+> | Slot 3 changed on | 588/599 ticks | 580/599 ticks |
+> | Hem Z median, s.d. | 0.5015 m, 2.5 mm | 0.5098 m, 2.3 mm |
+> | Hem step median | 0.2 mm | 0.2 mm |
+> | Waist Z median, s.d. | 1.0551 m, 3.4 mm | 1.0492 m, 8.9 mm |
+> | Ratio median (p10–p90) | 0.944 (0.938–0.951) | 0.921 (0.890–0.932) |
+> | Mean slot 0 → slot 3 per particle, p50 / p90 / max | 4.8 / 14.5 / 31.9 mm | 4.5 / 16.2 / 32.0 mm |
+> | Largest slot 0 → slot 3 per particle | up to 1.59 m (a few glitch ticks) | 32 mm |
+>
+> - **GRB keeps simulating in the background.** Both slots change on nearly every tick, at the
+>   same rate as in front, and the hem stays live.
+> - The ratio difference comes from the stance (waist and hem heights), not the cloth.
+> - FG's height bands rise cleanly from 0.8 mm at the waist to 19 mm at the hem: the pinned
+>   profile, standing.
+>
+> **Inferred, not verified:**
+> - BG's glitch ticks are reads landing while the solver rewrites its buffers, like the
+>   single-frame waist spikes seen before. In the background they hit slots 1 and 3 as well.
+> - The slower FG locate is contention from GRB rendering at full rate in front.
+>
+> **Consequence for the tool:** the per-particle maximum is fragile against single glitch ticks.
+> A percentile over time would be the sturdier statistic.
+
 ## What holds the hem? (offline, 2026-12-04)
 
 S1 showed that gravity +10 reaches the kilt's cloth instance, and the hem still hangs. This section
