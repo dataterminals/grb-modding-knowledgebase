@@ -9584,6 +9584,38 @@ cloths together (768 MB cap, 45 s).
   its gravity reaches the instance. The next question is what pins the hem, and that's for a
   cloth test, not the probe.
 
+**Follow-up (offline, 2026-12-04): what holds the hem.** This used the two windows' run files,
+the kilt cloths from the lane 2A backups, and ATK's `Read` methods (decompiled). No game reads.
+- **VERIFIED (run files):** the female LOD0 particles track a target, whatever gravity does.
+  - The instance's slot 3 (V entries) sits 0.7–14 mm from slot 0, the sim positions. Slot 1 is
+    within 1 mm, most likely the previous frame.
+  - For 16 particles (rest Z 0.50–0.99, two in the hem set), the slot 0 − slot 3 offset vectors
+    match between vanilla (−10) and S1 (+10) to 0.2–1.6 mm, and in Z to under 0.6 mm. The
+    particles themselves moved 2–5 cm between the poses.
+  - In the same stance, the S1 hem sits 2 mm *lower* than vanilla's (0.4941 m against 0.4963 m).
+- **VERIFIED (bytes):** each body's per-vertex data. §4529 `bool[6]`; §4531 holds one channel per
+  enabled kind, equal to the preset's §4445; §4532 holds ATK `SIMDF8` quantizers (value = byte ×
+  Scale + Offset).
+  - Female LOD0: kind 0 = **0 on all 262 particles** (degenerate Scale 2^20), and kind 2 runs
+    1.0 → 0.02 from waist to hem.
+  - Female LOD1: kind 0 runs 0 → 0.99, kind 2 1.0 → 0.02.
+  - Male LOD0 and LOD1: kind 0 only, 0.99 → 0.
+  - §4357 +26 is the scalar that kind 2 paints. Male: 0.01.
+  - §4356 turns on the MaxDistance, Blend and BackStop constraints.
+  - ATK's §4357 field order fits GRB only through about +34.
+- **INFERRED:** the kinds follow ATK's paint order (MaxDistance, BackStop, GravityScale, …). Then
+  the simulated female LOD0 kilt is pinned by MaxDistance 0 on every particle. That is the leading
+  cause. A per-vertex GravityScale (0.02 at the hem) adds to it, but can't be the only cause: a
+  particle with 0.67 didn't respond either.
+- **Never tested:** July's "MaxDistance → 255" null edited the bare pre-package arrays, never the
+  in-body per-vertex data.
+- **Next:**
+  - Memory reads R1–R3: full-buffer slot 0 vs slot 3 under motion; every cloth instance and its
+    w lanes; a male operator, to correlate freedom with kind 0.
+  - Then cloth test T1: gravity +10, kind 0 freed and kind 2 set to 1.0.
+
+  Details are in `meta/notes-harness-memory.md`, under "What holds the hem?".
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1

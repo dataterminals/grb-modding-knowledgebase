@@ -540,6 +540,118 @@ The run file is `live-2026-12-04\S1-asset\layer3\memprobe_asset.json`.
 > **Still open:**
 > - Whether the solver steps with `obj+0x180`. If it does, what holds the hem.
 
+## What holds the hem? (offline, 2026-12-04)
+
+S1 showed that gravity +10 reaches the kilt's cloth instance, and the hem still hangs. This section
+is offline only. It draws on:
+- the vanilla and S1 run files already captured;
+- the kilt cloth files from the lane 2A backups;
+- ATK's own `Read` methods (decompiled with `ilspycmd -t`).
+
+Nothing new was read from the game.
+
+### The live evidence: the female LOD0 particles track a target, whatever gravity does
+
+The `--instance` dumps of both windows hold 0x100 bytes (16 particles) at each of the instance's
+five buffer slots. The 16 particles span rest Z 0.50–0.99 m; particles 0 and 1 belong to the hem
+set.
+
+> **Verified (both run files):**
+> - **Slot 1** equals slot 0 to under 1 mm: most likely the previous frame's positions.
+> - **Slot 3** (V entries) sits 0.7–14 mm from slot 0. The gap grows toward the hem and is
+>   mostly horizontal.
+> - **Slots 2 and 4** hold positions 0.7–1.2 m away: another frame, not decoded.
+> - **Between vanilla (gravity −10) and S1 (+10), the slot 0 − slot 3 offset vectors are the same
+>   to 0.2–1.6 mm per particle, and their Z to under 0.6 mm.** The particles themselves moved
+>   2–5 cm between the two captures, because the poses differ.
+>   - Particle 0, rest Z 0.500, is a hem particle. Its offset Z is −1.6 mm in both launches.
+> - **The hem doesn't move either.** In the same stance (vanilla A1: waist 1.0551 m, hem
+>   0.4963 m; S1: waist 1.0548 m, hem 0.4941 m), the S1 hem is 2 mm *lower*.
+>   - Across all standing captures the hem sits at 0.49–0.50 m, however high the waist is.
+>
+> **Inferred:**
+> - Slot 3 is the skinned (animated) target of each particle.
+> - The female LOD0 kilt follows that target within about 1.5 cm, so gravity of either sign has no
+>   visible say.
+> - The residual offset, growing toward the legs, looks like collision against the body
+>   primitives (`UseCollisionAgainstPrimitive` = 1).
+
+### The cloth file: per-vertex data in the body, decoded
+
+Each body's §4529 `ClothPerVertexDataDefinition` is ATK's `bool[6] UsePerVertexProperties`. The
+data sits in §4531: one 272-byte channel per enabled kind, in kind order, identical to the
+preset's §4445 copies. §4532 holds one `{i32 blocks, SIMDF8}` per kind. ATK's `SIMDF8` is
+`(Scale, Offset, MagicValue)`: value = byte × Scale + Offset, and MagicValue is 254.5 × Scale +
+Offset.
+
+> **Verified (bytes):**
+>
+> | Cloth | Kinds on | Kind 0 (waist → hem) | Kind 2 (waist → hem) | §4357 +26 (copy 1, copy 2) |
+> | --- | --- | --- | --- | --- |
+> | female LOD0 (simulated up close) | 0, 2 | **0 for all 262**, Scale 2^20 (degenerate) | 1.0 → 0.02 | 1.0082, 0.02 |
+> | female LOD1 | 0, 2 | 0 → 0.99 | 1.0 → 0.02 | 1.0161, 0.02 |
+> | male LOD0 | 0 | 0.99 → 0 | not present | 0.01, 0.01 |
+> | male LOD1 | 0 | 1.0 → 0 | not present | 0.01, 0.01 |
+>
+> - §4357 +26 is the scalar that kind 2 paints: copy 1 holds kind 2's maximum, copy 2 its Offset.
+>   The live instance holds copy 1's value at `obj+0xBC`.
+> - §4356 `ClothDefinition` (ATK's field order): BackStop, MaxDistance and Blend constraints are
+>   all on, as are wind and collision against primitives.
+> - ATK's §4357 field order only fits GRB's bytes through about +34: gravity +2, Damping +14 =
+>   0.5, SkinWidth +30 = 0.01. Past that, the values make no sense under ATK's order, so GRB's
+>   layout diverges there.
+> - The 6·V bytes just before each package (before its `i32` length) hold only 0 and 255. The KB
+>   calls them the bare paint arrays (docs/11). Their positional match to the particles is weak,
+>   as docs/11 notes.
+>
+> **Inferred:** the six kinds follow ATK's `MotionSoftBodyLOD` paint order: MaxDistance,
+> BackStop, GravityScale, Damping, SkinWidth, Friction. That would make kind 0 **MaxDistance**
+> and kind 2 **GravityScale**.
+> - The female LOD0 kilt would then have MaxDistance 0 on every particle, pinned to its skinned
+>   pose. That is the live behaviour.
+> - Its hem would also carry a gravity scale of 0.02.
+> - Female LOD1 would have the classic shape (pinned waist, free hem).
+> - The male cloths have no per-vertex gravity scale. If §4357 +26 is the scalar GravityScale,
+>   theirs is 0.01.
+
+### The candidates, ranked
+
+| # | Candidate | Evidence | Status |
+| --- | --- | --- | --- |
+| 1 | **MaxDistance 0 everywhere** (per-vertex kind 0, female LOD0) | Live: gravity-invariant tracking of slot 3. File: kind 0 = 0 on all 262 particles, in this LOD only. | **Leading**. "Pinned" is verified; that kind 0 is MaxDistance is inferred. |
+| 2 | **Per-vertex gravity scale** (kind 2, female: 0.02 at the hem) | Shaped like a scale, but particle 0 carries 0.67 and still didn't respond. | Can't be the only cause. Matters once 1 is freed. |
+| 3 | **Inverse mass** (w lanes) | w = 0 in the rest pose and in slots 0/1/3, both launches. If w were inverse mass, 0 would mean kinematic. The male rest file's w = −1 says it's a flag there. | Open. A memory read settles what w means. |
+| 4 | **Solver gravity elsewhere** (`obj+0x180` a copy) | Can't be seen on a pinned cloth. | Moot until a cloth is free. |
+| 5 | **Damping** (§4357 +14 = 0.5) | Damping slows motion; it doesn't hold a hem against 20 m/s² for 40 s. | Unlikely. |
+
+July's "MaxDistance → 255" null (research log, 2026-07-03) edited the **bare** pre-package
+arrays. The in-body per-vertex data (§4531 and the preset's §4445, quantizers in §4532/§4444)
+has **never been edited**.
+
+### What a read could settle, and what needs a cloth edit
+
+Memory reads (read-only, a vanilla window, the maintainer moving):
+- **R1: full-buffer tracking.** Read slots 0, 1 and 3 of the female LOD0 instance (262
+  particles, about 13 KB per sample) at 10–20 Hz while the character walks, turns and stops. Take
+  each particle's maximum |slot 0 − slot 3|.
+  - **Pinned:** everything stays within about 1.5 cm, with no lag or overshoot on stopping.
+  - **Free:** a hem free to swing shows several centimetres, then settles.
+  - Needs a small `slots` mode in `grb_memprobe.py`.
+- **R2: every cloth instance.** The same read for all ten simulated cloths of a launch, plus
+  their w lanes. A cloth that visibly swings is the positive control. If its w ≠ 0, w is
+  inverse mass.
+- **R3: a male operator in the vanilla kilt.** Male LOD0's kind 0 runs 0.99 → 0 with height.
+  Correlate each particle's |slot 0 − slot 3| with its kind 0 value. That maps kind 0 to freedom
+  read-only, the cleanest test of "kind 0 = MaxDistance" without editing anything.
+
+A cloth edit (lane 2A, a launch through the hub):
+- **T1: the decisive one.** Female kilt, gravity +10, with **kind 0 freed** (§4531 channel 0 and
+  §4445 #0 → 255, quantizer §4532/§4444 entry 0 → Scale 1/255, Offset 0) **and kind 2 set to
+  1.0**, in both patch forges like S1.
+  - Prediction if both inferences hold: the hem rides up (ratio well below 1).
+  - Freeing only kind 0 would leave the hem with 2% of gravity, if kind 2 is GravityScale.
+  - `asset --instance` confirms the load, and `kilt` reads the hem.
+
 ## What's left
 
 - [x] **Step 6:** relaunch check. Done on the second launch (see above).
@@ -555,5 +667,6 @@ The run file is `live-2026-12-04\S1-asset\layer3\memprobe_asset.json`.
 - [x] **Which data loaded** (see the section above). Vanilla: the package is resident, 0 bytes
       differ, and the instance holds (0, 0, −10). S1 (2026-12-04): the package is our copy and the
       instance holds (0, 0, +10), yet the hem hangs. That's the third case.
-- [ ] What holds the hem under +10 gravity: constraints (MaxDistance, skinning), or a solver
-      gravity elsewhere. Needs a test of its own; it is not a probe question.
+- [ ] What holds the hem under +10 gravity. The offline analysis is done (see above). The female
+      LOD0 kilt is pinned to its target, and the leading cause is per-vertex kind 0 = 0
+      (MaxDistance, inferred). Next: R1–R3 (memory reads), then T1 (a cloth edit).
