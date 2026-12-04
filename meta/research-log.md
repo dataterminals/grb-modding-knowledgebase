@@ -10876,3 +10876,46 @@ verdict `hangs-normally`. From GRB closed to the report, nobody touched the mach
 - **CHANGED (offline):** the character step points onto the card and wiggles 4 px relatively before
   the click. Mouse steps may send relative moves of up to 20 px. Each click's gate frame is kept.
   The record replay models the gamepad mode. A re-pin is needed.
+
+**Then (live, 10:31–10:35): S1a-pad, stopped by the maintainer's touch** (notes §3.3). The put-in, the
+launch, `await-game` and the path ran; `prepare` stopped on `real_input` ("i touched the mouse"). The
+take-out and the end checks then passed: vanilla, in sync, the run unjudged.
+- **VERIFIED (frames):** the character step's kept gate frames. At the first click (~7 s into
+  character select) a loading spinner still turns mid-screen. At the second (~25 s) there is none, the
+  card's hover popup shows, and the click loads. Character select stays busy longer than the record's
+  3.7 s.
+- **FIXED (offline):** `prepare`'s `run.json` had no abort details. `burst()`'s input thread dropped
+  them; now it keeps them, `prepare` and `kilt-motion` re-raise with them, and each real event the
+  guard records has an `epoch`. Selftest 39 + 1 skip.
+- **Then the rerun (10:41)** stopped in the path's character step on `real_input`: the maintainer
+  ("Yes, that was me"). The path's `run.json` had kept the trip: two injected `vk` 176 (Media Next
+  Track) events without our mark. Trip records now also carry `flags`, `extra` (the sender's mark) and,
+  for mouse events, `from_ours_px`.
+
+**Then (offline): a background route, designed** (notes §3.4). The maintainer wants runs on SylDesk
+while they keep working. The design:
+- GRB stays behind their windows. Focus is borrowed only for two short blips (pad A at the title, the
+  click at character select), each waiting for a 2 s gap in their input and giving focus and the
+  pointer back.
+- During a blip, real input is swallowed (bounded to 3 s, decision D1) and aborts the blip, which
+  retries at the next gap. Nothing is ever pressed into their window.
+- No driving in the world: layer 3 measures the standing hem with GRB in the background.
+- Captures come through `printwindow`, which reads GRB's own surface.
+- **INFERRED, until window W** (7 short checks): that `printwindow` reads a covered GRB; that focus
+  round-trips cleanly; that GRB registers a pad plugged while it's unfocused and takes a 1 s blip's A;
+  that the cloth simulates the same behind other windows (GRB drops to 20 fps there). Nothing is built
+  yet.
+
+**Then (live, 11:03–11:24): window W, the background route's no-code half** (notes §3.4). The
+maintainer kept working; GRB 56288 was launched by the hub.
+- **VERIFIED (live):**
+  - `printwindow` and `wgc` read GRB through a window covering it (`dxgi` saw the cover); this was
+    `wgc`'s first live run.
+  - Focus round-trips: 5 of 5, under 0.08 s each way.
+  - **Behind the maintainer's window the cloth simulates as in front:** layer 3 saw 588 vs 581 of
+    599 ticks change, ratios 0.944 vs 0.921. GRB didn't pause and kept rendering.
+  - `WM_CLOSE` quits a background GRB (7.0 s).
+  - The click at character select took 2 attempts again: a spinner at the first, the card's popup at
+    the second.
+- **So the background route holds.** Still to build and check: the blips (W3, W4, W6), and a click
+  gated on the popup.

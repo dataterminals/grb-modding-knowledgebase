@@ -272,6 +272,22 @@ DEADLINE_S = 100.0                   # input stops by itself before a caller's 1
 HELD_DIR = os.environ.get("GRB_DRIVE_HELD_DIR") or tempfile.gettempdir()   # grb_drive_held_<pid>.json
 
 
+def _key_trip(kind, wp, k):
+    """A guard trip's record of a key event: what, which key, and how it was sent (flags: 0x10 injected,
+    0x80 up; extra: the sender's mark, ours being MARK), so a trip explains itself without asking anyone."""
+    return {"kind": kind, "vk": int(k.vkCode), "sc": int(k.scanCode), "msg": int(wp), "flags": int(k.flags),
+            "extra": int(k.dwExtraInfo or 0)}
+
+
+def _mouse_trip(kind, wp, m, last_ours=None):
+    """A guard trip's record of a mouse event: what, where, how it was sent (flags: 0x01 injected), the
+    sender's mark, and how far it was from where our own last marked mouse event was (px; None before any)."""
+    x, y = int(m.pt.x), int(m.pt.y)
+    d = None if last_ours is None else round(math.hypot(x - last_ours[0], y - last_ours[1]), 1)
+    return {"kind": kind, "msg": int(wp), "pt": [x, y], "flags": int(m.flags), "extra": int(m.dwExtraInfo or 0),
+            "from_ours_px": d}
+
+
 class Abort(Exception):
     """A clean stop: a contract exit code, a reason, and a kind (real_input, focus_lost, ...)."""
 
@@ -963,6 +979,7 @@ class Guard:
         self.ours_kb = self.ours_ms = 0
         self.seen_real = self.jitter = self.stale_ups = self.rehooks = 0
         self.last_real = 0.0
+        self.last_ours_pt = None              # where our own last marked mouse event was (a trip says how far off)
         self.ok = False
         self._tid = None
         self._ready = threading.Event()
@@ -1014,7 +1031,7 @@ class Guard:
     def _trip(self, ev):
         self.seen_real += 1
         if len(self.real) < self.MAX_KEEP:                            # a long run of mouse moves stays small
-            self.real.append(ev)
+            self.real.append(dict(ev, epoch=round(time.time(), 3)))    # when: the harness lines up by epoch
 
     def _kb(self, n, wp, lp):
         if n >= 0:
@@ -1034,8 +1051,7 @@ class Guard:
                 else:
                     self.other += 1
                     if self.foreign:
-                        self._trip({"kind": "key-injected", "vk": k.vkCode, "sc": k.scanCode, "msg": int(wp),
-                                    "extra": int(k.dwExtraInfo or 0)})
+                        self._trip(_key_trip("key-injected", wp, k))
             else:
                 self.last_real = time.perf_counter()
                 if up and k.vkCode not in self._downs:
@@ -1043,7 +1059,7 @@ class Guard:
                 else:
                     if not up:
                         self._downs.add(k.vkCode)
-                    self._trip({"kind": "key", "vk": k.vkCode, "sc": k.scanCode, "msg": int(wp)})
+                    self._trip(_key_trip("key", wp, k))
         return user32.CallNextHookEx(None, n, wp, lp)
 
     def _ms(self, n, wp, lp):
@@ -1062,20 +1078,21 @@ class Guard:
                 if m.dwExtraInfo == MARK:
                     self.ours += 1
                     self.ours_ms += 1
+                    self.last_ours_pt = (m.pt.x, m.pt.y)
                 else:
                     self.other += 1
                     if self.foreign and not move:
-                        self._trip({"kind": "mouse-injected", "msg": int(wp), "extra": int(m.dwExtraInfo or 0)})
+                        self._trip(_mouse_trip("mouse-injected", wp, m, self.last_ours_pt))
             elif move:
                 now = self.last_real = time.perf_counter()
                 self._moves = [t for t in self._moves[-16:] if now - t < self.MOVE_WINDOW_S] + [now]
                 if len(self._moves) >= self.MOVE_TRIP:
-                    self._trip({"kind": "mouse", "msg": int(wp), "pt": [m.pt.x, m.pt.y]})
+                    self._trip(_mouse_trip("mouse", wp, m, self.last_ours_pt))
                 else:
                     self.jitter += 1
             else:
                 self.last_real = time.perf_counter()
-                self._trip({"kind": "mouse", "msg": int(wp), "pt": [m.pt.x, m.pt.y]})
+                self._trip(_mouse_trip("mouse", wp, m, self.last_ours_pt))
         return user32.CallNextHookEx(None, n, wp, lp)
 
     def pad_moved(self):
@@ -3392,8 +3409,9 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
         def work():
             try:
                 keys.run(ops)
-            except Abort as e:
-                err.update(code=e.code, reason=e.reason, kind=e.kind)
+            except Abort as e:                   # its details too: for real_input, the guard's events
+                err.update(code=e.code, reason=e.reason, kind=e.kind,
+                           extra={k: v for k, v in e.extra.items() if k != "log"})
             except BaseException as e:  # noqa: BLE001 - reported in the JSON
                 err.update(code=EXIT_INTERNAL, reason=repr(e), kind="internal")
             finally:
@@ -3450,6 +3468,16 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
 
 
 GATE_AGE_S = 0.35                    # a gate's frame is at most this old (frames come every --interval-ms)
+
+
+def _abort_from(err, real=None):
+    """burst()'s input error as an Abort that keeps its details (cmd_run puts them in run.json as
+    abort_detail). `real`, the guard's own record of the first real events, fills in when the error carries
+    none (live 2026-12-04 10:35: prepare's real_input reached run.json with no events at all)."""
+    extra = dict(err.get("extra") or {})
+    if real and not extra.get("real"):
+        extra["real"] = real
+    return Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"), **extra)
 
 
 def phase_of(t_ms, log):
@@ -4669,6 +4697,32 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
             if self.fail_at and self.i >= self.fail_at:
                 raise RuntimeError("stub grab failed")
             return Frame(2, 2, bytes(16), time.perf_counter())
+    class _TripGuard:                              # a guard that has already seen a real hand on the mouse
+        tripped, alive, mouse, ours_kb, ours_ms = True, True, True, 0, 0
+        real = [{"kind": "mouse", "msg": 512, "pt": [10, 20], "epoch": 1.0}]
+
+        def pad_moved(self):
+            return False
+
+        def stop(self):
+            pass
+    _tf, _tl, terr, treal = burst(_Grab(), 8, 20, parse_seq(["W:60"]), {"hwnd": None}, True, guard=_TripGuard())
+    ta = _abort_from(terr, treal)
+    tb = _abort_from({"code": EXIT_NEG, "reason": "x", "kind": "real_input"}, [{"kind": "key"}])
+    trips = None
+    if IS_WIN:                                     # a trip's record: flags, the sender's mark, how far from ours
+        ms = MSLLHOOKSTRUCT()
+        ms.pt.x, ms.pt.y = 503, 257
+        trips = [_mouse_trip("mouse", 0x0200, ms, (499, 257)),
+                 _key_trip("key-injected", 0x0100, KBDLLHOOKSTRUCT(176, 0, 0x10, 0, 0))]
+    ok("abort details: a burst's real_input keeps the guard's events (device, position, time) for run.json, and "
+       "the guard's own record fills in when the error carries none (prepare's 10:35 abort had none); a trip "
+       "records flags, the sender's mark and how far a mouse event was from our last point",
+       terr.get("kind") == "real_input" and ta.kind == "real_input" and ta.extra.get("real") == _TripGuard.real
+       and tb.extra.get("real") == [{"kind": "key"}]
+       and (trips is None or (trips[0]["from_ours_px"] == 4.0 and trips[0]["pt"] == [503, 257]
+                              and trips[1]["vk"] == 176 and trips[1]["flags"] == 0x10 and trips[1]["extra"] == 0)),
+       err=terr, extra=ta.extra, trips=trips)
     dseq = parse_seq(["#a wait:120 #b W:60 #c wait:80"])
     w0 = time.time()
     fr, dlog, derr, _r = burst(_Grab(), 20, 20, dseq, {"hwnd": None}, True)
@@ -5717,7 +5771,7 @@ def script_kilt_motion(a, t, rd, steps, out):
     _step(steps, "motion", not err, shot, frames=len(frames), frames_dir=mdir,
           duplicate_frames=sum(1 for f in frames if f.dup), aborted=err.get("reason") if err else None)
     if err:
-        raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
+        raise _abort_from(err, real)
     if a.min_motion > 0:
         # sent is not moved: GRB ignored injected keys in 4 of 6 live runs (notes §5); judge only a run that moved
         sample = _motion_sample_pad if pad_mode else motion_sample
@@ -5799,8 +5853,8 @@ def _prepare_burst(name, ops, g, a, t, guard, pad, pdir, steps, end=None):
     if left is not None and left <= 0:
         raise Abort(EXIT_NEG, "input deadline reached (--deadline-s) between prepare's moves", kind="deadline")
     ilog = []
-    frames, ilog, err, _real = burst(g, n, a.interval_ms, ops, t, False, None, a.scale, guard, left,
-                                     input_log=ilog, pad=pad, keep_guard=True, gate=_world_gate)
+    frames, ilog, err, real = burst(g, n, a.interval_ms, ops, t, False, None, a.scale, guard, left,
+                                    input_log=ilog, pad=pad, keep_guard=True, gate=_world_gate)
     recs = _save_frames(frames, os.path.join(pdir, name), ilog)
     try:                                          # each frame's time and phase, beside the frames
         with open(os.path.join(pdir, name, "frames.json"), "w", encoding="utf-8") as fh:
@@ -5809,7 +5863,7 @@ def _prepare_burst(name, ops, g, a, t, guard, pad, pdir, steps, end=None):
         pass
     if err:
         _step(steps, name, False, None, aborted=err.get("reason"))
-        raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
+        raise _abort_from(err, real)
     return frames, recs, ilog
 
 
