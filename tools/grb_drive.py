@@ -719,11 +719,20 @@ def take_focus(hwnd, timeout=1.5):
     return False
 
 
-def wait_focus(hwnd, seconds):
+def wait_focus(hwnd, seconds, take=False):
+    """Wait for hwnd to be in front. With take (--take-focus), bring it forward as soon as nobody has used
+    the keyboard or mouse for IDLE_BEFORE_TAKE_S, at any point of the wait, not only at its start: live on
+    2026-12-04 the maintainer was still busy when a run began, and it waited a minute for a click instead."""
     end = time.perf_counter() + seconds
+    next_try = 0.0
     while time.perf_counter() < end:
         if foreground() == hwnd:
             return True
+        now = time.perf_counter()
+        if take and now >= next_try and idle_s() >= IDLE_BEFORE_TAKE_S:
+            next_try = now + 1.0
+            if take_focus(hwnd):
+                return True
         time.sleep(0.05)
     return foreground() == hwnd
 
@@ -1516,7 +1525,7 @@ def acquire(target, wait_s=15.0, take=True, guard_mouse=True):
         got = foreground() == hwnd
         if not got and take and idle_s() >= IDLE_BEFORE_TAKE_S:
             got = take_focus(hwnd)
-        if not got and not wait_focus(hwnd, wait_s):
+        if not got and not wait_focus(hwnd, wait_s, take=take):
             raise Abort(EXIT_REFUSED, "target window never came to the front (click GRB to start); nothing was "
                         "sent", kind="not_in_front", foreground=_brief(foreground()), idle_s=round(idle_s(), 1))
         if not guard.settle(QUIET_S, wait_s, since=time.perf_counter()):
