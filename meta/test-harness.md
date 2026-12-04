@@ -416,9 +416,10 @@ changes:
 >     PrintWindow capture.
 >   - `select-reads`: the same with `--no-minimap` gives `select?`, then `world?` by `stream`.
 >   - `select-band`: an eased load in the band stays `select?`, never killed.
-> - The last full round passed all but `load-hang`. That test's stand-in now eases inside the band,
->   so it is `select?` by design; the band is now emptied for it. The rerun waits for GRB to be
->   closed.
+> - The first full round passed all but `load-hang`. That test's stand-in now eases inside the band,
+>   so it is `select?` by design; the band is now emptied for it.
+> - **The full `--selftest` after that fix: 105 checks, all passing** (SylDesk, 2026-12-04
+>   08:11–08:12, with GRB closed, per the hub).
 >
 > **Updated after S1's click-through (2026-12-04):** the full `--selftest` has **98 checks**, all
 > passing; `--no-windows` is still 67, and the orchestrator's 354. There are three new stand-ins

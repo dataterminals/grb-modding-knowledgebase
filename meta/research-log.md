@@ -10405,7 +10405,12 @@ nothing touched the install or launched the game.
   - That round ran while GRB (pid 40720, M3a's) was still up. I hadn't checked first; the hub was
     told. The stand-ins are off-screen Python windows, followed, captured and killed by their own
     pids, so nothing reached GRB.
-  - The rerun waits for GRB to be closed.
+  - **The rerun, with GRB closed (08:11–08:12, after the hub's all-clear): 105/105.** The new jobs
+    gave these phases:
+    - `select-world`: `select?` +8.9 s, then `world` by minimap +11.5 s;
+    - `select-reads`: `select?` +8.9 s, then `world?` by stream +15.8 s;
+    - `select-band`: still `select?` at the 12-s limit, not killed;
+    - `load-hang`: still a `load-timeout` kill.
 
 ### What changed (layer 1)
 - **The world by its HUD minimap.**
