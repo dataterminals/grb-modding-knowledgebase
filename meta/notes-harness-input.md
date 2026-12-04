@@ -2505,6 +2505,37 @@ instead of `"press_on": ["charselect_hover"]`.
   window, the cursor check, the zero-move test, `warp_ok`, the blip's switch-off, the cap.
 - **Not yet:** any live run. It waits for the maintainer's go.
 
+**The character-select retest (live, 2026-12-04, ~13:51, SylDesk, on `08fae9b`).** The maintainer said "Yes,
+hands off" in this session. Same parked GRB (pid 45348); the probe script as before, with the committed
+path's character step (`press_when charsel_loaded`) set to **one** click (`retries` 0), then `load-world`
+and `settle`. Run dir `D:\GRB_Backups\harness-runs\20261204-retest-gate`.
+
+| What | Result |
+| --- | --- |
+| the gate | passed at once: loaded (cyan 0, the model up), 0.26 s after the front came |
+| the click | one click on the card (gate frame `00_character_click1.png`, epoch ~670.1); nothing tripped, no ignored warps |
+| after it | **character select stayed 12 s** (`did_not_arrive`). The stuck frame (~683.7) shows **the card highlighted and its popup open** (Select, Delete character) |
+| after | the front back to the maintainer's window; GRB at character select with the popup open |
+
+> **Verified (live):** the spinner gate let the click through on a loaded screen; our click landed on the
+> card. A first click on the card only highlighted it and opened its popup.
+
+> **Inferred:** loading the character takes a second click (or Select) once the card is highlighted. That
+> fits every earlier run:
+> - the done run needed 2 attempts;
+> - at 11:13, the "first click on the spinner" plus a second loaded;
+> - at 08:05, one click loaded, plausibly because the card was already highlighted by the maintainer's
+>   real mouse resting there.
+>
+> The popup was never a sign that GRB was ready. It's the card's selected state.
+
+- **The classifier.** It read the stuck frame, popup open, as plain `charselect`, not `charselect_hover`, so
+  the reference for the popup doesn't match today's popup (its position or look differs from the record's).
+  A two-click step that waits for the popup needs a reference or a detector for it.
+- **A stray toast.** The click frame shows a desktop notification (the Claude app's) at GRB's bottom-right.
+  It was nowhere near the card. One over the click spot would have blocked the click (`click_blocked`),
+  as designed.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

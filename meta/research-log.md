@@ -11014,3 +11014,8 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   event moved the cursor, and a `MOVE_TRIP` carries all its moves, since probe B's record can't show that
   all three moved nothing. Every command reports `ignored_warps`. Between blips in background mode the
   exception is off. Seven mutations each fail the check (notes §3.4).
+- **Then (live, ~13:51): the character-select retest.** The spinner gate passed at once and one click
+  landed on the card, but character select stayed: the click highlighted the card and opened its popup
+  (Select, Delete character), and nothing more. Inferred: a second click loads the character, which fits
+  the done run's 2 attempts and 11:13. The popup is the card's selected state, not a ready signal. The
+  classifier reads today's popup as plain charselect (notes §3.4).
