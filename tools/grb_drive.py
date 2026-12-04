@@ -1184,6 +1184,15 @@ class Guard:
     MOVE_TRIP, MOVE_WINDOW_S = 3, 0.25
     MAX_KEEP = 50
     SWALLOW_MAX_S = 3.0                      # swallow mode never lasts longer than this (notes §3.4, D1)
+    # The zero-move exception (notes §3.4, probe B; built on the maintainer's word, via the hub). An unmarked,
+    # not-injected mouse move that moves nothing (its point is the last point this hook saw), exactly where our
+    # own last marked mouse event put the cursor, within WARP_WINDOW_S of that event, is something putting the
+    # cursor where it already is (GRB, inferred), not a hand: probe B's run stopped on three of those at the
+    # card, ~3.5 s after our last move (the last gate frame 942.76, the trip 945.439, our next move due
+    # ~945.8), with nobody at the mouse. Such a move is kept as ignored_warp and never counted as a move.
+    # Buttons, the wheel, keys, injected events, any move that moves the cursor, a zero-move anywhere else or
+    # later: all exactly as before. Past WARP_CAP in a guard's life (one run), each one trips.
+    WARP_WINDOW_S, WARP_CAP = 5.0, 20
 
     def __init__(self, mouse=True, foreign=True, observer=None):
         self.mouse, self.foreign = mouse, foreign
@@ -1194,6 +1203,9 @@ class Guard:
         self.seen_real = self.jitter = self.stale_ups = self.rehooks = 0
         self.last_real = 0.0
         self.last_ours_pt = None              # where our own last marked mouse event was (a trip says how far off)
+        self.last_ours_t = 0.0                # and when (perf_counter)
+        self._last_pt = None                  # the last point the mouse hook saw, any event it let through
+        self.warps, self.warps_ignored = [], 0   # the zero-move exception: what it let pass, and how many
         self.swallow_until = 0.0              # perf_counter: until then real input is held back (a blip, D1)
         self.swallowed = 0
         self.last_click = None                # (t, x, y) of the last real button down: did it land on GRB?
@@ -1321,10 +1333,13 @@ class Guard:
                     self.ours += 1
                     self.ours_ms += 1
                     self.last_ours_pt = (m.pt.x, m.pt.y)
+                    self.last_ours_t = time.perf_counter()
                 else:
                     self.other += 1
                     if (self.foreign and not move) or sw:
                         self._trip(_mouse_trip("mouse-injected", wp, m, self.last_ours_pt))
+            elif move and self._warp(m):
+                pass                                                  # moved nothing, at our point: not a hand
             elif move:
                 now = self.last_real = time.perf_counter()
                 self._moves = [t for t in self._moves[-16:] if now - t < self.MOVE_WINDOW_S] + [now]
@@ -1340,7 +1355,28 @@ class Guard:
             if hold:
                 self.swallowed += 1
                 return 1                                              # held back: it reaches no window
+            self._last_pt = (int(m.pt.x), int(m.pt.y))                # where the cursor is now
         return user32.CallNextHookEx(None, n, wp, lp)
+
+    def _warp(self, m):
+        """The zero-move exception (WARP_WINDOW_S, WARP_CAP): True when this unmarked, not-injected move is
+        let pass as ignored_warp, or, past the cap, tripped here (kind mouse-warp-cap); False when it is
+        counted as a move as before. Only for a move whose point is the last point the hook saw AND our own
+        last marked mouse point, within WARP_WINDOW_S of our last marked mouse event."""
+        pt = (int(m.pt.x), int(m.pt.y))
+        if self._last_pt != pt or self.last_ours_pt is None or tuple(self.last_ours_pt) != pt:
+            return False
+        since = time.perf_counter() - self.last_ours_t
+        if since > self.WARP_WINDOW_S:
+            return False
+        self.warps_ignored += 1
+        if self.warps_ignored > self.WARP_CAP:
+            self._trip(_mouse_trip("mouse-warp-cap", 0x0200, m, self.last_ours_pt))
+            return True
+        if len(self.warps) < self.MAX_KEEP:
+            self.warps.append({"what": "ignored_warp", "pt": list(pt), "since_ours_ms": round(since * 1000),
+                               "n": self.warps_ignored, "epoch": round(time.time(), 3)})
+        return True
 
     def pad_moved(self):
         """A connected XInput pad changed from how it was at arming (a button, a trigger, a stick
@@ -5804,6 +5840,59 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         ms.pt.x, ms.pt.y = 503, 257
         trips = [_mouse_trip("mouse", 0x0200, ms, (499, 257)),
                  _key_trip("key-injected", 0x0100, KBDLLHOOKSTRUCT(176, 0, 0x10, 0, 0))]
+    warp = None
+    if IS_WIN:                                     # the zero-move exception, fed made-up events (never started)
+        def _ev(g, wp, x, y, flags=0, extra=0):
+            e = MSLLHOOKSTRUCT()
+            e.pt.x, e.pt.y, e.flags, e.dwExtraInfo = x, y, flags, extra
+            return g._ms(0, wp, ctypes.addressof(e))
+
+        def _wg():                                 # a guard whose last event was our own marked move to (499, 257)
+            g = Guard(mouse=True)
+            _ev(g, 0x0200, 499, 257, 0x01, MARK)
+            return g
+
+        def _res(g):
+            return (g.seen_real, g.warps_ignored, [r["kind"] for r in g.real])
+        w1 = _wg()                                 # three zero-moves at our point, 0.2 s on: ignored
+        for _ in range(3):
+            _ev(w1, 0x0200, 499, 257)
+        w2 = _wg()                                 # 1 px moves at and around our point: a hand (3 in 0.25 s)
+        for x in (500, 499, 500):
+            _ev(w2, 0x0200, x, 257)
+        w3 = _wg()                                 # a move away, then zero-moves there: not our point
+        for _ in range(3):
+            _ev(w3, 0x0200, 600, 300)
+        w4 = _wg()                                 # zero-moves at our point, 6 s after our move: too late
+        w4.last_ours_t -= 6.0
+        for _ in range(3):
+            _ev(w4, 0x0200, 499, 257)
+        w5 = _wg()                                 # a button, the wheel and a key at our point: always a trip
+        _ev(w5, 0x0201, 499, 257)
+        _ev(w5, 0x020A, 499, 257)
+        kd = KBDLLHOOKSTRUCT()
+        kd.vkCode = 0x41
+        w5._kb(0, 0x0100, ctypes.addressof(kd))
+        w6 = _wg()                                 # past the cap: the 21st trips
+        for _ in range(Guard.WARP_CAP + 1):
+            _ev(w6, 0x0200, 499, 257)
+        w7 = _wg()                                 # in a blip: held back as every move is, but not a trip
+        w7.swallow_until = time.perf_counter() + 1.0
+        held7 = _ev(w7, 0x0200, 499, 257)
+        w8 = _wg()                                 # a foreign injected move at our point: as before (no trip
+        _ev(w8, 0x0200, 499, 257, 0x01, 0)         # outside a blip), and not counted as a warp
+        warp = [_res(w) for w in (w1, w2, w3, w4, w5, w6, w7, w8)] + [held7, w1.warps[:1]]
+    ok("the zero-move exception: zero-moves at our point within 5 s are ignored (kept as ignored_warp); a 1 px "
+       "move, a zero-move elsewhere or 6 s late counts as before (3 in 0.25 s trip); a button, the wheel and a "
+       "key always trip; the 21st warp trips (mouse-warp-cap); in a blip a warp is held back, not tripped; a "
+       "foreign injected move is not a warp",
+       warp is None or (warp[0] == (0, 3, []) and warp[1] == (1, 0, ["mouse"]) and warp[2] == (1, 0, ["mouse"])
+                        and warp[3] == (1, 0, ["mouse"]) and warp[4][0] == 3 and warp[4][1] == 0
+                        and warp[4][2] == ["mouse", "mouse", "key"]
+                        and warp[5] == (1, 21, ["mouse-warp-cap"]) and warp[6] == (0, 1, []) and warp[7] == (0, 0, [])
+                        and warp[8] == 1 and warp[9][0]["what"] == "ignored_warp" and warp[9][0]["pt"] == [499, 257]),
+       cases=warp)
+
     ok("abort details: a burst's real_input keeps the guard's events (device, position, time) for run.json, and "
        "the guard's own record fills in when the error carries none (prepare's 10:35 abort had none); a trip "
        "records flags, the sender's mark and how far a mouse event was from our last point",
@@ -7345,6 +7434,8 @@ def script_path(a, t, rd, steps, out):
         keys.release_all(final=True)
         if guard:
             guard.stop()
+            if guard.warps_ignored:                # the zero-move exception: what it let pass (notes §3.4)
+                out["ignored_warps"] = {"n": guard.warps_ignored, "first": guard.warps[:10]}
         if pad:
             pad.close()                            # neutral, then unplug (the driver unplugs on a kill too)
             out["pad_unplugged"] = pad.serial is None

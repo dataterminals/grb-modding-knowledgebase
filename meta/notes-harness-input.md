@@ -2449,6 +2449,41 @@ instead of `"press_on": ["charselect_hover"]`.
   - **The fake's frame size.** Today's frames are served at full size: halved, today's busy frames read
     `unknown`, so a first run passed `today_busy` without the gate ever seeing busy.
 
+**The zero-move guard exception (built, offline; to be reviewed before any live run).**
+- **The rule.** One unmarked mouse event is ignored, and kept as `ignored_warp`, only when all of these
+  hold:
+  - it's a move, not injected and not marked;
+  - its point is the last point the mouse hook saw, so it moves nothing;
+  - that point is exactly our own last marked mouse point;
+  - it comes within `WARP_WINDOW_S` (5 s) of our last marked mouse event.
+
+  An ignored warp isn't counted toward `MOVE_TRIP`. Past `WARP_CAP` (20) in a guard's life, which is one
+  run, each one trips (`mouse-warp-cap`). A run's output carries `ignored_warps` (the count and the first
+  ten).
+- **Why 5 s.** Probe B's trip: the last gate frame at 942.76, so our last marked move, the wiggle back, was
+  ~941.8–942.0; the trip at 945.439; our next move was due ~945.8. That's ~3.5 s after our last move, so a
+  2 s window wouldn't have covered it.
+- **What it lets through:** zero-movement moves at our point, within 5 s of our own move. Live, that is GRB
+  (inferred) or a mouse reporting a move without motion. They move nothing, so they can't move the cursor
+  away from our point. A hand that actually moves the mouse moves the cursor, and trips as before.
+- **What it doesn't:** buttons, the wheel, keys, injected events, any move that moves the cursor, a
+  zero-move anywhere else, or later than 5 s. In a blip, a warp is still held back like any move, but it
+  doesn't trip.
+- **Note on probe B's trip.** The guard trips on the third unmarked move within 0.25 s (`MOVE_TRIP`), so
+  probe B's trip was at least three such moves; the record keeps only the third.
+- **Tested (offline):**
+  - **Selftest** `--no-window`: 47 passed, 1 skipped. The new check feeds the hook made-up events:
+    - three zero-moves at our point are ignored;
+    - 1 px moves at and around it trip;
+    - zero-moves elsewhere trip, and so do zero-moves 6 s late;
+    - a button, the wheel and a key trip;
+    - the 21st warp trips;
+    - in a blip, a warp is held back but doesn't trip;
+    - a foreign injected move isn't a warp.
+  - **Mutations:** switching off the exception, the window, the zero-move test or the cap each fails the
+    check.
+- **Not yet:** a second reader's review, and any live run. It loosens the guard, so it needs both first.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

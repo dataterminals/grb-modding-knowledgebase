@@ -11004,3 +11004,8 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   blip. Two busy looks are on record, the cyan ring (M3b, W, the blip checks) and no model at all (the 04:28
   record, which reads 0 cyan); every loaded frame reads 0 cyan and 51–64 % lit. GRB 45348 stays parked
   (notes §3.4).
+- **Then (offline): the zero-move guard exception, built, not yet reviewed or live.** An unmarked,
+  not-injected mouse move is ignored when it moves nothing (its point is the last the hook saw), lands
+  exactly at our own last marked point, and comes within 5 s of our last marked mouse event. The 21st in
+  a run trips. Everything else trips as before. Why 5 s: probe B's trip came ~3.5 s after our last move,
+  and the guard counts three moves within 0.25 s before it trips (notes §3.4).
