@@ -2297,7 +2297,9 @@ Next: W3, W4 and W6, with GRB, in the background.
 | W6 | **Not done:** the maintainer's one Shift tap (on the beep cue) fell inside those 53 s, not inside a blip |
 
 > **Verified (live):**
-> - a blip with pad A passes the title;
+> - a blip with pad A passes the title. **But** the pad was plugged (the run's start, ~756.1 on the
+>   epoch clock) and the title came up (~756.5) while GRB held the front (728.99–782.35), so this run
+>   doesn't show that either works with GRB behind;
 > - with only short blips of focus, character select doesn't finish loading. With GRB in front
 >   continuously (11:13) the spinner was gone within ~25 s; here it was still turning after ~80 s of 2 s
 >   blips.
@@ -2305,14 +2307,35 @@ Next: W3, W4 and W6, with GRB, in the background.
 > **Inferred:** character select's loading needs GRB focused, continuously or for longer than a blip. It
 > doesn't progress, or starts over, while GRB is in the background.
 
-**A flaw in the focus keepers (layer 2's).**
-- `await-game --background` gives the front back once per new window handle. GRB's main window is
-  evidently its splash window, resized, so its second grab wasn't given back.
+**A flaw in the focus keepers (layer 2's).** Verified from the foreground log and await's `index.jsonl`:
+- GRB's main window is its own window (`ScimitarEngineWindowClass`), apart from its two splash windows
+  (`ScimitarSplashScreenWindow`). It took the front 20 s after the splash.
+- `await-game --background`'s keeper tried once, about 0.2 s later, and was refused: the front went to
+  no window for 0.2 s, then back to GRB. It had marked the window as handled before trying, so it never
+  tried again. await-game ended on "ready" 0.5 s later. (The old notes' "the splash, resized" was wrong.)
+- Nothing kept the front for the ~26 s between await-game's end and the run's start.
 - The run's keeper then started with GRB already in front, had no window of the maintainer's to return
   to, and treated that as their choice. So blips waited, and anything typed in those 53 s went to GRB.
   Only one Shift tap went there, at the title, and nothing came of it.
-- **The fix:** the launch keeper gives back on every self-raise, with the run keeper's choice rules, and
-  the run inherits the maintainer's last window. Not built yet.
+
+**The fix (built).**
+- The launch keeper is now the run's own keeper (`Keys._keep_decide`), on its own 50 ms thread, with a
+  guard that only listens. Every time a launch window takes the front by itself it's sent back, and a
+  refused give-back is tried again each second. A click on a launch window or on a window picker,
+  Alt+Tab, or the front coming from a picker is the maintainer's choice, left alone until they leave it.
+- Neither keeper takes a GRB or Connect window for the maintainer's (`_game_window`). The keeper thread
+  can see a new launch window a tick before await-game tells it the window is one of the launch's.
+- A run that starts with GRB in front sends it back to the maintainer's topmost app window
+  (`_their_window`: the z-order, filtered roughly as Alt-Tab lists windows). GRB in front at the start
+  is no choice the run can see, so it's sent back once; a click on it afterwards is their choice.
+  A read-only look on SylDesk, with GRB up behind: it skipped 25 overlay and tool windows above the
+  maintainer's window and picked theirs.
+- Selftest `--no-window`: 44 passed, 1 skipped (the background check now covers both keepers).
+
+**To check at the next live window** (inferred risks, not seen yet). With the fix, GRB stays behind
+from its main window on:
+- does the title still come up with GRB behind? (Character select doesn't load there.)
+- does GRB take a pad plugged while it's behind?
 
 **Open, with the hub and the maintainer:** how character select is crossed in the background route.
 - **A:** one announced foreground hold there (≤ ~30 s, the maintainer hands off).

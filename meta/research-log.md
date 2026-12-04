@@ -10975,5 +10975,13 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
 - **Then (live, 12:34–12:38): the blip checks.** W3 passed: a 1.0 s blip with pad A passed the title.
   W4 found that character select's busy spinner never clears with only 2 s blips of focus (20 blips,
   ~80 s; with GRB in front it cleared within ~25 s), so the background route can't cross character
-  select as built. A keeper flaw: GRB's main window (its splash resized) held the front for 53 s after
-  the launch. W6 not done. Open: how to cross character select (notes §3.4).
+  select as built. A keeper flaw: GRB's main window held the front for 53 s after the launch. W6 not
+  done. Open: how to cross character select (notes §3.4).
+- **Then (offline): the keeper flaw, read and fixed.** The first reading ("the splash, resized") was
+  wrong. GRB's main window is its own window (`ScimitarEngineWindowClass`). The launch keeper's one
+  try for it was refused, and it never tried again: it marked a window as handled before trying. Then
+  the run started with GRB in front and took that for the maintainer's choice. Now the launch keeper
+  is the run's keeper on its own thread (every self-raise, the same choice rules, retried each second).
+  Neither keeper takes a GRB or Connect window for the maintainer's. A run that starts with GRB in front
+  sends it back to their topmost window. Not yet seen live: whether the title comes up and a pad is
+  taken with GRB behind, since in the blip checks both happened with GRB in front.

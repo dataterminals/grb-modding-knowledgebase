@@ -45,7 +45,8 @@ refused, kind internal), and their input there stops nothing. A step with "focus
 focus for its send: at a 2 s gap in their input, with swallow mode on (their keys, clicks and moves are
 held back from every window, at most 3 s, and the first one aborts the blip, which is tried again at the
 next gap), then the front and the pointer are given back. A focus keeper gives the front back when GRB
-takes it by itself. A step's "press_on" makes its press wait for a ready screen (the card's popup at
+takes it by itself (await-game --background has one too, for the launch's windows); a run that starts
+with GRB in front gives it back to the maintainer's topmost window. A step's "press_on" makes its press wait for a ready screen (the card's popup at
 character select): not ready is no press, tried again "ready_tries" times.
 
 The harness contract v1 (meta/test-harness.md section 10.1, branch test-harness): stdout carries
@@ -796,6 +797,62 @@ def _iconic(hwnd):
 
 def _window_ok(hwnd):
     return bool(user32.IsWindow(hwnd))
+
+
+def _game_window(hwnd):
+    """A window of GRB's or Ubisoft Connect's processes: never 'the maintainer's window' (a new launch window
+    can take the front a tick before the keeper is told it's one of the launch's: the blip checks)."""
+    exe = ((_brief(hwnd) or {}).get("exe") or "").lower()
+    return exe in GRB_EXES or exe in CONNECT_EXES
+
+
+def _app_window(hwnd):
+    """A window a person works in, roughly as Alt-Tab lists them: visible, not minimised or cloaked, not a
+    tool, no-activate, click-through or owned window (unless it asks for a taskbar button), not the shell,
+    with a frame of some size."""
+    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd) or _is_shell(hwnd):
+        return False
+    ex = user32.GetWindowLongW(hwnd, -20) & 0xFFFFFFFF                       # GWL_EXSTYLE
+    app = bool(ex & 0x40000)                                                 # WS_EX_APPWINDOW
+    if ex & (0x08000000 | 0x20) or (ex & 0x80 and not app):                  # NOACTIVATE, TRANSPARENT; TOOLWINDOW
+        return False
+    if user32.GetWindow(hwnd, 4) and not app:                                # GW_OWNER: an owned popup
+        return False
+    cloaked = ctypes.c_int(0)
+    _dwmapi().DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)      # DWMWA_CLOAKED
+    if cloaked.value:
+        return False
+    rc = wt.RECT()
+    return bool(user32.GetWindowRect(hwnd, ctypes.byref(rc))) and rc.right > rc.left and rc.bottom > rc.top
+
+
+def _z_order():
+    """The top-level windows, top to bottom."""
+    h = user32.GetTopWindow(None)
+    while h:
+        yield int(h)
+        h = user32.GetWindow(h, 2)                                           # GW_HWNDNEXT
+
+
+def _their_window(skip=()):
+    """The maintainer's window when GRB is in front (notes 3.4, the blip checks): the topmost app window that
+    isn't in skip and isn't GRB's or Connect's, the one Windows would activate if GRB went away. None if
+    there is none."""
+    for h in _z_order():
+        if h not in skip and _app_window(h) and not _game_window(h):
+            return h
+    return None
+
+
+def _keeper_mine(hwnd):
+    """Where a background run's focus keeper gives the front back to, at the run's start: the front window if
+    it's the maintainer's; when GRB (or the shell) is in front, their topmost window under it. GRB in front
+    at the start is no choice of theirs the run can see, so it's sent back once; a click on it after that
+    is their choice, and kept."""
+    fg = foreground()
+    if fg and fg != hwnd and not _is_shell(fg) and not _game_window(fg):
+        return fg
+    return _their_window({hwnd})
 
 
 def _buttons_held():
@@ -1733,8 +1790,9 @@ class Keys:
         if fg not in self.keep_from:
             self._chosen = False                       # the front left GRB: forget that they chose it
             self._prev_fg = fg
-            if fg and not _is_shell(fg):               # never the taskbar, the Alt-Tab switcher, the desktop
-                self._fg_mine = fg
+            if fg and fg != self._fg_mine and not _is_shell(fg) and not _game_window(fg):
+                self._fg_mine = fg                     # never the taskbar, the Alt-Tab switcher, the desktop, nor
+                #                                        a GRB or Connect window it wasn't told of yet
             return None
         if self._chosen:
             return None                                # they brought GRB forward: leave it until they leave it
@@ -4360,7 +4418,8 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     stubs = {"foreground": _fg, "take_focus": _take, "idle_s": lambda: 10.0, "_window_ok": lambda h: h in (111, 600),
              "_iconic": lambda h: False, "_is_shell": lambda h: False, "_buttons_held": lambda: False,
              "_minimize": lambda h: None, "_top_at": lambda pt: 0, "_sys_down": lambda code: False,
-             "_is_picker": lambda h: False}
+             "_is_picker": lambda h: False, "_game_window": lambda h: h in (500, 600, 700),
+             "_z_order": lambda: iter([222, 700, 701, 111, 112]), "_app_window": lambda h: h != 701}
     saved = {k: globals()[k] for k in stubs}
     globals().update(stubs)
     try:
@@ -4395,23 +4454,50 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
                 refused.append(None)
             except Abort as e:
                 refused.append(e.kind)
-        keep = _launch_keeper()                    # the launch: once per new window, back to the maintainer's
-        fg_now["w"] = 500
-        k1 = keep({500})
-        k2 = keep({500})
         fg_now["w"] = 111
-        keep({500})
-        fg_now["w"] = 600
-        k3 = keep({500, 600})
-        keeper_res = (bool(k1), k2, fg_now["w"] == 111, bool(k3))
+        keep = _launch_keeper(_BlipGuard(), thread=False)   # the launch: every self-raise, the run's rules
+        lk = keep.keys
+
+        def ltick(game):
+            lk._keep_seen = lk._keep_last = 0.0
+            return keep(game)
+        fg_now["w"] = 500
+        k1 = (any(r["what"] == "focus_kept" for r in ltick({500})), fg_now["w"])   # Connect's window: sent back
+        fg_now["w"] = 500
+        ltick({500})                                             # the same window again (the splash resized):
+        k2 = fg_now["w"]                                         # sent back again, not once per handle
+        globals()["_top_at"] = lambda pt: 500
+        lk.guard.last_click = (time.perf_counter(), 10, 10)      # a click that landed on it
+        fg_now["w"] = 500
+        ltick({500})
+        k3 = (fg_now["w"], lk._chosen)                           # their choice: left there
+        globals()["_top_at"] = lambda pt: 0
+        lk.guard.last_click, lk._click_choice = None, (0.0, False)
+        fg_now["w"] = 600                                        # a GRB window it wasn't told of yet...
+        ltick({500})
+        k4a = lk._fg_mine                                        # ...isn't taken for theirs
+        ltick({500, 600})
+        k4 = (k4a, fg_now["w"])                                  # and once told, it's sent back to theirs
+        fg_now["w"] = 222
+        tw = (_their_window({222}), _keeper_mine(222))           # GRB in front: their topmost window
+        fg_now["w"] = 112
+        tw += (_keeper_mine(222),)                               # theirs in front: that one
+        rk = _BlipKeys()                                         # the run starting with GRB in front:
+        rk.keep_from, fg_now["w"] = {222}, 222
+        rk._fg_mine = _keeper_mine(222)
+        rk._keep_focus()
+        tw += (fg_now["w"], rk._chosen)                          # sent back at once, not taken for a choice
+        keeper_res = (k1, k2, k3, k4, tw)
     finally:
         globals().update(saved)
     ok("background: a blip borrows the front (GRB in front, swallow on, in_blip) and gives it back; a touch "
        "aborts it as blip_aborted, given back, swallow off; outlasting the swallow window aborts it too; between "
-       "blips an event is refused, a wait is not; the launch keeper gives the front back once per new window",
+       "blips an event is refused, a wait is not; the launch keeper gives the front back each time a launch "
+       "window takes it (the same window again too), leaves a clicked one, never takes a game window for theirs; "
+       "a run that starts with GRB in front sends it back to their topmost window",
        happy and touched == ("blip_aborted", "real_input", 111, False, False)
        and outlast == ("blip_aborted", "deadline_blip") and refused == ["internal", None]
-       and keeper_res == (True, None, True, True),
+       and keeper_res == ((True, 111), 111, (500, True), (111, 111), (111, 111, 112, 111, False)),
        happy=happy, touched=touched, outlast=outlast, refused=refused, keeper=keeper_res)
 
     # the second reader's fixes (2026-12-04): the up of a held-back down; the keeper's memory, minimised and
@@ -4434,7 +4520,7 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
               "_window_ok": lambda h: h in (111, 333), "_iconic": lambda h: h in iconic,
               "_is_shell": lambda h: h in shell, "_is_picker": lambda h: h in picker,
               "_buttons_held": lambda: held["b"], "_minimize": mins.append,
-              "_top_at": lambda pt: top["at"], "_sys_down": lambda code: False}
+              "_top_at": lambda pt: top["at"], "_sys_down": lambda code: False, "_game_window": lambda h: False}
     saved2 = {k: globals()[k] for k in stubs2}
     globals().update(stubs2)
     try:
@@ -6195,7 +6281,7 @@ def await_loop(desk, refs, out_dir, hz=AWAIT_HZ, max_s=AWAIT_MAX_S, screen_s=AWA
     connect_max_s ("connect_stuck"). GRB's main window (main_min wide or more, so not its splash) held for
     `hold` looks is "ready". The first frame of each Connect state is saved; index.jsonl logs each change.
     keeper (await-game --background, notes §3.4 D3): called each tick with the new GRB and Connect windows; it
-    gives the front back when one of them took it, and returns where to, which is logged."""
+    gives the front back when one of them took it by itself, and returns its notes, which are logged."""
     os.makedirs(out_dir, exist_ok=True)
     idx = open(os.path.join(out_dir, "index.jsonl"), "w", encoding="utf-8")
     t0, e0 = clock(), time.time()
@@ -6222,9 +6308,8 @@ def await_loop(desk, refs, out_dir, hz=AWAIT_HZ, max_s=AWAIT_MAX_S, screen_s=AWA
             grb = [w for w in wins if w["exe"] in GRB_EXES]
             con = [w for w in wins if w["exe"] in CONNECT_EXES]
             if keeper is not None:
-                back = keeper({w["hwnd"] for w in grb + con})
-                if back:
-                    note(now, what="focus given back", to=back)
+                for rec in keeper({w["hwnd"] for w in grb + con}) or ():
+                    note(now, what="keeper", keeper=rec)
             if grb and grb_seen is None:
                 grb_seen = round(now, 3)
                 note(now, what="grb window", size=grb[0]["client"][2:])
@@ -6974,8 +7059,8 @@ def script_path(a, t, rd, steps, out):
     keys.pad = pad
     if bg:
         keys.background, keys.keep_from = True, {hwnd}
-        fg = foreground()
-        keys._fg_mine = fg if fg and fg != hwnd else None
+        keys._fg_mine = _keeper_mine(hwnd)          # GRB in front at the start: their topmost window under it
+        keys.note("keeper_start", front=_brief(foreground()), mine=_brief(keys._fg_mine))
         keys.keeper_start()
     plog = []
     try:
@@ -7170,25 +7255,29 @@ def cmd_record(a):
     return emit(dict(res, error=err, abort_kind=kind), EXIT_OK if kind is None else EXIT_NEG, "record")
 
 
-def _launch_keeper():
-    """await-game --background (notes §3.4, D3): the launch's windows (Connect's, GRB's splash, its main
-    window) take the front by themselves. The first time each new one does, the front goes back to the
-    window the maintainer had, within a tick; nothing is sent. A window brought forward again later is left
-    alone (the maintainer may have chosen it)."""
-    st = {"mine": None, "given": set()}
-    fg0 = foreground()
-    st["mine"] = fg0 or None
+def _launch_keeper(guard, thread=True):
+    """await-game --background (notes §3.4, D3): the launch's windows (Connect's, GRB's splash, and its main
+    window, which is the splash resized: the blip checks) take the front by themselves. Each time one does,
+    the front goes back to the maintainer's window, with the run's own rules (Keys._keep_decide): a click
+    that landed on one of them or on a window picker, Alt+Tab, or the front coming from a picker is their
+    choice, left alone until the front leaves it. Nothing is sent; the guard only listens. Returns
+    keep(game): called each await tick with the launch's windows, it returns the keeper's notes since the
+    last call. Its thread (every 50 ms) runs until keep.stop()."""
+    k = Keys(None, guard, dry=False)
+    k.background = True
+    fg = foreground()
+    k._fg_mine = fg if fg and not _is_shell(fg) and not _game_window(fg) else _their_window()
+    seen = [0]
 
     def keep(game):
-        fg = foreground()
-        if fg and fg not in game:
-            st["mine"] = fg
-            return None
-        if fg in game and fg not in st["given"] and st["mine"]:
-            st["given"].add(fg)
-            if take_focus(st["mine"], timeout=0.3):
-                return _brief(st["mine"])
-        return None
+        k.keep_from = set(game)
+        k._keep_focus()
+        new = k.log[seen[0]:]
+        seen[0] += len(new)
+        return new
+    keep.keys, keep.stop = k, k.stop.set
+    if thread:
+        k.keeper_start()
     return keep
 
 
@@ -7199,11 +7288,21 @@ def cmd_await(a):
     if "splash" not in refs.get("states", {}):
         raise Abort(EXIT_USAGE, f"{a.connect_refs} has no 'splash' state", kind="usage")
     desk = LiveDesk(a.method)
+    guard = keep = None
     try:
+        if a.background:                 # the guard only listens: the keeper's choice rules need clicks and Alt+Tab
+            guard = Guard(mouse=True)
+            if not guard.start():
+                raise Abort(EXIT_INTERNAL, "could not install the real-input guard hooks", kind="guard_failed")
+            keep = _launch_keeper(guard)
         log(f"waiting up to {a.max_s:g} s for GRB's main window (read-only; Ubisoft Connect is only watched)")
         res = await_loop(desk, refs, os.path.join(rd, "await"), max_s=a.max_s, screen_s=a.connect_screen_s,
-                         connect_max_s=a.connect_max_s, keeper=_launch_keeper() if a.background else None)
+                         connect_max_s=a.connect_max_s, keeper=keep)
     finally:
+        if keep is not None:
+            keep.stop()
+        if guard is not None:
+            guard.stop()
         desk.close()
     if res.get("pid"):
         CTX["pid"] = res["pid"]
