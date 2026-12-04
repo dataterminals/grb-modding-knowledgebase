@@ -1,0 +1,48 @@
+{
+ "schema": "stage_repack/1",
+ "about": "Lane 2B, Hill -> R1 -> R2 (meta/next-session.md, lane 2B step 2, 'Put in, take out'), pre-repacked for the harness by tools/stage_repack.py: each step's staged files go into a vanilla DataPC_Resources_patch_01 copy and the forge is repacked through ATK's engine (pinned: the GUI's unpack path and a fixed timestamp, 2026-12-04T00:00:00Z) into <lane>\\<step>_repacked\\. R2 waits on two files that do not exist yet (sha256 null), so it is refused until they are made and hashed here; H_hill and R1_rig run without it. Paths are SylDesk's; relative ones are in the lane folder.",
+ "machine": "SylDesk",
+ "lane": "D:\\GRB_Backups\\2026-11-29_poncho-rig",
+ "vanilla": {
+  "path": "live_backup\\DataPC_Resources_patch_01.forge",
+  "sha256": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF",
+  "forge": "DataPC_Resources_patch_01.forge",
+  "about": "the maintainer's own backup of the live forge (176,390,144 B, 2026-10-08), as step 0 of the lane says"
+ },
+ "umac_root": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge",
+ "timestamp": 1796342400,
+ "container": null,
+ "steps": [
+  {"name": "H_hill",
+   "about": "the Hill test: BP_wStraps_Hill_MEDIUMVEST's rig with our Reflex3 blob; a new entry in the Resources patch (the rig lives in base DataPC and Bootstrap_Split only)",
+   "drop_ins": [
+    {"source": "H_hill\\1_-_BP_wStraps_Hill_MEDIUMVEST.data",
+     "sha256": "BED130816F2AC4F2C4570379A9E474E7051B3704C15DB7E85097010C00751F8C",
+     "into": "forge"}
+   ]},
+  {"name": "R1_rig",
+   "about": "R1, the rig alone: Addon_body_samFisher (ClassID 1934180672076) with the 30 generated bones and 24 records; no other copy of that ID in this forge",
+   "drop_ins": [
+    {"source": "R1_rig\\1_-_Addon_body_samFisher.data",
+     "sha256": "8144D3847703984979AD7B54810E2F0E779052772C4AC0CED2052BCCE697220C",
+     "into": "forge"}
+   ]},
+  {"name": "R2_mesh",
+   "about": "R2, rig plus placeholder: R1's file, the placeholder mesh made in ATK's GUI, and a PrefetchInfo that gives the new mesh entry its record (the 2026-12-03 proposal; the hub's call whether it goes in)",
+   "drop_ins": [
+    {"source": "R1_rig\\1_-_Addon_body_samFisher.data",
+     "sha256": "8144D3847703984979AD7B54810E2F0E779052772C4AC0CED2052BCCE697220C",
+     "into": "forge"},
+    {"source": "R2_mesh\\1_-_Tpri_Top_SamFisher_LOD0.data",
+     "sha256": null,
+     "into": "forge",
+     "about": "not made yet: the donor_1881031560047_-_Tpri_Top_SamFisher_LOD0.data with placeholder_poncho.glb imported in ATK's GUI, saved under this name; a new entry here (base DataPC_Resources only)"},
+    {"source": "R2_mesh\\PrefetchingFileInfos.PrefetchInfo",
+     "sha256": "E893FBFD26ECBAE5663003099316045C3D7F3D6FF5E829736E87B1B656E6C5E1",
+     "into": "forge",
+     "target_glob": "*_-_PrefetchingFileInfos.PrefetchInfo",
+     "replace": true,
+     "about": "made 2026-12-04 by prefetch_write.py: live_backup's 145 table (1,435 records, kept byte for byte) plus Tpri_Top_SamFisher_LOD0's record (1881031560047, 125 B, 11 texture items) copied from DataPC_Resources.forge, read index-only; 1,436 records, 13,518 B. It replaces the unpack's own <N>_-_PrefetchingFileInfos.PrefetchInfo, whatever its number"}
+   ]}
+ ]
+}
