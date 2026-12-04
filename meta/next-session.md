@@ -1,12 +1,14 @@
 # Next session
 
-> **🧭 Start here (2026-12-03).** The current map of the work is the lane table (*Six lanes*,
+> **🧭 Start here (2026-12-04).** The current map of the work is the lane table (*Six lanes*,
 > below) and the latest research-log entries: 2026-11-29 (second) for lane 2B; 2026-11-29 (third)
 > and 2026-11-30 (third) for lane 2A; 2026-11-30 (second) for lane 4; 2026-11-30 for lane 1;
-> 2026-12-03 (fourth) to (eighth) for the test harness; 2026-12-03 (ninth) for STEP 1's first launch.
-> Everything below is verified offline only, with one exception. **2A's S1a ran on 2026-12-03:** GRB
-> loaded into the world with S1 in, but the kilt's hem hung normally, so whether the game read our
-> cloth is still open ([STEP 1](#step-1--the-prerequisite-fork)). Nothing this repo's tools wrote
+> 2026-12-03 (fourth) to (eighth) and (tenth) for the test harness; 2026-12-03 (ninth) and
+> 2026-12-04 for STEP 1's launches.
+> Everything below is verified offline only, with one exception. **2A's STEP 1 ran in game twice
+> (2026-12-03 and 2026-12-04):** GRB loads our modified kilt cloth, and its flipped gravity reaches
+> the cloth instance in memory, but the hem still hangs normally
+> ([STEP 1](#step-1--the-prerequisite-fork)). Nothing this repo's tools wrote
 > for lanes 2B or 4 has been in game. The staged keyboard tests, all on SylDesk, each need the maintainer at
 > the keyboard and their explicit yes. Run them in the [keyboard order](#keyboard-order-across-lanes-set-2026-12-01)
 > below, one at a time:
@@ -47,9 +49,9 @@ One test in the install at a time: a test's take-out runs, and its end check pas
 test's put-in.
 
 1. **Lane 2A:** [STEP 1](#step-1--the-prerequisite-fork). ~~S1a, then S1b or C0 if S1a's outcome
-   calls for one → E1.~~ S1a ran 2026-12-03 and landed on "loads, no visible change", so S1b, C0 and
-   E1 are off. Next: a test that tells "gravity is not a runtime field" from "the game never read
-   our copy" (STEP 1).
+   calls for one → E1.~~ S1a ran 2026-12-03 and 2026-12-04. Our copy loads, and its gravity reaches
+   the instance, but the hem hangs. Next: find what holds the hem, and reconsider S1b and E1 now that
+   loading is proven (STEP 1).
 2. **Lane 2B:** Hill → R1 → R2 ([step 2](#step-2--the-real-work-via-a-andor-b)).
 3. **Lane 4:** MK1 riflemen get `Miter_Omniscience` ([step 2](#lane-4--the-gameplay--ai-database)).
 4. **Lane 6:** the Bolivia builds, w8 → w9c → block9 → block9c → apply `terrain_block9` → block9t
@@ -95,7 +97,7 @@ entry "The container walker was one byte off" is still the one that corrects 202
 | Lane | State | What it is |
 | --- | --- | --- |
 | **1 — Community tutorial absorption** | **resumed 2026-11-30**: 13 threads absorbed (10 new), the forum inventoried (87 threads), spncryn's BuildTable tutorial found in `#help-with-mods` | Working the *Tier 1 Imports* `#mod-tutorials` forum into the KB, thread by thread |
-| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18; **STEP 1 + E1 staged 2026-11-30** | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. The `.data` writer takes any length and is byte-exact on vanilla (2026-11-30). ~~Next: **the launches**, STEP 1 (does a cloth we wrote load?), then E1 (does our encoder's mapping drive the mesh?), staged in `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk).~~ **S1a ran 2026-12-03:** GRB loads with S1 in, but the hem hangs normally (memprobe ratio 0.953). Next: separate "gravity is unused" from "our copy is unread". ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
+| **2A — Cloth→mesh rebind** | **⭐ ENCODER BUILT 2026-11-29**, offline; decoded 2026-09-18; **STEP 1 + E1 staged 2026-11-30** | The wrap is **decoded** (`clothmap.py`) and **encoded** (`clothbind.py`). Ubisoft's Bodark rebind is regenerated from Blake's cloth, and 114 vanilla LODs re-encode from their own meshes. The `.data` writer takes any length and is byte-exact on vanilla (2026-11-30). ~~Next: **the launches**, STEP 1 (does a cloth we wrote load?), then E1 (does our encoder's mapping drive the mesh?), staged in `D:\GRB_Backups\2026-11-30_lane2a\` (SylDesk).~~ **S1a ran 2026-12-03 and 2026-12-04: GRB loads our cloth** (resident byte for byte, gravity `(0,0,+10)` in the instance at `obj+0x180`), but the hem hangs normally (ratio 0.953, 0.955). Next: what holds the hem; then E1. ⛔ The ATK-side route is `MotionCloth`, **not** `SoftBody` (2026-09-08) |
 | **2B — Skeleton bone-physics (Reflex3)** | **⭐ LIVE** — read side 2026-09-16; writer 2026-09-20, bone authoring 2026-09-21; **poncho rig generated, Hill → R1 → R2 staged 2026-11-29 (SylDesk), not run** | Same goal, different mechanism. Has a format, a corpus, vanilla exemplars, the exact record that assigns a rig, and mod precedents |
 | **3 — Community record (crowdfunds)** | active 2026-08-23 → 2026-08-30; **caught up 2026-11-29** with #62–#65 and four closures | The funding system behind a large slice of the mod corpus, plus a live panel in a second repo |
 | **4 — Gameplay / AI database** | **active 2026-09-16**; first write test **restaged for SylDesk 2026-11-30**, not yet run | How enemies see, hear, call for backup and cheat — `DBContainerEntry` records, binary-patched. The maintainer's own second track, not a detour from lane 2 |
@@ -238,8 +240,27 @@ side quest; don't let it become the objective again.
 
 ### STEP 1 — the prerequisite fork
 
-Can a modified cloth take effect *at all*? Everything in route (A) depends on the answer. S1a was
-its first valid test, and it hasn't answered yet.
+Can a modified cloth take effect *at all*? Everything in route (A) depends on the answer. **For
+loading, yes (2026-12-04):** the game reads our cloth file from the patch-forge override, and its
+values reach the runtime instance. What a gravity flip *does* is still open.
+
+> **🟢 2026-12-04 04:14–04:23: S1 again, with layer 3's read. Our cloth loads; the hem still
+> hangs.** Research-log 2026-12-04 has the run in full.
+> - **Resident package:** female LOD0 and LOD1 are our S1 bytes exactly. Each differs from vanilla
+>   in the 4 gravity sign bytes (`41`), and from S1 in 0 bytes.
+> - **Cloth instances:** both kilt instances (262 and 120 particles) hold gravity `(0, 0, +10)` at
+>   `obj+0x180`. Vanilla holds `(0, 0, −10)` there.
+> - **The hem:** ratio median **0.955**, hangs normally, as on 2026-12-03.
+>
+> **Ruled out:** "never read our copy" and "gravity never reaches the instance". **Open, inferred
+> only:** whether the solver steps with `obj+0x180`, and if it does, what holds the hem: MaxDistance
+> or other constraints, damping or a scale, or skinning. Layer 3 is listing what can be settled
+> offline.
+>
+> **Back on the table:** E1 (does our encoder's mapping drive the mesh?), since loading is proven,
+> and S1b (one forge only), since layer 3's read can now show which copy is resident.
+> **Harness note:** a fast click-through left layer 1's watch stuck in `boot` (fix with layer 1),
+> so this run's probe and close were done by hand.
 
 > **🔶 2026-12-03 16:05: S1a ran. GRB loads with S1 in, and the kilt's hem hangs normally.**
 > Research-log 2026-12-03 (ninth) has the run in full.

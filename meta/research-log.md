@@ -9928,3 +9928,85 @@ as `load-timeout`. Both bugs are layer 1's and the orchestrator's. The fixes are
 ### Files
 - `tools/grb_launch_watch.py`, `tools/grb_harness.py`, `meta/test-harness.md` §3.2, §3.3, §3.6, §3.8,
   §8, §10.2, §11.
+
+## Entry — 2026-12-04 — STEP 1 answered in part: GRB loads our modified kilt cloth, the flipped gravity reaches the cloth instance, and the hem still hangs
+
+**Question.** S1a (2026-12-03, ninth) left two explanations for the hanging hem: the game never
+read our copy, or gravity isn't a runtime field. Layer 3 then found a third possibility, and a way
+to read all three: the resident cloth package and each instance's gravity at `obj+0x180`
+(2026-12-03, its addendum under (seventh) and its vanilla window). This launch put S1 in again and
+read all of it.
+
+**Sources and method (SylDesk, live, 04:14–04:23).**
+- **The grant.** The maintainer said "S1 now".
+- **The run.** The hub ran the harness from `main` at 481411d, with a scratch copy of
+  `s1a.run.json`. The copy has no quit step, so layer 3's read could follow the kilt probe.
+- **Two reads on GRB pid 56328.** The hub ran `grb_memprobe.py kilt --pid 56328 --seconds 40
+  --hz 10` by hand. Then layer 3 ran its `asset` read (branch `claude/memprobe-asset-473e1e`,
+  read-only): the package's gravity sign bytes, diffs against the vanilla and S1 references, and
+  `obj+0x180` on each kilt instance.
+- **The close and take-out.** The hub closed GRB with `grb_drive.py run --script quit`, then ran
+  the pinned take-out and `check end` by hand, for the reason under the harness finding below.
+
+### VERIFIED (live, SylDesk)
+- **S1 was in.** The put-in took 16.6 s, and `check launch` passed.
+- **GRB loaded into the world with S1 in**, for the second time.
+- **The hem hung normally, as on 2026-12-03.**
+  - The hub's kilt probe located `female0` in 57.53 s through `vtable:slot0`, and found two kilt
+    instances, of 262 and 120 particles.
+  - Samples from 04:19:53.8, 399 of 399 valid: `ratio_to_rest` median **0.955** (p10 0.950,
+    p90 0.962), against 0.953 on 2026-12-03.
+  - The hem drop's median was 0.5611 m, against a rest drop of 0.5875 m.
+- **The game read our copy** (layer 3's `asset` read, as reported to the hub).
+  - Female LOD0 (139,529 B) and LOD1 (57,138 B) are resident in full. Each reads `41 41 41 41` in
+    its four gravity sign bytes.
+  - Each differs from vanilla in exactly those 4 bytes, and from the S1 file in 0 bytes.
+  - The male LODs weren't resident: the maintainer's operator is female.
+- **The flipped gravity reached both cloth instances.** Instance `0x2144d8af030` (262 particles,
+  female LOD0) and `0x214a0ba5440` (120 particles, female LOD1) both hold `(0, 0, +10)` at
+  `obj+0x180`. In the vanilla window (2026-12-03) the same field held `(0, 0, −10)`.
+- **The install is back to vanilla.** The take-out ran by hand in 15.0 s. `check end` found both
+  forges at `754F960E…8D75` and `FDC8EF01…84CC`, both PrefetchInfos at `A3CCBF46…` and
+  `EC888557…`, and IN SYNC at 2,409 and 115 entries.
+
+### What this settles
+- **Verified: a modified GRB cloth file loads, from a patch-forge override.** The game read our
+  bytes, and they reached the runtime cloth instance. Two earlier steps line up with this: a new
+  entry in both patch forges, with prefetch records copied from each base forge (2026-11-30), and
+  `clothwrap.py`'s fixed writer. Route A's first gate, "can a modified cloth take effect at
+  all?", is now answered for loading.
+- **Ruled out:** "the game never read our copy", and "the asset's gravity never reaches the
+  instance".
+- **Still open:** why `+10` in `obj+0x180` leaves the hem hanging.
+
+### INFERRED
+- **Not verified: that the solver steps with `obj+0x180`.** It could be a copy kept for another
+  use, while the solver reads a global or world gravity.
+- **If the solver does use it,** something later holds the hem: MaxDistance or another per-particle
+  constraint, a damping or scale factor, or a skinning blend that dominates the simulated
+  position. Layer 3 has been asked which of these vanilla captures and the cloth file can settle
+  offline, and which need a live read.
+- **S1b and E1 are worth revisiting.** S1b (the one-forge override) and E1 (the re-encoded mapping)
+  were gated on the hem riding up. Loading is now proven, and layer 3's read can show which
+  forge's copy is resident. E1's open question is whether our encoder's mapping drives the mesh,
+  which no longer depends on gravity.
+
+### Harness finding (verified)
+- **The watch never left `boot`.** The maintainer clicked through the title screen and the menu
+  quickly, so reads never settled in the menu: `menu?` never fired, and `loading` was never
+  entered.
+  - The phases were `starting` at +4.0 s, `splash` at +18.4 s and `boot` at +30.9 s.
+  - Reads were at 3,227.8 MB by +120 s, with the maintainer in the world.
+  - 2026-12-03's world rules only run from `loading`, so `world?` couldn't fire, and `boot-timeout`
+    (300 s after the process started) would have killed GRB in the world at about 04:21.
+- **The hub stopped the watch process only** (04:18:48). The orchestrator then did as designed:
+  it saw no usable watch result, waited 60 s, found GRB alive at the probe gate, printed
+  "TAKE-OUT NOT RUN", and handed over to the hub.
+- **The fix is with layer 1:** a boot past the world threshold should be able to reach `world?`,
+  and `boot-timeout` should never kill a responsive game past it.
+
+### Files
+- `C:\Users\<user>\grb_harness\runs\20261204-041450_S1a-read\`: `report.json`, `watch\`,
+  `probe-by-hand\` (every sample), `quit-by-hand\`, `takeout-by-hand\`, `check-end-by-hand\`.
+  Layer 3's read and its JSON are on its branch.
+- The scratch run spec (`s1a.run.json` with `"end": null`) was not committed.
