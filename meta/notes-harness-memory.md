@@ -15,7 +15,7 @@ is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 which the integrator owns.
 
 > **Status (2026-12-03):** working on vanilla, verified across two launches.
-> - The selftest passes 49/49, including the `asset` and `slots` commands (see
+> - The selftest passes 51/51, including the `asset` and `slots` commands (see
 >   [Which cloth data did the game load?](#which-cloth-data-did-the-game-load-s1-and-beyond)).
 > - **First launch** (SylDesk, the maintainer in game). The probe found the kilt's particle buffer,
 >   read it while the character stood, walked and crouched, and built three locators.
@@ -539,6 +539,87 @@ The run file is `live-2026-12-04\S1-asset\layer3\memprobe_asset.json`.
 >
 > **Still open:**
 > - Whether the solver steps with `obj+0x180`. If it does, what holds the hem.
+
+## The unattended vanilla-pad run, read offline (2026-12-04)
+
+This was the harness's first unattended run on SylDesk: vanilla install, female operator, the pad
+driving kilt-motion. Every step exited 0, and the verdict was hangs-normally (standing median
+0.9469, n 49). Layer 3's part, read afterwards from the run folder (`grb_memprobe\memprobe_kilt.json`,
+the drive's `run.json` phases, and its 180 frames), had three surprises and one bug.
+
+**1. The locate ran into its own 60 s limit.**
+
+> **Verified (run file):**
+> - Pass 1 reported `timed_out`. It had read 2.69 GB and skipped 3.35 GB as non-resident: 6 of
+>   10.2 GB.
+> - That's about 100 MB/s of address space. The second launch did a full pass in 18.8 s, about
+>   530 MB/s.
+> - It saw 1 cloth instance where launches usually show 10.
+> - The ready file came at +60.82 s. The run spec's `ready_timeout` is 60 s, so the drive started
+>   at +60.1 s without it.
+>
+> **Inferred:** contention for CPU or RAM. Vintage Story was open. The hub's S1 run that morning
+> also took 57.5 s, against 19–31 s on 2026-12-03. Nothing sampled system RAM or CPU during the
+> probe, so this isn't verified.
+>
+> **By construction**, a locate that runs to its limit always misses a ready timeout equal to that
+> limit.
+
+**2. n 49 is expected; the stand phase wasn't clipped.**
+
+> **Verified:**
+> - Sampling began 0.37 s before the drive's stand phase. Stand has all 30 rows (28 after the
+>   0.5 s skip), and settle2 has 22 (21).
+> - Only stand and settle2 count toward the verdict: about 5 s at 10 Hz.
+
+**3. settle2's 0.65 is a held lower stance, not swing.**
+
+> **Verified:**
+> - Phase medians:
+>
+>   | Phase | Ratio median |
+>   | --- | ---: |
+>   | stand | 0.948 |
+>   | walk | 0.878 |
+>   | stop | 0.927 |
+>   | sprint | 0.816 (min 0.32) |
+>   | settle | 0.727 |
+>   | turn | 0.653 |
+>   | settle2 | 0.653 |
+>
+> - About 1.5 s into settle (t 11.5–12.5 s), the waist dropped from 0.90 to 0.61 m and the hem
+>   from 0.47 to 0.23 m. Both then held to ±3 mm for the remaining 47 s, long after the drive
+>   ended.
+> - A swing would oscillate and decay.
+> - Layer 2's frames show the character lower beside a boulder than in the upright sprint frame.
+>
+> **Not settled here:** crouch, cover or slope. Layer 2's input log decides.
+>
+> **Suggested to the integrator:** count standing by the cloth's own waist height (rows with waist
+> ≥ 0.85 m; standing has read 0.936–1.06, a held crouch 0.47, this stance 0.61) rather than by
+> phase name. Or have kilt-motion re-check standing before settle2. Counting stand alone, the median
+> is 0.9486, and the verdict doesn't change.
+
+**4. The bug: this run sampled slot 3, not slot 0.**
+
+> **Verified:**
+> - The locator was `vtable:slot3`.
+> - The instance's slot 0 (and slot 1) classified `static`; slot 3 classified `live`.
+>
+> **Inferred:** the sim rests when the character stands still, while slot 3, the animated target,
+> still moves with the idle animation. The old ranking preferred slot 0 only within the same kind,
+> so a resting slot 0 lost to a live slot 3.
+>
+> For the pinned vanilla kilt, slot 3 sits within about 1.5 cm of slot 0, so this run's ratios are
+> close. In T1 it would read the target instead of a freed hem.
+
+> **Fixed (offline, selftest 51/51):**
+> - A shape-valid `vtable:slot0` is the live buffer even when it reads static (`resting: true`).
+>   Slots 1–4 rank below every other live candidate. The vanilla-pad candidates are now a
+>   regression check.
+> - Pass 1 stops early (`stopped_early`) once the vtable path finds an instance with a kilt V
+>   whose slot 0 passes the shape check. `--no-early-stop` scans everything. `--anchors`,
+>   `--wlane`, `--geometric` and `--all-buffers` always do.
 
 ## What holds the hem? (offline, 2026-12-04)
 

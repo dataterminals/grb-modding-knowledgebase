@@ -9646,6 +9646,24 @@ with its own kilt-motion. Supporting them in the orchestrator is the integrator'
 Priority: C, then A, then B (B needs a male Ghost at character select). Details are in
 `meta/notes-harness-memory.md`.
 
+**The unattended vanilla-pad run, read offline (2026-12-04).** All steps exited 0, and the verdict
+was hangs-normally (0.9469). From the run folder:
+- **VERIFIED:** the locate ran into its own 60 s limit. Pass 1 covered 6 of 10.2 GB at about
+  100 MB/s (the second launch did about 530 MB/s), and saw 1 instance where launches usually
+  show 10. The ready file came at +60.82 s against a 60 s ready timeout.
+  - **INFERRED:** contention (Vintage Story was open). It isn't sampled.
+- **VERIFIED:** n 49 is expected. The stand phase began 0.37 s after sampling did, and kept all
+  30 rows.
+- **VERIFIED:** settle2's 0.65 is a held lower stance. The waist dropped 0.90 → 0.61 m and the hem
+  0.47 → 0.23 m about 1.5 s into settle, then both held to ±3 mm for 47 s. That isn't swing.
+  Crouch, cover or slope is layer 2's to say.
+  - **Suggested:** count standing rows by waist height (≥ 0.85 m), not by phase name.
+- **VERIFIED, a bug:** the run sampled `vtable:slot3`, the target. Slot 0 classified static (a
+  resting sim, inferred) and slot 3 live, and the ranking only preferred slot 0 within a kind.
+  - **Fixed:** a resting slot 0 counts as live, and slots 1–4 rank last.
+  - **Added:** pass 1 stops early once the kilt's slot 0 is found.
+  - Selftest 51/51. This must be merged before T1, or T1 would read the target.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1

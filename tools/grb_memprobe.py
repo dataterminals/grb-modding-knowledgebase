@@ -524,10 +524,13 @@ def select_regions(proc, args, writable=None):
 
 # =========================================================================== scanning engine
 
-def scan_regions(proc, regions, matchers, overlap=0, resident=True, chunk=CHUNK, deadline=None):
+def scan_regions(proc, regions, matchers, overlap=0, resident=True, chunk=CHUNK, deadline=None, stop=None):
     """Feed every readable chunk of `regions` to each matcher(addr, data, limit).
-    A match starting at or past `limit` belongs to the next chunk (the overlap)."""
+    A match starting at or past `limit` belongs to the next chunk (the overlap).
+    stop(), if given, is asked after every chunk; True ends the scan (stopped_early)."""
     st = {"regions": len(regions), "bytes_read": 0, "bytes_skipped_nonresident": 0, "timed_out": False}
+    if stop is not None:
+        st["stopped_early"] = False
     for r in regions:
         off = 0
         while off < r.size:
@@ -548,6 +551,9 @@ def scan_regions(proc, regions, matchers, overlap=0, resident=True, chunk=CHUNK,
                     for m in matchers:
                         m(da, data, limit)
             off += n
+            if stop is not None and stop():
+                st["stopped_early"] = True
+                return st
     return st
 
 
@@ -1072,7 +1078,30 @@ def locate(proc, fps, args, report):
             anchors.append(LiteralMatcher(f"res_id:{rid}", struct.pack("<Q", rid), max_hits=64))
     if matchers or anchors:
         ov = max([fp.V * 16 for fp in fps] + [64])
-        st = scan_regions(proc, regions, matchers + anchors, overlap=ov, resident=resident, deadline=deadline)
+        early = (vtm is not None and not anchors and not wl and not args.geometric
+                 and not getattr(args, "no_early_stop", False) and not getattr(args, "all_buffers", False))
+        checked = set()
+
+        def kilt_slot0_found():
+            # The vtable path is the locator that matters: once an instance with a kilt V has a shape-ok
+            # slot 0, the rest of memory can only add worse candidates. A slow, contended scan (the
+            # vanilla-pad run of 2026-12-04 timed out at 60 s, 6 of 10 GB covered) ends here instead.
+            for o in vtm.hits:
+                if o in checked:
+                    continue
+                checked.add(o)
+                b = proc.read(o, 0x20)
+                if b is None:
+                    continue
+                V = struct.unpack_from("<I", b, 0x0C)[0]
+                a0, n0 = struct.unpack_from("<Q", b, 0x10)[0], struct.unpack_from("<I", b, 0x18)[0]
+                for fp in fps:
+                    if fp.V == V and n0 in (fp.V, ((fp.V + 15) // 16) * 16) and _shape_ok(proc, fp, a0, "aos16"):
+                        return True
+            return False
+
+        st = scan_regions(proc, regions, matchers + anchors, overlap=ov, resident=resident, deadline=deadline,
+                          stop=kilt_slot0_found if early else None)
         report["pass1"] = {"seconds": round(time.time() - t0, 2), **st,
                            "header": [{"name": m.name, "count": m.count} for m in hd],
                            "wlane": [{"name": m.name, "count": m.count} for m in wl]}
@@ -1150,8 +1179,20 @@ def locate(proc, fps, args, report):
             c["slot_ptr"] = hexaddr(slot_ptr[c["_addr"]])
             if vt and c["_addr"] in slot_inst:
                 c["_follow_check"] = (slot_inst[c["_addr"]], vt)
+    return _rank_candidates(cands)
+
+
+def _rank_candidates(cands):
+    """Best first. The instance's own slot 0 (found through the verified vtable, shape ok) is the particle
+    buffer even when it reads static: a resting sim doesn't change between the classifier's reads, while
+    the slot-3 target (the animated pose, inferred) still moves with the idle animation. Before this rule
+    the vanilla-pad run (2026-12-04) sampled slot 3. Slots 1-4 rank below every other live candidate."""
+    for c in cands:
+        if c["found_by"] == "vtable:slot0" and c["shape_ok"] and c["kind"] == "static":
+            c["kind"], c["resting"] = "live", True
     order = {"live": 0, "static": 1, "rest_copy": 2}
-    cands.sort(key=lambda c: (not c["shape_ok"], order[c["kind"]], c["found_by"] != "vtable:slot0",
+    slot_rank = lambda f: 0 if f == "vtable:slot0" else 2 if f.startswith("vtable:slot") else 1
+    cands.sort(key=lambda c: (not c["shape_ok"], order[c["kind"]], slot_rank(c["found_by"]),
                               -c["rigid"], -c["edges"], c.get("rigid_err") or 0.0))
     return cands
 
@@ -2466,9 +2507,18 @@ def selftest():
                   cands and cands[0]["found_by"] == "vtable:slot0" and cands[0]["kind"] == "live"
                   and cands[0]["_addr"] in (info["aos16_addr"], info["aos16_b_addr"])
                   and rep.get("cloth_instances", [{}])[0].get("particles") == fp.V, (a0 and hexaddr(a0)))
-            check("kilt header signature finds the buffer behind a size+0x13 header",
+            # the header path on a full pass 1 (the call above may stop early once slot 0 is found)
+            cloth_vtable = lambda proc, report: info["fake_vtable"]
+            try:
+                rep = {}
+                cands = locate(p, [fp], _NS(all_pages=False, max_region=None, anchors=False, geometric=False,
+                                            passes=3, interval=0.2, layouts=None, wlane=False, no_early_stop=True), rep)
+            finally:
+                cloth_vtable = real_vt
+            check("kilt header signature finds the buffer behind a size+0x13 header (full pass 1)",
                   any(c["_addr"] == info["aos16_addr"] and c["found_by"] in ("header", "vtable:slot0")
-                      for c in cands) and rep["pass1"]["header"][-1]["count"] >= 1, rep["pass1"]["header"])
+                      for c in cands) and rep["pass1"]["header"][-1]["count"] >= 1
+                  and rep["pass1"].get("stopped_early") is None, rep["pass1"]["header"])
             args = _NS(all_pages=False, max_region=None, anchors=True, geometric=True, passes=3, interval=0.2,
                        layouts=None, wlane=True)
             rep = {}
@@ -2488,6 +2538,22 @@ def selftest():
                   {"reseated": st3["reseated"], "valid": st3["valid"]})
             st2, _ = sample(p, fp, info["soa8x4_addr"], "soa8x4", 0.5, 20)
             check("kilt sampling works on SoA-8 too", st2["valid"] >= 5, st2["ratio_to_rest"])
+            # the vanilla-pad run's candidates (2026-12-04): slot 3 live, slots 0/1 static (a resting sim)
+            vp = [{"found_by": "vtable:slot3", "kind": "live", "shape_ok": True, "rigid": 1.0, "edges": 0.989,
+                   "rigid_err": 0.0},
+                  {"found_by": "vtable:slot0", "kind": "static", "shape_ok": True, "rigid": 1.0, "edges": 1.0,
+                   "rigid_err": 0.00181},
+                  {"found_by": "vtable:slot1", "kind": "static", "shape_ok": True, "rigid": 1.0, "edges": 1.0,
+                   "rigid_err": 0.0018},
+                  {"found_by": "header", "kind": "live", "shape_ok": True, "rigid": 0.99, "edges": 0.98, "rigid_err": 0.01}]
+            rk = _rank_candidates(vp)
+            check("kilt ranking: a resting slot 0 beats a live slot 3; slots 1-4 rank below a header hit",
+                  rk[0]["found_by"] == "vtable:slot0" and rk[0]["kind"] == "live" and rk[0].get("resting")
+                  and [c["found_by"] for c in rk[1:3]] == ["header", "vtable:slot3"], [c["found_by"] for c in rk])
+            calls = []
+            sst2 = scan_regions(p, regs[:50], [LiteralMatcher("x", b"\xde\xad")], stop=lambda: calls.append(1) or True)
+            check("scan stop(): asked after the first chunk, ends the scan", sst2.get("stopped_early") is True
+                  and len(calls) == 1, {k: sst2.get(k) for k in ("stopped_early", "bytes_read")})
             # which cloth data loaded: the raw package, found by its body name and diffed byte by byte
             pa, bodies, Va = synthetic_asset()
             aref = AssetRef("synthetic0", pa, bodies, "synthetic", Va)
@@ -2740,6 +2806,8 @@ def build_parser():
     p.add_argument("--anchors", action="store_true", help="also report static anchors (names, rest bytes, ids)")
     p.add_argument("--wlane", action="store_true", help="also try the w-lane signature (male cloth; noisy in GRB)")
     p.add_argument("--geometric", action="store_true", help="always run the hot-page geometry pass")
+    p.add_argument("--no-early-stop", action="store_true",
+                   help="scan all of memory in pass 1 even after the vtable path finds the kilt's slot 0")
     p.add_argument("--layouts", help=f"geometry layouts (default {','.join(DEFAULT_GEO_LAYOUTS)}; all: {','.join(LAYOUTS)})")
     p.add_argument("--passes", type=int, default=3); p.add_argument("--interval", type=float, default=0.25)
     p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
