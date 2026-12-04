@@ -19,14 +19,14 @@ install was written. The offline parts ran against a test window of the tool's o
 | …`WM_KEYDOWN`? | Yes, with the scan code and the extended bit in `lParam` | **verified offline** | selftest |
 | Does GRB itself act on them? | **Sometimes.** With GRB verified in front before every event, scan-code W moved the character in 2 runs of 6. The other 4 had no effect at all, Esc never opened a menu, and nothing found so far separates the two | **verified** (live, unreliable) | §5 |
 | Does a GRB in the background take input? | No. `WM_KEYDOWN`/`WM_KEYUP` posted to its window did nothing, and `SendInput` reaches only the window in front | **verified** (live) | §5, run B6 |
-| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4, then in 3 of 3 full `kilt-motion --input pad` runs in daylight. In the background, nothing moved and GRB showed no toast. LS held with the stick did **not** sprint; a click while already moving is built (§1.13) but untested live | **verified** (live) | §1.8, §1.12, §1.13 |
+| Does GRB read a virtual XInput pad? | **Only in front.** In front, the pad walked the operator and turned the camera in 4 runs of 4, then in 3 of 3 full `kilt-motion --input pad` runs in daylight. In the background, nothing moved and GRB showed no toast. **Buttons only with Steam Input off for GRB** (and GRB restarted): with it on, no button ever reached GRB (B, START ×2, D1–D3's LS); with it off, START opened the Loadout menu, B closed it, and the held LS sprinted (1.69× the walk on the minimap) | **verified** (live) | §1.8, §1.12, §1.15 |
 | …from the background, if told it's active (`WM_ACTIVATEAPP`/`WM_ACTIVATE` posted, then `WM_NCACTIVATE`/`WM_SETFOCUS` too)? | **Partly.** GRB shows its "Input device connected." toast, but the character doesn't move (3 runs of 3). The cursor was never clipped | **verified** (live) | §1.10 |
 | Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0). Live in daylight: 3 of 3 pad runs `moved` (3.92–9.51) | **verified** offline on the live frames, then live; pitch dark untested | §1.11, §1.12 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Can a run get from the title to the world with nobody at the machine? | **Built, not run.** On the pad: A at the title, then nothing through the connecting dialog and loading, with the world recognised by its HUD minimap. Any other screen stops the run, neutral and unplugged. Replayed on S1a's own launch screenshots, 7 cases of 7, late starts (on the dialog, in loading, in the world) included | **verified offline**; inferred live | §3.1 |
-| Can a run make sure the operator stands, in third person, camera behind, before driving? | **Built, not run.** `prepare` walks 0.9 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); inferred live | §1.14 |
-| Can we see every screen from the Steam launch to the world, and what gets past each? | **Built, not run.** `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); inferred live | §3.2 |
+| Can a run make sure the operator stands, in third person, camera behind, before driving? | **Partly, live.** In the world, HUD, light, the pad acting and the camera behind were all established live (2026-12-04). **The stance was not:** neither B nor R3 changed it, and whether she was crouched is open (§1.15). As built: `prepare` walks 2 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); the stance **not established** live | §1.14, §1.15 |
+| Can we see every screen from the Steam launch to the world, and what gets past each? | **Ran once, live** (2026-12-04): 264 frames of Connect, the splash and GRB, and the presses in them; it saw the world at +130 s but was stopped by its STOP file, since another app came to the front before the 3 s hold. `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); the capture and the world reading **verified live** | §3.2, §1.15 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
 | Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration*, since no vanilla motion burst landed (§5) | **inferred** for GRB | §4.2 |
@@ -45,8 +45,8 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | Command | What it is for | Needs |
 | --- | --- | --- |
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7; since §1.11 median-based and brightness-free) | GRB in front |
-| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live 4 times.** A1 (§1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21). D1–D3 (§1.12), in daylight: exit 0 `moved`, turn filmed, but the sprint phase didn't sprint. Since §1.13 the sprint clicks `LS` while moving, in a chain (untested live) | GRB in front; ViGEmBus |
-| `run --script prepare --input pad --pid P --run-dir D --granted G [--need-day]` | a known start before driving (§1.14): in the world, HUD, light (night flagged; `--need-day` stops on it), GRB acting on the pad, camera behind, standing, third person. Each item in the JSON's `prepare` as observed, set or flagged; `stance_presses` has each press's measure. Frames under `D/prepare`. ~14–25 s. **Not run live** | GRB in front, in the world; ViGEmBus |
+| `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live 5 times with its own sequence** (and 4 times as a probe with `--sequence`, §1.15). A1 (§1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21). D1–D3 (§1.12), in daylight: exit 0 `moved`, turn filmed, but the sprint phase didn't sprint. Since §1.13 the sprint holds `LS` once moving, in a chain. **It sprinted live** on 2026-12-04 at 05:12 with Steam Input off for GRB (sprint ÷ walk 1.69, §1.15). `--pad-repeat-ms` sets how often a held report is resent (default 16; 0 = once) | GRB in front; ViGEmBus; Steam Input off for GRB |
+| `run --script prepare --input pad --pid P --run-dir D --granted G [--need-day]` | a known start before driving (§1.14): in the world, HUD, light (night flagged; `--need-day` stops on it), GRB acting on the pad, camera behind, standing, third person. Each item in the JSON's `prepare` as observed, set or flagged; `stance_presses` has each press's measure. Frames under `D/prepare`, with each burst's `frames.json`. ~17–28 s. `--stance-button` picks the crouch press (default B). **Ran live 5 times** (§1.15): all but the stance established; the stance never was | GRB in front, in the world; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G` | from GRB's title to the world on the virtual pad (§3.1): A at the title, nothing after. Saves each screen it meets (`seen_NN_<state>.png`); stops at neutral, unplugged, on any screen it doesn't know. **Not run live** | GRB's main window up and in front; ViGEmBus |
@@ -831,6 +831,67 @@ If the hem metric needs a clean picture, the HUD can go off **after** `prepare`.
 path, though. GRB has no single HUD key on the pad that we know of, so it needs its screens
 captured first.
 
+### 1.15 The record window: pad buttons, Steam Input, and the first sprint (live, 2026-12-04, 04:28–05:13)
+
+SylDesk, vanilla install (S1 taken out; check end passed at 04:23). The window was granted by the
+hub with the maintainer's "Yes, all of that", "open it now", "take focus", "try R3" and "just run
+the sprint". Daylight, rain, jungle. GRB pid 22056, then 26080 after a restart. Every run unplugged
+the pad at its end, and nothing was written to the install or the saves.
+
+| Time | Run | Result |
+| --- | --- | --- |
+| 04:28 | `record --log-input` (§3.2) | Stopped by its STOP file, exit 0: 264 frames over 172 s, 6 keys and 6 clicks kept, hooks never lost. The world was detected from +130.1 s, but another app came to the front at +133.1 s, 0.9 s before the 3 s hold |
+| 04:32 | `prepare` | Exit 5 `not_in_front`: the maintainer was away from GRB and nothing came forward. Nothing sent |
+| 04:34 | `prepare --take-focus` | Exit 1 at the walk check (0.13). The 0.9 s walk went out before GRB took the new pad: its "Input device connected." toast came ~1.8 s in. Fixed by a 3 s stand (`d5b3df4`) |
+| 04:38 | the same, 3 s stand | Exit 1 at the walk check (1.98 < 2.0), a false negative: both toasts came during the stand, the prompt switched to the pad's glyph, and she walked. Fixed by a 2 s walk (`7cb7859`) and a walk line of 1.2 (`be64605`) |
+| 04:42 | the same | The walk passed (6.14). Then **B didn't change the stance** (+0.002), `stance_unclear` |
+| 04:50 | START probe: START ×2 | **Nothing.** The minimap held in all 92 frames; GRB had taken the pad |
+| 04:56 | the same, Steam Input off (no restart) | Exit 5: the maintainer was busy in Steam, and take-focus only checked idleness at its start. Fixed in `84cec5a` |
+| 04:58 | the same | Nothing, but GRB never took the pad (no toast of its own): turning Steam Input off live cut GRB off from it |
+| 05:05 | restarted GRB (26080), Steam Input off: walk 0.8 s, START ×2 | She walked. **START 1: nothing. START 2: the Loadout menu opened** |
+| 05:07 | B ×2 | **B 1 closed the menu** (the minimap is back ~0.6 s later). B 2, in the world: no stance change (0.0) |
+| 05:10 | `prepare --stance-button RS` | The walk passed (5.21). R3: no stance change, and nothing else visible either |
+| 05:12 | `kilt-motion --input pad` (the sprint hold) | Exit 0, `moved` 8.31. **She sprinted**: sprint ÷ walk 1.69 on the minimap (§1.12's speedometer) |
+
+> **Verified (live):**
+> - **With Steam Input on, no pad button reached GRB:** B in the world, then START twice. Sticks
+>   did, every time. That covers D1–D3's LS too, which didn't sprint (§1.12).
+> - **With Steam Input off for GRB, and GRB restarted, buttons arrive.** START opened the Loadout
+>   menu and B closed it. The setting is Steam > GRB > Properties > Controller. Globally, Steam
+>   Input is on for Xbox pads (`SteamController_XBoxSupport=1`, the hub's read of
+>   `localconfig.vdf`), and GRB had no per-game override until the maintainer set one.
+> - **Changing that setting while GRB runs is worse than either:** GRB stopped seeing a newly
+>   plugged pad at all (no toast).
+> - **The held LS sprints** (`SPRINT_HOLD`) with Steam Input off. Speed on the minimap: walk
+>   2.49 px/s, sprint 4.22 px/s, ratio 1.69, against 0.83–0.98 in D1/D2 (Steam Input on). By eye
+>   the sprint frames show a running gait, the rifle low, and the sprint camera: pulled in, with
+>   motion blur at the edges. She started kneeling, so the walk is a crouched walk.
+> - **GRB takes a new pad ~2 s after the plug** (its toast and Steam's). A walk before then is lost.
+>   Both scripts now stand 3 s first.
+> - **GRB did not pause on any unplug:** each next run found the HUD.
+
+> **Not established:**
+> - **Which button changes the stance.** In the world, neither B (twice) nor R3 changed it, and R3
+>   did nothing visible at all. GRB's bindings aren't readable on disk (`DefaultBindings.map` is a
+>   device map), so it waits for the maintainer to read Settings > Controls > Controller.
+> - **Whether she was crouched at all.** She walks upright and kneels at every stop. If GRB kneels a
+>   standing operator at rest in vegetation, `prepare`'s toggle-and-watch needs rethinking, not a
+>   different button.
+> - **Why START 1 was lost at 05:05** while START 2 worked. At 05:07, the first button after the
+>   plug (B 1) worked, so it isn't a rule.
+
+**What changed in the tool, all in this window** (selftest `--no-window` after each: 28, then 29
+passed, and 1 skipped):
+- `d5b3df4`, `7cb7859`, `be64605`: prepare stands 3 s, walks 2 s, scores the walk against 1.2, and
+  saves each burst's frame times (`frames.json`).
+- `6aa02fd`: the pad selftest reads buttons back through XInput (A+B+START+LS = 0x3050). It skips
+  that part while GRB runs, and has not run yet.
+- `bc7b197`: `--pad-repeat-ms` (default 16). A held segment resends its report every 16 ms, like a
+  real pad; 0 keeps one report per segment. Every run in this window used one report per segment
+  (from 04:56 on through `--pad-repeat-ms 0`), so the resend mode is still untested live.
+- `84cec5a`: `--take-focus` watches for 2 s of idle through the whole wait, not only at its start.
+- `a20c0ed`: `--stance-button` (default B).
+
 ## 2. Capture
 
 Three methods, all in the tool, all cropped to the window's client area:
@@ -1192,7 +1253,15 @@ python tools/grb_drive.py record --run-dir D --granted G [--log-input] [--max-s 
 > windows in 3.7 ms. The DXGI grab of a 1796×1031 monitor took 342 ms the first time, then about
 > 8 ms.
 
-> **Inferred, until the live window:**
+> **Live (2026-12-04 04:28, §1.15):** one launch by hand, 172 s, 264 frames: Connect's window (15
+> frames, from +21.7 s), GRB's 466×310 splash (1), and GRB's main window (248, from +45.3 s). The
+> input log kept 6 keys and 6 clicks, and noted 11 ticks of input elsewhere; the hooks never dropped.
+> DXGI grabbed throughout, with no fallback. The minimap detector saw the world from +130.1 s (ring
+> 0.60–0.73, arrow ~0.20), but another app came to the front at +133.1 s, 0.9 s before the 3 s hold,
+> and the hold resets then. So the hub stopped it with the STOP file. **Open:** let the hold survive
+> a switch to another app, or shorten it.
+
+> **Inferred, until the live window** (the first two now answered by the run above):
 > - that GRB's splash, Connect's sign-in and the title each get their own window, or come and go in
 >   GRB's main one;
 > - that DXGI keeps working through GRB's mode switches (BitBlt takes over if not, and

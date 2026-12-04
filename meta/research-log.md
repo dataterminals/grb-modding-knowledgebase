@@ -10080,3 +10080,54 @@ as `load-timeout`. Both bugs are layer 1's and the orchestrator's. The fixes are
 ### Files
 - `tools/grb_launch_watch.py`, `tools/grb_harness.py`, `meta/test-harness.md` §3.2, §3.3, §3.6, §3.8,
   §8, §10.2, §11.
+
+## Entry — 2026-12-04 — Live: Steam Input was eating every pad button; with it off, the held LS sprints
+
+**Where:** SylDesk, vanilla install (S1 taken out; check end passed 04:23), 04:28–05:13, harness
+layer 2 (`tools/grb_drive.py`, branch `claude/harness-drive-day`). The window was granted by the
+hub on the maintainer's word at each step. Full run table: `meta/notes-harness-input.md` §1.15.
+
+**The question.** No pad button had ever been seen to work in GRB. Sticks had: walks and camera
+turns in every pad run since 2026-12-03. But D1–D3's LS didn't sprint, and today `prepare`'s B
+didn't crouch.
+
+- **VERIFIED (live), the cause: Steam Input.**
+  - It is on globally for Xbox pads (`SteamController_XBoxSupport=1`), and GRB had no per-game
+    override.
+  - With it on, START twice opened nothing (92 frames, the minimap never left). That was after GRB
+    had taken the pad, as its own toast shows.
+  - After the maintainer turned Steam Input off for GRB **and restarted GRB**, START opened the
+    Loadout menu and B closed it.
+  - Turned off while GRB was running, GRB stopped seeing a newly plugged pad at all.
+- **VERIFIED (live): the held LS sprints.** This is `SPRINT_HOLD`: the stick, then LS held from
+  0.6 s to 3 s.
+  - On the minimap speedometer (notes §1.12), the walk read 2.49 px/s and the sprint 4.22 px/s, a
+    ratio of 1.69. D1/D2 had read 0.83–0.98.
+  - By eye, the sprint frames show a running gait, the rifle low, and the sprint camera: pulled in,
+    with motion blur at the edges.
+  - She started kneeling, so the walk is a crouched walk.
+- **VERIFIED (live): GRB takes a newly plugged pad ~2 s after the plug.** Its "Input device
+  connected." toast and Steam's "Controller Connected" both show it. `prepare`'s 0.6 s stand walked
+  into nothing, so both scripts now stand 3 s first.
+- **NOT ESTABLISHED: the stance.**
+  - B (twice) and R3 each changed nothing in the world; R3 did nothing visible at all.
+  - GRB's live bindings aren't on disk in readable form: `DefaultBindings.map` is a device map.
+  - She also walks upright and kneels at every stop, so whether she was crouched at all is open.
+    Next: the maintainer reads crouch in GRB's controller settings.
+- **`record` ran once live.** It took 264 frames (Connect, the splash, GRB's main window) and the
+  presses in them, redacted. It saw the world at +130.1 s, but another app came to the front 0.9 s
+  before its 3 s hold, so it was stopped by its STOP file. Open: a hold that survives a switch to
+  another app.
+- **Tool changes in the window:**
+  - `d5b3df4`: a 3 s stand before prepare's walk;
+  - `7cb7859`: the walk lasts 2 s;
+  - `be64605`: the walk check gets its own line (1.2), and prepare's bursts save frame times;
+  - `6aa02fd`: the pad selftest reads buttons back;
+  - `bc7b197`: `--pad-repeat-ms`, a held report resent every 16 ms, untested live;
+  - `84cec5a`: take-focus watches for idle through the whole wait;
+  - `a20c0ed`: `--stance-button`.
+
+  `--no-window` selftest: 29 passed, 1 skipped.
+- **For the hem metric:** the 05:12 sprint run is a vanilla burst in daylight, with walk, sprint and
+  turn: a candidate first vanilla baseline. It is at
+  `D:\GRB_Backups\harness-runs\20261204-051201_sprint1-hold\motion`.
