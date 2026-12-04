@@ -7,15 +7,15 @@
  "hooks": "lane2a-s1.hooks.json",
  "refs": null,
  "pins": {
-  "of": "layer 2 at 7ad4203 (claude/harness-drive-day): await-game, the launch path with the gated click at character select, prepare's sprint stand-up, kilt-motion and quit (proven live on 2026-12-04, M3b and M4, at 3abfccf), plus the second reader's two fixes: the click re-checks its spot right before the button goes down, and no click past a mouse hook that hasn't seen the pointer move",
+  "of": "layer 2 at 73760a8 (claude/harness-drive-day): await-game, the launch path with the gated click at character select, prepare's sprint stand-up, kilt-motion and quit (proven live on 2026-12-04, M3b and M4 at 3abfccf, and the done run on main 4834176 at 7ad4203), plus the second reader's two fixes (7ad4203: the click re-checks its spot right before the button goes down; no click past a mouse hook that hasn't seen the pointer move) and a pointer wiggle that wakes GRB's mouse mode before the character-select click (73760a8)",
   "files": {
-   "tools/grb_drive.py": "3867E716DB6A42FFC1A13DBB72C2A64EAB7EB24678FA469755A9BC88E278A46A",
+   "tools/grb_drive.py": "88579664C5235F8BA784D3F9B1C98479A6CD1BCE804F1A5FBBF185636A4E1779",
    "tools/grb_drive_pad.py": "89D824F1D1D124C23F4A1414878A2C88439DA9B7F5022E2E63B218C10786520A",
-   "tools/paths/launch-to-world-pad.json": "57B18466610408017839E933D1A98D6E0F37705A03532318D4E2937E53231911",
+   "tools/paths/launch-to-world-pad.json": "95AEC3238CDEFEB0A5784C10F42B3058975ABF9E32CA96A0793AB3F49F2F9719",
    "tools/paths/grb-launch-screens.json": "E4047D9DC6AFE2584916CA77D026EA2A7CFB5A11E3B02896AAE254C445485088",
    "tools/paths/connect-screens.json": "98FF794FC5A00CD53F8D0FA5CD6E881BDA989909A167DFA3C738A19E70F657C2"
   },
-  "note": "SHA-256 of each file with CRLF read as LF, taken from git show 7ad4203:<file>. A run refuses (exit 5) if any differs; plan lists them."
+  "note": "SHA-256 of each file with CRLF read as LF, taken from git show 73760a8:<file>. A run refuses (exit 5) if any differs; plan lists them."
  },
  "steam_input": "off",
  "preflight": [
@@ -55,7 +55,7 @@
     "600"
    ],
    "bound": 660,
-   "note": "--deadline-s 600 under its 660 s bound (layer 2's advice): its own step budget, the default deadline, is 1083 s worst case (1143 s with the 60 s grace, grb_drive.py at 7ad4203), so without it a stuck load would be killed by the orchestrator instead of stopping itself with its JSON. M3b took about 110 s. Title to world: pad A at the title, then at character select one left click on the character card, gated on character select and on GRB's window being under the point; up to 4 clicks 17 s apart while its busy spinners show (3abfccf; the 5 s wait and retries are not yet proven live). Its screen classifier is the authority for the world: layer 1's read volume can't tell character select (~1.6 GB) from the world without the HUD minimap. Stops (exit 1): unknown_screen, stop_screen, screen_changed, did_not_arrive, click_blocked, real_input. Live end to end once (M3b, 2026-12-04 08:22-08:24, exit 0)."
+   "note": "--deadline-s 600 under its 660 s bound (layer 2's advice): its own step budget, the default deadline, is 1083 s worst case (1143 s with the 60 s grace, grb_drive.py at 7ad4203 and 73760a8), so without it a stuck load would be killed by the orchestrator instead of stopping itself with its JSON. M3b took about 110 s. Title to world: pad A at the title, then at character select one left click on the character card, gated on character select and on GRB's window being under the point; up to 4 clicks 17 s apart while its busy spinners show (3abfccf; the 5 s wait and retries are not yet proven live). Its screen classifier is the authority for the world: layer 1's read volume can't tell character select (~1.6 GB) from the world without the HUD minimap. Stops (exit 1): unknown_screen, stop_screen, screen_changed, did_not_arrive, click_blocked, real_input. Live end to end once (M3b, 2026-12-04 08:22-08:24, exit 0)."
   }
  },
  "in_world": {

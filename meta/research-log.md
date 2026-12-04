@@ -10680,8 +10680,18 @@ it owns it". Built offline on `test-harness` from `177c553`; nothing launched.
 - **The pin moved once.** It was first `3abfccf`. Layer 2's branch then went on: `28b1e0b`, the hem
   metric, and `7ad4203`, its second reader's two should-fix items (the click re-checks its spot right
   before the button goes down; no click until the mouse hook has seen the pointer move). Each
-  changed `grb_drive.py` only, and no exit kind changed. At the hub's word the specs pin `7ad4203`;
-  the other four files are the same as at `3abfccf`.
+  changed `grb_drive.py` only, and no exit kind changed. At the hub's word the specs pinned
+  `7ad4203`; the other four files are the same as at `3abfccf`.
+- **The pin moved again, after the done run, to `73760a8`** (one commit on main `4834176`).
+  - Its change: a pointer wiggle that wakes GRB's mouse mode before the character-select click. In
+    both pad-route runs the first click did nothing (M3b ~3 s in; the done run ~8 s in, past the
+    record's 3.7 s of busy spinners), and the retry loaded.
+  - Changed: `grb_drive.py` (`88579664…4E1779`) and `paths/launch-to-world-pad.json`
+    (`95AEC323…2F9719`), verified from `git show 73760a8:<file>`; the other three are unchanged.
+  - The path's step budget is unchanged at 1,083 s: only the click's `send` string changed, with the
+    same 5 s of waits. `await-game`'s line and `minimap()` are unchanged.
+  - On a scratch copy of the tools with `73760a8`'s files, `plan` has no problems for `s1a`,
+    `s1a-pad` and `vanilla-pad`, and layer 1's minimap import works.
 
 ### The standing median: `stand` and `settle2` only (the orchestrator's call, 2026-12-04)
 - **Layer 2's suggestion,** relayed by the hub (notes §4.4): judge on `stand` and `settle2`, not on
