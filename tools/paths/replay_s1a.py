@@ -65,12 +65,19 @@ class FakeGRB:
 
 
 class PadStub:
+    """Records every report; the game sees a press only on a button's down-edge, as a real game does
+    (a held button is resent every few ms since 2026-12-04, --pad-repeat-ms)."""
+
     def __init__(self, game):
-        self.game, self.sent = game, []
+        self.game, self.sent, self.down = game, [], set()
 
     def send(self, **kw):
         self.sent.append(kw)
-        self.game.press(kw.get("buttons", []))
+        now = set(kw.get("buttons", []))
+        new = sorted(now - self.down)
+        self.down = now
+        if new:
+            self.game.press(new)
 
 
 def scaled(path, k=0.02):
@@ -94,8 +101,10 @@ def case(name, path, refs, frames, **game_kw):
         err = e.kind
     finally:
         keys.release_all(final=True)
+    sent = keys.pad.sent
+    runs = [x for i, x in enumerate(sent) if i == 0 or x != sent[i - 1]]   # each held state once
     return {"case": name, "abort": err, "steps": [(s["step"], s["result"]) for s in log],
-            "pad": keys.pad.sent, "pad_out": keys.pad_out}
+            "pad": runs, "reports": len(sent), "pad_out": keys.pad_out}
 
 
 def main():

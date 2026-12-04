@@ -145,6 +145,8 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
                  neutral report between them (the stick never lets go), neutral only at its end;
                  here: move, click LS while moving, keep moving (the click reading of sprint).
                  A sequence is either keys and mouse or pad, never both (exit 2).
+                 A held segment resends its report every 16 ms, like a real pad's state stream
+                 (--pad-repeat-ms N; 0 = one report per segment, the behaviour before 2026-12-04).
 
 Home, PrintScreen and the Windows keys are not in the table: Home toggles ReShade's
 overlay on SylDesk, and the overlay swallows input.
@@ -234,6 +236,8 @@ EXIT_OK, EXIT_NEG, EXIT_USAGE, EXIT_NOGAME, EXIT_INTERNAL, EXIT_REFUSED = 0, 1, 
 
 TAP_MS = 60
 MAX_HOLD_MS = 60000                  # the longest hold a sequence token may ask for
+PAD_REPEAT_MS = 16                   # a held pad segment resends its report this often, like a real pad's
+                                     # state stream (--pad-repeat-ms; 0 = one report per segment, as before)
 FRAME_BUDGET = 900 << 20             # bytes of frames held in memory before spilling to disk
 HEARTBEAT_S = 0.5                    # our own events must come back through the guard's hooks within this
 QUIET_S = 0.5                        # no real input for this long (and this long after focus) before the first event
@@ -1202,6 +1206,7 @@ class Keys:
         self.held, self.unreleased = [], []
         self.sent = 0
         self.pad, self.pad_out, self.pad_reports = None, False, 0   # run --input pad: a grb_drive_pad.Pad
+        self.pad_repeat_ms = PAD_REPEAT_MS
         self.gate = None                  # gate(report): raises Abort unless the screen is right for a button
         self._kb_times, self._ms_times = [], []                       # send times, for the guard heartbeat
         self.log = []
@@ -1339,14 +1344,15 @@ class Keys:
         time.sleep(0.06)
         self.button("l", False)
 
-    def pad_send(self, report, check=True):
+    def pad_send(self, report, check=True, gate=True):
         """One report to the virtual pad (sticks, triggers, buttons). A deflection is never sent
         unchecked (halt, guard, deadline, GRB in front: GRB reads a pad only while in front), and is
         marked before it goes, so release_all() always brings the pad back to neutral. A neutral
         report goes out unchecked when check=False, like a key-up. A report with buttons first goes past
-        `gate`, when one is set: a look at the screen right before the press (B on a menu goes back)."""
+        `gate`, when one is set: a look at the screen right before the press (B on a menu goes back).
+        gate=False for a resend of a state already sent: it presses nothing new."""
         live = any(report.values())
-        if live and report.get("buttons") and self.gate is not None:
+        if gate and live and report.get("buttons") and self.gate is not None:
             self.gate(report)                 # outside the lock: it may grab a frame; check() follows at once
         with self.lock:
             if live or check:
@@ -1365,6 +1371,29 @@ class Keys:
             self.pad_reports += 1
             if not live:
                 self.pad_out = False
+
+    def pad_hold(self, report, ms):
+        """Hold one pad state for ms. The report goes out now and, with pad_repeat_ms, again every
+        pad_repeat_ms until the time is up, the way a real pad streams its state: a reader that takes
+        changes, or drops a state it hasn't heard again, still sees it held. Only the first report goes
+        past the gate; every one is checked (halt, guard, deadline, GRB in front). A neutral state is
+        sent once."""
+        self.pad_send(report)
+        every = self.pad_repeat_ms
+        if not every or not any(report.values()):
+            self.sleep(ms)
+            return
+        end = time.perf_counter() + ms / 1000.0
+        while True:
+            left = (end - time.perf_counter()) * 1000.0
+            if left <= 0:
+                return
+            # time.sleep, not self.sleep: Event.wait rounds up to Windows' ~15.6 ms ticks (16 ms came out
+            # as ~30), time.sleep is high-resolution. Each resend's check() still sees a halt within a slice.
+            time.sleep(min(every, left) / 1000.0)
+            if end - time.perf_counter() <= 0:
+                return
+            self.pad_send(report, gate=False)
 
     def sleep(self, ms):
         end = time.perf_counter() + ms / 1000.0
@@ -1463,8 +1492,7 @@ class Keys:
                     chain = op[1] if isinstance(op[1], list) else [(op[1], op[2])]
                     for i, (rep, ms) in enumerate(chain):  # a chain: no neutral between its segments
                         self.note("pad", ms=ms, **rep, **({"seg": f"{i + 1}/{len(chain)}"} if len(chain) > 1 else {}))
-                        self.pad_send(rep)                    # each one checked: halt, guard, deadline, focus
-                        self.sleep(ms)
+                        self.pad_hold(rep, ms)                # each report checked: halt, guard, deadline, focus
                     self.pad_send({}, check=False)
                     time.sleep(0.03)
         finally:
@@ -3623,10 +3651,10 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         def send(self, **kw):
             self.sent.append(kw)
     kp = Keys(None, None, dry=False)               # no hwnd: no focus check; pad ops only, so no SendInput
-    kp.pad = _Pad()
+    kp.pad, kp.pad_repeat_ms = _Pad(), 0           # these checks are about one report per segment
     kp.run(parse_seq(["pad:ls=0,32767:20 wait:5 pad:rs=100,0+A:10"]))
     kd = Keys(None, None, dry=False, deadline_s=0.05)
-    kd.pad = _Pad()
+    kd.pad, kd.pad_repeat_ms = _Pad(), 0
     try:
         kd.run(parse_seq(["pad:ls=0,32767:2000"]))
         dl = None
@@ -3638,6 +3666,31 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         nopad = None
     except Abort as e:
         nopad = e.code
+    kr = Keys(None, None, dry=False)               # a held segment resends its report (PAD_REPEAT_MS)
+    kr.pad, kr.pad_repeat_ms = _Pad(), 16
+    rgates = []
+    kr.gate = lambda rep: rgates.append(rep.get("buttons"))
+    kr.run(parse_seq(["pad:B:100 pad:ls=0,32767:80/ls=0,32767+LS:80"]))
+    rsent = kr.pad.sent
+    rcoll = [x for i, x in enumerate(rsent) if i == 0 or x != rsent[i - 1]]   # runs of one state, collapsed
+    krd = Keys(None, None, dry=False, deadline_s=0.08)
+    krd.pad, krd.pad_repeat_ms = _Pad(), 16
+    try:
+        krd.run(parse_seq(["pad:ls=0,32767:2000"]))
+        rdl = None
+    except Abort as e:
+        rdl = e.kind
+    repeat_ok = (rcoll == [{"buttons": ["B"]}, {}, {"lx": 0, "ly": 32767}, {"lx": 0, "ly": 32767, "buttons": ["LS"]},
+                           {}]
+                 and rsent.count({"buttons": ["B"]}) >= 3 and rsent.count({"lx": 0, "ly": 32767}) >= 2
+                 and rgates == [["B"], ["LS"]] and not kr.pad_out
+                 and rdl == "deadline" and len(krd.pad.sent) >= 3 and krd.pad.sent[-1] == {}
+                 and {} not in krd.pad.sent[:-1] and not krd.pad_out)
+    ok("pad repeat: a held segment resends its report while held (B 100 ms: several B reports), a chain's "
+       "segments each repeat with no neutral between, only the first report of a press goes past the gate, and "
+       "a deadline mid-hold still ends at neutral",
+       repeat_ok, b_reports=rsent.count({"buttons": ["B"]}), collapsed=rcoll, gates=rgates, abort=rdl,
+       abort_reports=len(krd.pad.sent))
     toast = bytearray(stand_f[0].data)             # "Input device connected." in the bottom fifth
     for y in range(60, 70):
         toast[(y * 128 + 40) * 4:(y * 128 + 90) * 4] = b"\xff" * 200
@@ -3652,10 +3705,10 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     fwd = {"lx": 0, "ly": 32767}
     chain_tok = "pad:ls=0,32767:20/ls=0,32767+LS:10/ls=0,32767:10"
     kc = Keys(None, None, dry=False)
-    kc.pad = _Pad()
+    kc.pad, kc.pad_repeat_ms = _Pad(), 0
     kc.run(parse_seq([chain_tok]))
     kcd = Keys(None, None, dry=False, deadline_s=0.05)
-    kcd.pad = _Pad()
+    kcd.pad, kcd.pad_repeat_ms = _Pad(), 0
     try:
         kcd.run(parse_seq(["pad:ls=0,32767:20/ls=0,32767+LS:2000"]))
         cdl = None
@@ -3754,7 +3807,7 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     for ignore, broken, flip in ((False, False, None), (True, False, None), (False, True, None), (False, False, 2)):
         game = _Game(ignore, flip)
         kg = Keys(None, None, dry=False, deadline_s=10)
-        kg.pad = _GamePad(game)
+        kg.pad, kg.pad_repeat_ms = _GamePad(game), 0   # exact report lists: one report per segment
         if broken:                                 # the world turns into something unknown after the press
             kg.pad.send = (lambda f: lambda **kw: (f(**kw), setattr(game, "state", "lost")))(kg.pad.send)
         with tempfile.TemporaryDirectory() as td:
@@ -3915,7 +3968,9 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
             pad_sent = box["pad"].sent if "pad" in box else []
             prep.append({"abort": kind, "stance": pout.get("prepare", {}).get("stance", {}).get("status"),
                          "presses": [round(s["rel"], 3) for s in pout.get("stance_presses", [])],
-                         "b": sum(1 for s in pad_sent if "B" in s.get("buttons", [])), "end": game.stance,
+                         "b": sum(1 for i, s in enumerate(pad_sent) if "B" in s.get("buttons", [])   # presses:
+                                  and (i == 0 or "B" not in pad_sent[i - 1].get("buttons", []))),   # down-edges
+                         "end": game.stance,
                          "neutral": not pad_sent or pad_sent[-1] == {}, "unplugged": pout.get("pad_unplugged"),
                          "guard_stopped": box["guard"].stopped,
                          "nudge": next(({k: v for k, v in st.items() if k in ("ok", "ratio", "why")} for st in psteps
@@ -5570,6 +5625,9 @@ def build_parser():
     p.add_argument("--input", default="keys", choices=INPUTS,
                    help="kilt-motion or a path JSON: keys (SendInput, the default) or pad (a virtual Xbox 360 "
                         "pad on the ViGEm bus, tools/grb_drive_pad.py; GRB must still be in front)")
+    p.add_argument("--pad-repeat-ms", type=int, default=PAD_REPEAT_MS,
+                   help=f"--input pad: a held segment resends its report every N ms, like a real pad (default "
+                        f"{PAD_REPEAT_MS}); 0 = one report per segment, as before 2026-12-04")
     p.add_argument("--min-motion", type=float, default=MOTION_MIN,
                    help=f"kilt-motion: exit 1 did_not_arrive unless the median walk/sprint/turn frame differs from "
                         f"standing this many times more than the median stand frame does (default {MOTION_MIN:g}; "
@@ -5627,8 +5685,12 @@ def main(argv=None):
         # 1584x861 on SylDesk); at 2 it is ~240 MB and ~4 s, well inside the orchestrator's 60 s bound.
         half = a.cmd == "record" or (a.cmd == "run" and getattr(a, "script", None) in ("kilt-motion", "prepare"))
         a.scale = 2 if half else 1
-    global FRAME_BUDGET
+    global FRAME_BUDGET, PAD_REPEAT_MS
     FRAME_BUDGET = max(0, a.frame_budget_mb) << 20
+    if getattr(a, "pad_repeat_ms", None) is not None:
+        if not 0 <= a.pad_repeat_ms <= 1000:
+            return emit({"error": "--pad-repeat-ms must be 0..1000", "abort_kind": "usage"}, EXIT_USAGE, a.cmd)
+        PAD_REPEAT_MS = a.pad_repeat_ms
     capped = memory_cap(a.mem_mb)
     set_dpi_aware()
     kernel32.SetConsoleCtrlHandler(_CTRL_HANDLER, True)   # Ctrl+Break / a closed console: let go of keys first
