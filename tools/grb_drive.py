@@ -15,14 +15,19 @@ and presses keys, nothing else.
     python tools/grb_drive.py send --granted G ESC wait:800 "W:1500"        # GRB must be in front
     python tools/grb_drive.py run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]
     python tools/grb_drive.py run --script kilt-motion --input pad --pid P --run-dir D --granted G
+    python tools/grb_drive.py run --script prepare --input pad --pid P --run-dir D --granted G [--need-day]
     python tools/grb_drive.py run --script quit --pid P --run-dir D --granted G [--wait-exit 90]
     python tools/grb_drive.py run --script path.json --refs refs.json --pid P --run-dir D --granted G
+    python tools/grb_drive.py run --script tools/paths/title-to-world-pad.json --input pad --pid P \\
+        --run-dir D --granted G         # title -> world on the pad (screens from S1a; tools/paths/)
     python tools/grb_drive.py ref add NAME --refs refs.json [--region fx,fy,fw,fh ...]
+    python tools/grb_drive.py ref add world --refs refs.json --detector minimap
     python tools/grb_drive.py where --refs refs.json [--frame shot.png]
     python tools/grb_drive.py hem --frames DIR --roi x,y,w,h --sample x,y,w,h [--bg x,y,w,h] \\
         --save-baseline base.json                    # calibrate on vanilla
     python tools/grb_drive.py hem --frames DIR --baseline base.json      # verdict for a run
     python tools/grb_drive.py release               # let go of keys a killed run left held down
+    python tools/grb_drive.py record --run-dir D --granted G [--log-input] [--max-s 600]   # a launch, by hand
 
 The harness contract v1 (meta/test-harness.md section 10.1, branch test-harness): stdout carries
 ONE JSON object, printed last, with tool, cmd, contract, ok, error, pid, run_dir and granted;
@@ -40,7 +45,9 @@ human text goes to stderr. Exit codes:
 not_in_front, not_quiet, no_granted, no_capture, capture_failed, still_running, quit_failed,
 indeterminate, guard_failed, guard_lost, deadline, window_hung, unreleased, halted, stop_screen,
 no_window, usage, pad_unavailable (exit 4: no ViGEm bus, or the pad didn't plug; nothing sent),
-pad_failed (exit 4: the bus refused a report mid-run).
+pad_failed (exit 4: the bus refused a report mid-run), screen_changed (a path: the fresh look right
+before a press didn't show the step's screen; nothing pressed), stale_frame (no recent frame to look
+at before a press), and for prepare: not_in_world, not_day, stance_unclear.
 
 Shared flags, before or after the command: --pid P (only that process; GRB is never picked by
 name then), --run-dir D (every file goes under D), --granted "<who said yes, when>" (required to
@@ -65,7 +72,10 @@ Named scripts for `run`:
                  driver unplugs it on a kill too). GRB reads a pad only while it is in front (live
                  2026-12-03), so the focus checks stay. The guard leaves our own pad's XInput slot alone
                  and still trips on the keyboard, the mouse and any other pad. The motion check skips
-                 the bottom fifth of the picture, where the pad's connect toasts appear.
+                 the bottom fifth of the picture, where the pad's connect toasts appear. Its sprint is
+                 a chain: the stick forward, then LS down 0.6 s into the move and held with the stick
+                 to 3 s (LS with the stick from a standstill didn't sprint, live 2026-12-03; this is
+                 untested). The click reading, for --sequence: SPRINT_CLICK in the source.
                  Before a run is trusted, its frames must show motion, or it exits 1 did_not_arrive:
                  the median walk/sprint/turn frame must differ from the stand phase --min-motion (2)
                  times more than the median stand frame does, on a coarse brightness-free fingerprint
@@ -73,8 +83,37 @@ Named scripts for `run`:
                  dusk and a lightning flash on under half the moving frames don't fool it; frames too
                  flat to read (black, a fade) fail closed. The `moved` step's by_phase gives each
                  moving phase alone (a 2 s walk at night ramps up: A1 read walk 1.17, sprint 5.77).
+    prepare      (--input pad only) a known start before driving, each item reported as observed, set
+                 or flagged in the JSON's "prepare", or the run stops (exit 1) with the reason, the pad
+                 neutral and unplugged. In order: in the world (the HUD minimap, checked again before
+                 every press: B on a menu goes back, on the connecting dialog it cancels; else
+                 not_in_world); the HUD (kept on: the world check needs it); the light (day, dusk or
+                 night from the picture's bright tail; night is flagged, --need-day stops on it,
+                 not_day); a 2 s walk forward that must move the picture (GRB acts on the pad, else
+                 did_not_arrive) and leaves the camera behind the operator; then the stance, by
+                 toggle and watch: press B (crouch), measure how far the operator moved against the
+                 scene, repeat; a press that lowered them followed by one that raised them proves they
+                 now stand (2 presses from standing, 3 from a crouch, 4 from prone; else
+                 stance_unclear). Third person is what makes that work, so it is observed with it.
+                 Frames of every move under D/prepare. ~14 s from standing, ~25 s from prone (plus
+                 the 10 s focus wait at worst). Untested live: the operator's spot
+                 (STANCE_OP) and the shift threshold need one live calibration (notes §1.14).
     quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
                  the process to exit. No focus or keys needed (--confirm-key adds one press).
+
+RECORD. `record` watches while the maintainer launches GRB and clicks through by hand, to build a
+path from: it sends nothing, takes no focus and opens no window. About 3 times a second, if a window
+of GRB or Ubisoft Connect is in front, it crops each of their windows from a whole-monitor grab (DXGI
+duplication per monitor, BitBlt where that fails) and saves it half size under D/record/frames,
+unless it is the same as that window's last frame. With any other app in front it saves nothing. It
+stops by itself once GRB shows its HUD minimap for --world-s (3 s), at --max-s (600), when the stop
+file (D/STOP) appears, or on Ctrl+C. D/record/index.jsonl lists the frames and each change of the
+app in front. --log-input adds D/record/input.jsonl, from the guard's hooks used only to observe,
+and XInput button edges. An event is kept only if GRB's or Connect's window was in front when it
+happened. Keys: navigation keys by name, any other key only as "char key". Clicks and wheel are
+kept with their position as a fraction of the window under them, inside GRB's or Connect's windows
+only; mouse moves are never kept. Input in another app leaves one "input elsewhere" line per tick,
+saying nothing more. Notes §3.2.
 
 INPUT. Keys go out through SendInput as set-1 scan codes (KEYEVENTF_SCANCODE,
 plus EXTENDEDKEY for the E0 keys), the codes GRB's own DefaultBindings.map uses
@@ -102,7 +141,12 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
     pad:ls=0,32767:2000   (--input pad only) the left stick full forward for 2 s, then neutral;
                  parts joined by +: ls=X,Y rs=X,Y (-32768..32767, +Y forward), lt=N rt=N (0..255),
                  buttons A B X Y LB RB LS RS START BACK UP DOWN LEFT RIGHT (never GUIDE).
+    pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250   a chain: segments joined by /, with no
+                 neutral report between them (the stick never lets go), neutral only at its end;
+                 here: move, click LS while moving, keep moving (the click reading of sprint).
                  A sequence is either keys and mouse or pad, never both (exit 2).
+                 A held segment resends its report every 16 ms, like a real pad's state stream
+                 (--pad-repeat-ms N; 0 = one report per segment, the behaviour before 2026-12-04).
 
 Home, PrintScreen and the Windows keys are not in the table: Home toggles ReShade's
 overlay on SylDesk, and the overlay swallows input.
@@ -131,7 +175,14 @@ waiting is dismissed with its own keys at most `max` times per run, or, with
 "stop": true, stops the run: terms, store, disconnect), "stable" (polls in a
 row before a target counts). Pseudo-states: "unknown" (nothing passes) and
 "gone" (the game window no longer exists: the end of a quit path, after which
-the run waits --wait-exit for the process).
+the run waits --wait-exit for the process). A state can instead be a detector
+(`ref add NAME --detector minimap`): GRB's in-world HUD minimap, seen by its
+thin ring and the player arrow at its centre, which hold whatever the map or
+the scene shows; that is how `world` is recognised. `run PATH --input pad`
+sends pad: tokens from a virtual pad, plugged after GRB is in front; any stop
+goes neutral and unplugs. tools/paths/ holds GRB's launch screens (from the
+S1a screenshots), the title -> world pad path, and replay_s1a.py, which plays
+the path against those screenshots offline.
 
 HEM METRIC (v2). A colour model of the kilt (a 16x16x16 RGB LUT: first the
 sample box vs. a not-kilt box, then refined on the kilt that finds against
@@ -162,6 +213,7 @@ import argparse
 import atexit
 import ctypes
 import json
+import math
 import operator
 import os
 import re
@@ -184,6 +236,8 @@ EXIT_OK, EXIT_NEG, EXIT_USAGE, EXIT_NOGAME, EXIT_INTERNAL, EXIT_REFUSED = 0, 1, 
 
 TAP_MS = 60
 MAX_HOLD_MS = 60000                  # the longest hold a sequence token may ask for
+PAD_REPEAT_MS = 16                   # a held pad segment resends its report this often, like a real pad's
+                                     # state stream (--pad-repeat-ms; 0 = one report per segment, as before)
 FRAME_BUDGET = 900 << 20             # bytes of frames held in memory before spilling to disk
 HEARTBEAT_S = 0.5                    # our own events must come back through the guard's hooks within this
 QUIET_S = 0.5                        # no real input for this long (and this long after focus) before the first event
@@ -665,11 +719,20 @@ def take_focus(hwnd, timeout=1.5):
     return False
 
 
-def wait_focus(hwnd, seconds):
+def wait_focus(hwnd, seconds, take=False):
+    """Wait for hwnd to be in front. With take (--take-focus), bring it forward as soon as nobody has used
+    the keyboard or mouse for IDLE_BEFORE_TAKE_S, at any point of the wait, not only at its start: live on
+    2026-12-04 the maintainer was still busy when a run began, and it waited a minute for a click instead."""
     end = time.perf_counter() + seconds
+    next_try = 0.0
     while time.perf_counter() < end:
         if foreground() == hwnd:
             return True
+        now = time.perf_counter()
+        if take and now >= next_try and idle_s() >= IDLE_BEFORE_TAKE_S:
+            next_try = now + 1.0
+            if take_focus(hwnd):
+                return True
         time.sleep(0.05)
     return foreground() == hwnd
 
@@ -717,7 +780,7 @@ def seq(tokens, input="keys"):
     wrong = sorted({o[0] for o in ops if o[0] not in ("phase", "wait") and (o[0] == "pad") != (input == "pad")})
     if wrong:
         why = ("with --input pad a sequence takes only pad:, wait: and #phase tokens" if input == "pad"
-               else "pad: tokens need `run --script kilt-motion --input pad`")
+               else "pad: tokens need `run ... --input pad` (kilt-motion, prepare or a path)")
         raise Abort(EXIT_USAGE, f"{why} (found {', '.join(wrong)})", kind="usage")
     return ops
 
@@ -744,7 +807,7 @@ def parse_seq(tokens):
         elif low.startswith("wheel:"):
             ops.append(("wheel", int(tok[6:])))
         elif low.startswith("pad:"):                    # the virtual pad (run --input pad)
-            ops.append(("pad",) + _pad_token(tok))
+            ops.append(_pad_op(tok))
         elif low.startswith("vk:"):                     # virtual-key-only event, for the A/B recon
             name, _, ms = tok[3:].partition(":")
             name = ALIASES.get(name.upper(), name.upper())
@@ -807,6 +870,26 @@ def _pad_token(tok):
     return rep, _hold_ms(ms, tok)
 
 
+def _pad_op(tok):
+    """pad:SEG[/SEG...] -> ("pad", report, ms) for one segment, or ("pad", [(report, ms), ...], total ms)
+    for a chain. A chain's segments follow each other with no neutral report between them, so a stick
+    held through all of them never lets go; only the chain's end goes back to neutral. That is how a
+    button is clicked while already moving (GRB didn't sprint on LS pressed from a standstill)."""
+    segs = tok[4:].split("/")
+    if len(segs) == 1:
+        return ("pad",) + _pad_token(tok)
+    if not all(segs):
+        raise ValueError(f"an empty segment in {tok!r}: a chain's segments are joined by single slashes")
+    try:
+        chain = [_pad_token("pad:" + s) for s in segs]
+    except ValueError as e:
+        raise ValueError(f"{e} (in the chain {tok!r})") from None
+    total = sum(ms for _, ms in chain)
+    if total > MAX_HOLD_MS:
+        raise ValueError(f"the chain {tok!r} holds {total} ms in all, more than {MAX_HOLD_MS} ms")
+    return ("pad", chain, total)
+
+
 def _xinput():
     """XInputGetState, or None when no XInput DLL loads."""
     for name in ("xinput1_4", "xinput9_1_0"):
@@ -839,8 +922,10 @@ class Guard:
     MOVE_TRIP, MOVE_WINDOW_S = 3, 0.25
     MAX_KEEP = 50
 
-    def __init__(self, mouse=True, foreign=True):
+    def __init__(self, mouse=True, foreign=True, observer=None):
         self.mouse, self.foreign = mouse, foreign
+        self.observer = observer              # record --log-input: InputLog.observe gets each event, and
+                                              # the guard then only observes (no trips, nothing kept)
         self.real, self.ours, self.other = [], 0, 0
         self.ours_kb = self.ours_ms = 0
         self.seen_real = self.jitter = self.stale_ups = self.rehooks = 0
@@ -902,6 +987,13 @@ class Guard:
         if n >= 0:
             k = ctypes.cast(lp, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
             up = wp in (0x0101, 0x0105)                               # WM_KEYUP, WM_SYSKEYUP
+            if self.observer is not None:
+                try:
+                    self.observer("key", vk=k.vkCode, up=up, injected=bool(k.flags & 0x10),
+                                  ours=k.dwExtraInfo == MARK)
+                except Exception:  # noqa: BLE001 - an observer never breaks the hook
+                    pass
+                return user32.CallNextHookEx(None, n, wp, lp)         # observing only: no trips, no key kept
             if k.flags & 0x10:                                        # LLKHF_INJECTED
                 if k.dwExtraInfo == MARK:
                     self.ours += 1
@@ -925,6 +1017,14 @@ class Guard:
         if n >= 0:
             m = ctypes.cast(lp, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
             move = wp == 0x0200                                       # WM_MOUSEMOVE
+            if self.observer is not None and not move:                # moves are never observed
+                try:
+                    self.observer("mouse", msg=int(wp), pt=(m.pt.x, m.pt.y), data=m.mouseData,
+                                  injected=bool(m.flags & 0x01), ours=m.dwExtraInfo == MARK)
+                except Exception:  # noqa: BLE001
+                    pass
+            if self.observer is not None:
+                return user32.CallNextHookEx(None, n, wp, lp)
             if m.flags & 0x01:                                        # LLMHF_INJECTED
                 if m.dwExtraInfo == MARK:
                     self.ours += 1
@@ -1007,6 +1107,8 @@ class Guard:
             user32.PostThreadMessageW(self._tid, 0x0012, 0, 0)       # WM_QUIT
         if self._t:
             self._t.join(2.0)
+            if not self._t.is_alive():
+                self._tid = None              # Windows may reuse the id: a second stop posts nothing
 
 
 _ACTIVE_KEYS = []
@@ -1113,6 +1215,8 @@ class Keys:
         self.held, self.unreleased = [], []
         self.sent = 0
         self.pad, self.pad_out, self.pad_reports = None, False, 0   # run --input pad: a grb_drive_pad.Pad
+        self.pad_repeat_ms = PAD_REPEAT_MS
+        self.gate = None                  # gate(report): raises Abort unless the screen is right for a button
         self._kb_times, self._ms_times = [], []                       # send times, for the guard heartbeat
         self.log = []
         self.t0 = time.perf_counter()
@@ -1197,6 +1301,8 @@ class Keys:
         return inp, "kb"
 
     def _press(self, item, down, check=True):
+        if down and self.gate is not None:
+            self.gate({"buttons": [item[1]]})                         # a look at the screen before a press
         inp, dev = self._event(item, down)                            # built first: less time after the check
         with self.lock:
             if down:
@@ -1247,12 +1353,16 @@ class Keys:
         time.sleep(0.06)
         self.button("l", False)
 
-    def pad_send(self, report, check=True):
+    def pad_send(self, report, check=True, gate=True):
         """One report to the virtual pad (sticks, triggers, buttons). A deflection is never sent
         unchecked (halt, guard, deadline, GRB in front: GRB reads a pad only while in front), and is
         marked before it goes, so release_all() always brings the pad back to neutral. A neutral
-        report goes out unchecked when check=False, like a key-up."""
+        report goes out unchecked when check=False, like a key-up. A report with buttons first goes past
+        `gate`, when one is set: a look at the screen right before the press (B on a menu goes back).
+        gate=False for a resend of a state already sent: it presses nothing new."""
         live = any(report.values())
+        if gate and live and report.get("buttons") and self.gate is not None:
+            self.gate(report)                 # outside the lock: it may grab a frame; check() follows at once
         with self.lock:
             if live or check:
                 self.check()
@@ -1261,8 +1371,8 @@ class Keys:
             if self.dry:
                 return
             if self.pad is None:
-                raise Abort(EXIT_USAGE, "pad: tokens need `run --script kilt-motion --input pad` (no virtual pad "
-                            "is plugged)", kind="usage")
+                raise Abort(EXIT_USAGE, "pad: tokens need `run ... --input pad` (no virtual pad is plugged)",
+                            kind="usage")
             try:
                 self.pad.send(**report)
             except Exception as e:  # noqa: BLE001 - grb_drive_pad.PadError: the bus refused
@@ -1270,6 +1380,29 @@ class Keys:
             self.pad_reports += 1
             if not live:
                 self.pad_out = False
+
+    def pad_hold(self, report, ms):
+        """Hold one pad state for ms. The report goes out now and, with pad_repeat_ms, again every
+        pad_repeat_ms until the time is up, the way a real pad streams its state: a reader that takes
+        changes, or drops a state it hasn't heard again, still sees it held. Only the first report goes
+        past the gate; every one is checked (halt, guard, deadline, GRB in front). A neutral state is
+        sent once."""
+        self.pad_send(report)
+        every = self.pad_repeat_ms
+        if not every or not any(report.values()):
+            self.sleep(ms)
+            return
+        end = time.perf_counter() + ms / 1000.0
+        while True:
+            left = (end - time.perf_counter()) * 1000.0
+            if left <= 0:
+                return
+            # time.sleep, not self.sleep: Event.wait rounds up to Windows' ~15.6 ms ticks (16 ms came out
+            # as ~30), time.sleep is high-resolution. Each resend's check() still sees a halt within a slice.
+            time.sleep(min(every, left) / 1000.0)
+            if end - time.perf_counter() <= 0:
+                return
+            self.pad_send(report, gate=False)
 
     def sleep(self, ms):
         end = time.perf_counter() + ms / 1000.0
@@ -1365,10 +1498,10 @@ class Keys:
                     self.note("wheel", clicks=op[1])
                     self.mouse(0, 0, 0x0800, 120 * op[1])
                 elif kind == "pad":
-                    rep, ms = op[1], op[2]
-                    self.note("pad", ms=ms, **rep)
-                    self.pad_send(rep)
-                    self.sleep(ms)
+                    chain = op[1] if isinstance(op[1], list) else [(op[1], op[2])]
+                    for i, (rep, ms) in enumerate(chain):  # a chain: no neutral between its segments
+                        self.note("pad", ms=ms, **rep, **({"seg": f"{i + 1}/{len(chain)}"} if len(chain) > 1 else {}))
+                        self.pad_hold(rep, ms)                # each report checked: halt, guard, deadline, focus
                     self.pad_send({}, check=False)
                     time.sleep(0.03)
         finally:
@@ -1392,7 +1525,7 @@ def acquire(target, wait_s=15.0, take=True, guard_mouse=True):
         got = foreground() == hwnd
         if not got and take and idle_s() >= IDLE_BEFORE_TAKE_S:
             got = take_focus(hwnd)
-        if not got and not wait_focus(hwnd, wait_s):
+        if not got and not wait_focus(hwnd, wait_s, take=take):
             raise Abort(EXIT_REFUSED, "target window never came to the front (click GRB to start); nothing was "
                         "sent", kind="not_in_front", foreground=_brief(foreground()), idle_s=round(idle_s(), 1))
         if not guard.settle(QUIET_S, wait_s, since=time.perf_counter()):
@@ -1838,13 +1971,19 @@ def refs_load(path):
 
 
 def refs_save(path, refs):
+    """Indented JSON, with every list of plain numbers (a thumbnail, a region) on one line."""
+    text = json.dumps(refs, indent=1)
+    text = re.sub(r"\[\s*(-?\d[\d.e+-]*(?:,\s*-?\d[\d.e+-]*)*)\s*\]",
+                  lambda m: "[" + ", ".join(v.strip() for v in m.group(1).split(",")) + "]", text)
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump(refs, fh, indent=1)
+        fh.write(text + "\n")
 
 
 def ref_add(refs, name, f, regions, grid, corr_min, mad_max):
     st = refs["states"].setdefault(name, {"regions": regions, "grid": list(grid), "samples": [],
                                           "corr_min": corr_min, "mad_max": mad_max})
+    if st.get("detector"):
+        raise ValueError(f"state {name!r} is the {st['detector']} detector: it takes no samples")
     if st["regions"] != regions:
         raise ValueError(f"state {name!r} already uses regions {st['regions']}")
     st["samples"].append([thumb(f, tuple(r), tuple(st["grid"])) for r in st["regions"]])
@@ -1852,11 +1991,194 @@ def ref_add(refs, name, f, regions, grid, corr_min, mad_max):
     return len(st["samples"])
 
 
+# GRB's in-world minimap (SylDesk, windowed 1584x861, fitted on S1a and daylight frames, notes §3.1): its
+# centre as fractions of the client area, and its thin light ring's radius as a fraction of the height.
+MINIMAP = (0.8355, 0.7578, 0.130)
+MINIMAP_RING, MINIMAP_ARROW = 0.40, 0.02     # world frames read ring >= 0.49, arrow >= 0.03; menus <= 0.23, 0
+MINIMAP_AROUND = 0.05                        # arrow blue around the arrow: world <= 0.014 (248 frames), noise 0.14
+
+
+def _luma(d, k):
+    return (d[k + 2] * 2 + d[k + 1] * 5 + d[k]) / 8
+
+
+def minimap(f, geo=MINIMAP, ring_min=MINIMAP_RING, arrow_min=MINIMAP_ARROW, around_max=MINIMAP_AROUND):
+    """Is GRB's in-world HUD minimap on this frame? Three cues that hold whatever the map shows:
+    ring:   of 96 angles, the fraction where the thin ring is lighter (by > 6) than a few pixels inside
+            and outside it (the bezel's letters and ticks turn with the camera; the ring doesn't);
+    arrow:  the fraction of a small box at the centre in the player arrow's blue (the map turns, the
+            arrow stays put, pointing up);
+    around: the same blue in an annulus around the arrow (0.3-0.75 of the radius), which must be
+            nearly empty: the arrow is a blob, not a colour spread over everything.
+    Menus, loading and the title read ring <= 0.23 and arrow 0; the world >= 0.49, >= 0.03 and
+    around <= 0.014, also at night (notes §3.1). Fine texture alone passes the ring and the arrow
+    (random noise: ring 0.48, arrow 0.18) but not around (0.14). The HUD turned off reads as no
+    minimap; so might the arrow's blue on the map itself (water?), which fails closed."""
+    fx, fy, rf = geo
+    cx, cy, r = fx * f.w, fy * f.h, rf * f.h
+    d, w, h = f.data, f.w, f.h
+    gap = max(2, round(r * 0.05))
+
+    def at(rr, ca, sa):
+        x, y = int(round(cx + rr * ca)), int(round(cy + rr * sa))
+        return _luma(d, (y * w + x) * 4) if 0 <= x < w and 0 <= y < h else None
+    hits = 0
+    for i in range(96):
+        a = 2 * math.pi * i / 96
+        ca, sa = math.cos(a), math.sin(a)
+        ring = [v for v in (at(r - 0.5, ca, sa), at(r, ca, sa), at(r + 0.5, ca, sa)) if v is not None]
+        ins, out = at(r - gap, ca, sa), at(r + gap, ca, sa)
+        if ring and ins is not None and out is not None and max(ring) > ins + 6 and max(ring) > out + 6:
+            hits += 1
+    half = max(2, round(r * 0.15))
+    n = blue = 0
+    for y in range(max(0, int(cy) - half), min(h, int(cy) + half + 1)):
+        for x in range(max(0, int(cx) - half), min(w, int(cx) + half + 1)):
+            k = (y * w + x) * 4
+            n += 1
+            if d[k] > 140 and d[k] > d[k + 2] + 70 and d[k + 1] > d[k + 2] + 20:
+                blue += 1
+    na = ba = 0
+    ra = int(r * 0.75) + 1
+    for y in range(max(0, int(cy) - ra), min(h, int(cy) + ra + 1), 2):
+        for x in range(max(0, int(cx) - ra), min(w, int(cx) + ra + 1), 2):
+            if 0.3 * r <= math.hypot(x - cx, y - cy) <= 0.75 * r:
+                k = (y * w + x) * 4
+                na += 1
+                if d[k] > 140 and d[k] > d[k + 2] + 70 and d[k + 1] > d[k + 2] + 20:
+                    ba += 1
+    ring_s, arrow_s, around_s = hits / 96, blue / max(1, n), ba / max(1, na)
+    return {"ring": round(ring_s, 3), "arrow": round(arrow_s, 3), "around": round(around_s, 3),
+            "seen": ring_s >= ring_min and arrow_s >= arrow_min and around_s <= around_max}
+
+
+LIGHT_DAY, LIGHT_NIGHT = 80, 30   # the picture's 90th-percentile luma: daylight runs read >= 97, night <= 17
+
+
+def light_level(f):
+    """How bright the scene is: luma on a 40x24 grid over the top 4/5 (the HUD minimap's corner left
+    out). The bright tail (90th percentile: sky, lit ground) tells day from night; the median doesn't,
+    since jungle shade is dark at noon. Recorded runs: day 97-195, night 1-17 (notes §1.14)."""
+    vals = []
+    for j in range(24):
+        y = int((j + 0.5) * f.h * 0.8 / 24)
+        for i in range(40):
+            x = int((i + 0.5) * f.w / 40)
+            if not (x > 0.74 * f.w and y > 0.6 * f.h):
+                vals.append(_luma(f.data, (y * f.w + x) * 4))
+    vals.sort()
+    p90 = vals[int(len(vals) * 0.9)]
+    return {"light": "day" if p90 >= LIGHT_DAY else "night" if p90 < LIGHT_NIGHT else "dusk",
+            "p90": round(p90, 1), "median": round(vals[len(vals) // 2], 1)}
+
+
+# The operator's spot in third person, behind and left of centre (head to knees, standing or crouched),
+# and a patch of scene beside it, as fractions of the client area (recorded runs, notes §1.14).
+STANCE_OP, STANCE_BG = (0.31, 0.28, 0.10, 0.44), (0.52, 0.08, 0.22, 0.42)
+STANCE_SHIFT = 0.03               # |shift| under this (of the height): the press didn't move the operator
+STANCE_SHARP = 1.3                # a fit flatter than this can't say where a patch went (S1a stills: 1.5-1.9)
+STANCE_PRESSES = 4
+STANCE_MATCH = 1.6                # the down and the up that prove standing agree within this factor
+
+
+def _vshift(a, b, box, maxs=0.14, cap=30):
+    """Where box's content of frame a went in frame b: (dy, dx) in pixels (+dy = down), and how sharp the
+    fit is (the median cost over the search / the best cost; ~1 = a flat patch that can't say).
+    The cost is the mean green difference capped at `cap`, so where things mismatch counts more than how
+    bright they are: the operator, filling most of the box, outweighs a high-contrast scene behind them.
+    A coarse search on a grid through 0, then a fine one; a tie goes to the smaller shift."""
+    fx, fy, fw, fh = box
+    x0, y0, x1, y1 = int(fx * a.w), int(fy * a.h), int((fx + fw) * a.w), int((fy + fh) * a.h)
+    ms, mx = max(3, int(maxs * a.h)), max(2, int(0.015 * a.w))
+    da, db, w = a.data, b.data, a.w
+    pts = [(x, y, da[(y * w + x) * 4 + 1]) for y in range(y0, y1, 3) for x in range(x0, x1, 3)]
+
+    def cost(dx, dy):
+        tot = n = 0
+        for x, y, va in pts:
+            xx, yy = x + dx, y + dy
+            if 0 <= xx < b.w and 0 <= yy < b.h:
+                tot += min(cap, abs(va - db[(yy * w + xx) * 4 + 1]))
+                n += 1
+        return (tot / n if n else 1e9), abs(dx) + abs(dy)
+
+    def grid(m, s):
+        return sorted(set(range(0, m + 1, s)) | set(range(0, -m - 1, -s)))
+    coarse = [(cost(dx, dy), dx, dy) for dy in grid(ms, 3) for dx in grid(mx, 3)]
+    _, bx, by = min(coarse)
+    fine = [(cost(dx, dy), dx, dy) for dy in range(by - 2, by + 3) for dx in range(bx - 2, bx + 3)]
+    (c0, _), bx, by = min(fine)
+    sharp = statistics.median(c[0][0] for c in coarse) / max(c0, 0.5)
+    return by, bx, round(sharp, 2)
+
+
+def stance_shift(before, after, op=STANCE_OP, bg=STANCE_BG):
+    """How far the operator moved against the scene across a stance press: frames before it and after it
+    (still), paired from the end. rel = (operator's shift - scene's shift) / height, + = down: a crouch
+    lowers the head more than the camera, and the camera's own drop moves the scene the other way, so
+    both add. A camera pitch moves both alike and cancels. A scene patch too flat to match counts 0; an
+    operator patch too flat to match makes the pair read 0 (S1a's first world frame, still brightening,
+    read +0.144 at sharpness 1.19 with nobody moving). When both patches moved the same way, it was the
+    camera, not the operator (no operator in the patch: a shoulder swap, first person; near ground then
+    outruns far scene and a crouch reads as a rise): the pair reads 0 and says so ("same_way").
+    With two pairs, the one nearer 0 counts."""
+    rows = []
+    for fa, fb in list(zip(before[::-1], after[::-1]))[:3]:
+        o = _vshift(fa, fb, op)
+        s = _vshift(fa, fb, bg)
+        sdy = s[0] if s[2] >= STANCE_SHARP else 0
+        same = o[0] * sdy > 0 and abs(sdy) >= 2
+        rel = (o[0] - sdy) / fa.h if o[2] >= STANCE_SHARP and not same else 0.0
+        rows.append((rel, o[0] / fa.h, sdy / fa.h, o[2], s[2], same))
+    if not rows:
+        return None
+    rows.sort(key=lambda r: r[0])
+    mid = len(rows) // 2
+    pick = rows[mid] if len(rows) % 2 else min(rows[mid - 1], rows[mid], key=lambda r: abs(r[0]))
+    return {"rel": round(pick[0], 3), "op": round(pick[1], 3), "bg": round(pick[2], 3), "op_sharp": pick[3],
+            "bg_sharp": pick[4], "same_way": pick[5], "pairs": len(rows)}
+
+
+def stance_verdict(shifts, t=STANCE_SHIFT, most=STANCE_PRESSES, match=STANCE_MATCH):
+    """After each crouch press (B toggles crouch and stand; from prone it crouches), what next? shifts:
+    each press's rel so far. A press that lowered the operator, then one that raised them, proves they
+    now stand: the higher of the two states B toggles between. From standing that takes 2 presses, from
+    a crouch 3, from prone 4. The down and the up must be about the same size (within `match`): stand ->
+    crouch and back are, but a press GRB took as the prone hold (stand -> prone, then prone -> crouch)
+    is a big drop and a smaller rise, which would leave them crouched.
+    -> ("press", None) | ("standing", how) | ("unclear", why)."""
+    if shifts and abs(shifts[-1]) < t:
+        return "unclear", (f"press {len(shifts)} moved the operator {shifts[-1]:+.3f} of the picture's height "
+                           f"against the scene, under {t}: the crouch press didn't change the stance (not GRB's "
+                           f"crouch button, a vehicle, water, a menu?), "
+                           f"or the picture was too soft to match (op_sharp under {STANCE_SHARP})")
+    if len(shifts) >= 2 and shifts[-2] >= t and shifts[-1] <= -t:
+        ratio = shifts[-2] / -shifts[-1]
+        if not 1 / match <= ratio <= match:
+            return "unclear", (f"the last down ({shifts[-2]:+.3f}) and up ({shifts[-1]:+.3f}) differ {ratio:.2f}x, "
+                               f"over {match}x: not crouch and back (a press taken as prone?)")
+        start = {2: "standing", 3: "crouched", 4: "prone"}.get(len(shifts), "?")
+        return "standing", f"{start} at the start; {len(shifts)} presses, the last two lowered then raised them"
+    if len(shifts) >= most:
+        return "unclear", f"no press lowered then raised the operator in {most} presses ({shifts})"
+    return "press", None
+
+
 def classify(f, refs, refines=None):
     """Best-matching state that passes its thresholds, or 'unknown'; every state's score beside it.
-    `refines` {child: parent}: when a child passes, its parents (which then pass too) step aside."""
+    `refines` {child: parent}: when a child passes, its parents (which then pass too) step aside.
+    A state with "detector": "minimap" has no samples: it passes when minimap() sees GRB's HUD minimap
+    (optional "geo", "ring_min", "arrow_min"); its score is the ring fraction. A detector state is only
+    picked when no reference screen passes: a dialog drawn over the world, HUD still showing, is the
+    dialog (the two scores aren't on one scale, so they are never ranked against each other)."""
     scores = {}
     for name, st in refs.get("states", {}).items():
+        if st.get("detector") == "minimap":
+            m = minimap(f, tuple(st.get("geo", MINIMAP)), st.get("ring_min", MINIMAP_RING),
+                        st.get("arrow_min", MINIMAP_ARROW))
+            scores[name] = {"corr": m["ring"], "mad": 0.0, "arrow": m["arrow"], "around": m["around"],
+                            "pass": m["seen"], "detector": True}
+            continue
         best = None
         live = [thumb(f, tuple(r), tuple(st["grid"])) for r in st["regions"]]
         for sample in st["samples"]:
@@ -1867,7 +2189,8 @@ def classify(f, refs, refines=None):
         if best:
             scores[name] = {"corr": round(best[0], 3), "mad": round(best[1], 3),
                             "pass": best[0] >= st["corr_min"] and best[1] <= st["mad_max"]}
-    passing = sorted((s["corr"] - s["mad"], n) for n, s in scores.items() if s["pass"])
+    passing = sorted((s["corr"] - s["mad"], n) for n, s in scores.items() if s["pass"] and not s.get("detector"))
+    passing = passing or sorted((s["corr"], n) for n, s in scores.items() if s["pass"] and s.get("detector"))
     if refines and passing:
         hidden = set()
         for _, n in passing:
@@ -1892,8 +2215,9 @@ def expand(names, groups):
     return out
 
 
-def path_check(path, refs):
-    """Every usage error in a path JSON, found before anything is sent: names, groups, refines, keys."""
+def path_check(path, refs, input="keys"):
+    """Every usage error in a path JSON, found before anything is sent: names, groups, refines, keys.
+    input="pad" (run PATH --input pad): every send must be pad:, wait: or #phase tokens."""
     states, groups, refines = set(refs.get("states", {})), path.get("groups", {}), path.get("refines") or {}
     known = states | set(PSEUDO_STATES)
 
@@ -1918,22 +2242,28 @@ def path_check(path, refs):
     for rule in path.get("popups", []):
         if rule.get("state") not in states:
             bad(f"popup state {rule.get('state')!r} has no reference")
-        seq([rule.get("send", "")])
+        seq([rule.get("send", "")], input)
     for st in path["steps"]:
-        seq([st.get("send", "")])                           # fail on a typo before touching anything
+        seq([st.get("send", "")], input)                    # fail on a typo before touching anything
         for s in st.get("expect", []) + st.get("until", []):
             if s not in known and s not in groups:
                 bad(f"step {st.get('id')}: state {s!r} has no reference")
 
 
+SEEN_MAX = 40                                   # screens a path run saves as it meets them (seen_NN_<state>.png)
+
+
 def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=None):
     """Walk the steps; each confirms where it is, acts, and confirms where it got. Abort on doubt.
-    `alive()` says whether the game window still exists; without it, "gone" never happens."""
+    `alive()` says whether the game window still exists; without it, "gone" never happens.
+    With out_dir, the first frame of every screen met (each change of state, "unknown" included) is
+    saved as seen_NN_<state>.png, up to SEEN_MAX: one run gathers the reference frames it lacks."""
     log = [] if log is None else log
     groups, refines = path.get("groups", {}), path.get("refines") or None
     popups = {rule["state"]: rule for rule in path.get("popups", [])}
     dismissed = {}
     GONE = {"state": "gone", "ambiguous": False, "scores": {}}
+    seen = {"last": None, "n": 0}
 
     def keep(f, tag):
         if out_dir and f is not None:
@@ -1955,7 +2285,14 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
             if alive is not None and not alive():
                 return None, GONE
             raise
-        return f, classify(f, refs, refines)
+        c = classify(f, refs, refines)
+        tag = c["state"] + ("-ambiguous" if c["ambiguous"] else "")
+        if tag != seen["last"]:
+            seen["last"] = tag
+            if out_dir and seen["n"] < SEEN_MAX:
+                png_write(os.path.join(out_dir, f"seen_{seen['n']:02d}_{tag}.png"), f)
+                seen["n"] += 1
+        return f, c
 
     def look(targets, timeout, sid, need):
         end = time.perf_counter() + timeout
@@ -1973,7 +2310,11 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                 if n < int(rule.get("max", 3)):
                     t0 = time.perf_counter()
                     dismissed[st] = n + 1
-                    keys.run(parse_seq([rule.get("send", "")]))
+                    keys.gate = gated({st}, sid)
+                    try:
+                        keys.run(parse_seq([rule.get("send", "")]))
+                    finally:
+                        keys.gate = None
                     log.append({"step": sid, "result": "popup dismissed", "state": st, "send": rule.get("send"),
                                 "count": n + 1, "frame": keep(f, "popup")})
                     time.sleep(float(rule.get("wait_s", 1.0)))
@@ -1990,7 +2331,21 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                 return f, (dict(c, stable=False) if st in targets else c)
             time.sleep(poll_s)
 
-    def send(step, sid, until):
+    def gated(states, sid):
+        """A gate for the press about to go out: a fresh frame must still show one of `states`."""
+        def gate(report):
+            f, c = frame_state()
+            if c["state"] not in states or c["ambiguous"]:
+                log.append({"step": sid, "result": "stopped: the screen changed before the press",
+                            "state": c["state"], "ambiguous": c["ambiguous"], "expected": sorted(states),
+                            "press": report.get("buttons"), "frame": keep(f, "changed")})
+                raise Abort(EXIT_NEG, f"step {sid}: the screen became {c['state']!r} before "
+                            f"{'+'.join(report.get('buttons', []))} went out: nothing pressed",
+                            kind="screen_changed", log=log)
+        return gate
+
+    def send(step, sid, until, expect):
+        keys.gate = gated(expect, sid)
         try:
             keys.run(parse_seq([step.get("send", "")]))
         except Abort as e:
@@ -2003,6 +2358,8 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
             if alive():
                 raise
             log.append({"step": sid, "result": "window closed during the key"})
+        finally:
+            keys.gate = None
 
     for i, step in enumerate(path["steps"]):
         sid = step.get("id", f"step{i}")
@@ -2027,7 +2384,7 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                             "expected": sorted(expect | until), "scores": c2["scores"], "frame": keep(f, "drifted")})
                 raise Abort(EXIT_NEG, f"step {sid}: screen is {c2['state']!r}, not one to press again from",
                             kind="did_not_arrive", log=log)
-            send(step, sid, until)
+            send(step, sid, until, expect)
             if not until:
                 break
             f, c2 = look(until, step.get("timeout_s", 15), sid, need)
@@ -2736,7 +3093,7 @@ def mask_png(path, f, base, gain=(1.0, 1.0, 1.0)):
 # --------------------------------------------------------------------------- burst capture
 
 def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=None, scale=1, guard=None,
-          deadline_s=None, input_log=None, pad=None):
+          deadline_s=None, input_log=None, pad=None, keep_guard=False, gate=None):
     """Capture n frames on a fixed clock; optionally drive input on a side thread meanwhile.
 
     The input thread is the only one that presses, and it lets go itself before it ends. If the
@@ -2748,9 +3105,13 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
     wall-clock epoch seconds) and closes with an `end` mark when the sequence finishes or aborts;
     phase_spans() turns it into wall-clock phases. Pass a list as `input_log` to keep the log even
     when the capture loop raises. `pad`: a plugged grb_drive_pad.Pad for the sequence's pad: tokens
-    (the caller plugs it, puts its slot in guard.own_pads, and closes it)."""
+    (the caller plugs it, puts its slot in guard.own_pads, and closes it). keep_guard: leave the guard
+    armed afterwards, for a caller that runs several bursts under one guard (and stops it itself).
+    gate(frame): called with the newest captured frame (at most GATE_AGE_S old) right before any pad
+    button goes down; it raises Abort to stop the press (prepare: the HUD minimap must be there)."""
     frames, err = [], {}
     keys = th = None
+    newest = {}
     if ops:
         if guard is None and not dry:
             guard = Guard()
@@ -2761,6 +3122,14 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
         keys.pad = pad
         if input_log is not None:
             keys.log = input_log
+        if gate is not None:
+            def gate_newest(report):
+                f, at = newest.get("f"), newest.get("at", 0.0)
+                if f is None or time.perf_counter() - at > GATE_AGE_S:
+                    raise Abort(EXIT_NEG, f"no frame from the last {GATE_AGE_S} s to check the screen before "
+                                f"pressing {'+'.join(report.get('buttons', []))}: nothing pressed", kind="stale_frame")
+                gate(f)
+            keys.gate = gate_newest
 
         def work():
             try:
@@ -2792,6 +3161,7 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
             if scale > 1:
                 f = f.downscale(scale)
             f.t = f.t - t0
+            newest["f"], newest["at"] = f, time.perf_counter()
             s = f.sig()
             f.dup = f.dup or (s == prev_sig)
             prev_sig = s
@@ -2816,9 +3186,12 @@ def burst(grabber, n, interval_ms, ops=None, target=None, dry=False, spill_dir=N
                 keys.halt(EXIT_NEG, "the input sequence outlasted the burst by 30 s", "deadline")
                 th.join(5)
             keys.release_all(final=True)          # under the lock; a no-op if the thread already let go
-        if guard:
+        if guard and not keep_guard:
             guard.stop()
     return frames, (keys.log if keys else []), err, (guard.real[:5] if guard else [])
+
+
+GATE_AGE_S = 0.35                    # a gate's frame is at most this old (frames come every --interval-ms)
 
 
 def phase_of(t_ms, log):
@@ -3156,7 +3529,8 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
             yield it
         while True:
             yield items[-1]
-    screens = feed([title, title, menu, menu, blank])        # not `seq`: that name is the CLI parser
+    # each step: a look, then the gate's look right before the key, then the look for arrival
+    screens = feed([title, title, menu, menu, menu, blank])  # not `seq`: that name is the CLI parser
     fake_keys = Keys(None, None, dry=True)
     path = {"steps": [{"id": "open", "expect": ["title"], "send": "ESC", "until": ["menu"], "timeout_s": 0.1},
                       {"id": "next", "expect": ["menu"], "send": "ENTER", "until": ["title"], "timeout_s": 0.05}]}
@@ -3287,10 +3661,10 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         def send(self, **kw):
             self.sent.append(kw)
     kp = Keys(None, None, dry=False)               # no hwnd: no focus check; pad ops only, so no SendInput
-    kp.pad = _Pad()
+    kp.pad, kp.pad_repeat_ms = _Pad(), 0           # these checks are about one report per segment
     kp.run(parse_seq(["pad:ls=0,32767:20 wait:5 pad:rs=100,0+A:10"]))
     kd = Keys(None, None, dry=False, deadline_s=0.05)
-    kd.pad = _Pad()
+    kd.pad, kd.pad_repeat_ms = _Pad(), 0
     try:
         kd.run(parse_seq(["pad:ls=0,32767:2000"]))
         dl = None
@@ -3302,6 +3676,31 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         nopad = None
     except Abort as e:
         nopad = e.code
+    kr = Keys(None, None, dry=False)               # a held segment resends its report (PAD_REPEAT_MS)
+    kr.pad, kr.pad_repeat_ms = _Pad(), 16
+    rgates = []
+    kr.gate = lambda rep: rgates.append(rep.get("buttons"))
+    kr.run(parse_seq(["pad:B:100 pad:ls=0,32767:80/ls=0,32767+LS:80"]))
+    rsent = kr.pad.sent
+    rcoll = [x for i, x in enumerate(rsent) if i == 0 or x != rsent[i - 1]]   # runs of one state, collapsed
+    krd = Keys(None, None, dry=False, deadline_s=0.08)
+    krd.pad, krd.pad_repeat_ms = _Pad(), 16
+    try:
+        krd.run(parse_seq(["pad:ls=0,32767:2000"]))
+        rdl = None
+    except Abort as e:
+        rdl = e.kind
+    repeat_ok = (rcoll == [{"buttons": ["B"]}, {}, {"lx": 0, "ly": 32767}, {"lx": 0, "ly": 32767, "buttons": ["LS"]},
+                           {}]
+                 and rsent.count({"buttons": ["B"]}) >= 3 and rsent.count({"lx": 0, "ly": 32767}) >= 2
+                 and rgates == [["B"], ["LS"]] and not kr.pad_out
+                 and rdl == "deadline" and len(krd.pad.sent) >= 3 and krd.pad.sent[-1] == {}
+                 and {} not in krd.pad.sent[:-1] and not krd.pad_out)
+    ok("pad repeat: a held segment resends its report while held (B 100 ms: several B reports), a chain's "
+       "segments each repeat with no neutral between, only the first report of a press goes past the gate, and "
+       "a deadline mid-hold still ends at neutral",
+       repeat_ok, b_reports=rsent.count({"buttons": ["B"]}), collapsed=rcoll, gates=rgates, abort=rdl,
+       abort_reports=len(krd.pad.sent))
     toast = bytearray(stand_f[0].data)             # "Input device connected." in the bottom fifth
     for y in range(60, 70):
         toast[(y * 128 + 40) * 4:(y * 128 + 90) * 4] = b"\xff" * 200
@@ -3313,6 +3712,412 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        and _motion_sample_pad(toast) == _motion_sample_pad(stand_f[0]) != motion_sample(toast)   # toast cropped
        and abs(ops_ms(seq([KILT_MOTION_PAD], "pad")) - ops_ms(seq([KILT_MOTION]))) < 1500,   # frames cover it all
        sent=kp.pad.sent, abort=dl, abort_sent=kd.pad.sent)
+    fwd = {"lx": 0, "ly": 32767}
+    chain_tok = "pad:ls=0,32767:20/ls=0,32767+LS:10/ls=0,32767:10"
+    kc = Keys(None, None, dry=False)
+    kc.pad, kc.pad_repeat_ms = _Pad(), 0
+    kc.run(parse_seq([chain_tok]))
+    kcd = Keys(None, None, dry=False, deadline_s=0.05)
+    kcd.pad, kcd.pad_repeat_ms = _Pad(), 0
+    try:
+        kcd.run(parse_seq(["pad:ls=0,32767:20/ls=0,32767+LS:2000"]))
+        cdl = None
+    except Abort as e:
+        cdl = e.kind
+    bad_chains = []
+    for tok in ("pad:A:10/", "pad:/A", "pad:A//B", "pad:A:40000/B:30000", "pad:A/GUIDE"):
+        try:
+            parse_seq([tok])
+            bad_chains.append(tok)
+        except ValueError:
+            pass
+    kops = parse_seq([KILT_MOTION_PAD])
+    sprint = next(o for o, prev in zip(kops[1:], kops) if prev == ("phase", "sprint"))
+    click = parse_seq([SPRINT_CLICK])[0]
+    fls = dict(fwd, buttons=["LS"])
+    ok("pad chains: no neutral between segments, neutral at the end and on an abort; the sprint presses LS "
+       "only once already moving (held by default, or a click)",
+       parse_seq([chain_tok]) == [("pad", [(fwd, 20), (fls, 10), (fwd, 10)], 40)]
+       and kc.pad.sent == [fwd, fls, fwd, {}] and not kc.pad_out
+       and cdl == "deadline" and kcd.pad.sent[-1] == {} and {} not in kcd.pad.sent[:-1] and not kcd.pad_out
+       and not bad_chains
+       and sprint == ("pad", [(fwd, 600), (fls, 2400)], 3000)
+       and click[2] == 3000 and click[1][0] == (fwd, 600) and click[1][1][0] == fls and click[1][1][1] <= 300
+       and click[1][2][0] == fwd,
+       sent=kc.pad.sent, abort=cdl, abort_sent=kcd.pad.sent, accepted=bad_chains, sprint=str(sprint))
+
+    # the minimap detector, and a pad path on synthetic screens (the real screens: tools/paths/replay_s1a.py)
+    def _hud(w=396, h=215, ring=True, arrow=True, seed=7):
+        cx, cy, r = MINIMAP[0] * w, MINIMAP[1] * h, MINIMAP[2] * h
+        px = bytearray()
+        for y in range(h):
+            for x in range(w):
+                v = 50 + ((x * 31 + y * 17 + seed * 7) * 2654435761 >> 11) % 60     # a busy dark-green scene
+                b, gg, rr = v // 2, v, v // 2
+                dist = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+                if ring and abs(dist - r) < 0.8:
+                    b = gg = rr = 230
+                if arrow and abs(x - cx) < r * 0.06 and abs(y - cy) < r * 0.08:
+                    b, gg, rr = 235, 170, 40
+                px += bytes((b, gg, rr, 255))
+        return Frame(w, h, bytes(px))
+    hud = [minimap(_hud(ring=rg, arrow=ar)) for rg, ar in ((True, True), (False, True), (True, False), (False, False))]
+    srefs = {"states": {"world": {"detector": "minimap"}}}
+    title_f = _synth(seed=4, kilt=False)
+    ref_add(srefs, "title", title_f, [[0, 0, 1, 1]], (32, 18), 0.9, 0.08)
+    try:
+        ref_add(srefs, "world", title_f, [[0, 0, 1, 1]], (32, 18), 0.9, 0.08)
+        det_refused = False
+    except ValueError:
+        det_refused = True
+    world_f = _hud(w=320, h=240)
+    import random
+    rnd = random.Random(3)
+    noise_f = Frame(396, 215, bytes(rnd.randrange(256) if i % 4 != 3 else 255 for i in range(396 * 215 * 4)))
+    noise_m = minimap(noise_f)
+    dialog_f = bytearray(world_f.data)              # a dialog box drawn over the world, the HUD still showing
+    for y in range(72, 168):
+        dialog_f[(y * 320 + 96) * 4:(y * 320 + 224) * 4] = b"\x30\x30\x30\xff" * 128
+    dialog_f = Frame(320, 240, bytes(dialog_f))
+    drefs = {"states": {"world": {"detector": "minimap"}}}
+    ref_add(drefs, "dialog", dialog_f, [[0.3, 0.3, 0.4, 0.4]], (16, 9), 0.9, 0.08)
+    dc = classify(dialog_f, drefs)
+    ok("minimap detector: ring and arrow -> seen; either one alone, or neither -> not; random noise (ring and "
+       "arrow pass, blue all around) -> not; classify uses it, and a dialog over the world is the dialog",
+       [m["seen"] for m in hud] == [True, False, False, False] and hud[0]["ring"] >= 0.9
+       and not noise_m["seen"] and noise_m["around"] > MINIMAP_AROUND
+       and classify(world_f, srefs)["state"] == "world" and classify(title_f, srefs)["state"] == "title"
+       and dc["state"] == "dialog" and not dc["ambiguous"] and dc["scores"]["world"]["pass"]
+       and det_refused, scores=hud, noise=noise_m, dialog=dc["state"])
+
+    class _Game:                                   # title until pad A, then the world
+        def __init__(self, ignore=False, flip_at=None):
+            self.state, self.ignore, self.flip_at, self.n = "title", ignore, flip_at, 0
+
+        def grab(self):
+            self.n += 1
+            if self.flip_at and self.n >= self.flip_at:  # the screen changes between the look and the press
+                self.state = "lost"
+            lost = Frame(320, 240, bytes(320 * 240 * 4))
+            return {"title": title_f, "world": world_f}.get(self.state, lost)
+
+    class _GamePad(_Pad):
+        def __init__(self, game):
+            super().__init__()
+            self.game = game
+
+        def send(self, **kw):
+            super().send(**kw)
+            if "A" in kw.get("buttons", []) and not self.game.ignore:
+                self.game.state = "world"
+    ppath = {"steps": [{"id": "pass", "expect": ["title"], "send": "pad:A:20", "until": ["world"], "timeout_s": 0.3,
+                        "retries": 1},
+                       {"id": "stay", "expect": ["world"], "send": "wait:10", "until": ["world"], "timeout_s": 0.2}]}
+    runs, seen_files = [], []
+    for ignore, broken, flip in ((False, False, None), (True, False, None), (False, True, None), (False, False, 2)):
+        game = _Game(ignore, flip)
+        kg = Keys(None, None, dry=False, deadline_s=10)
+        kg.pad, kg.pad_repeat_ms = _GamePad(game), 0   # exact report lists: one report per segment
+        if broken:                                 # the world turns into something unknown after the press
+            kg.pad.send = (lambda f: lambda **kw: (f(**kw), setattr(game, "state", "lost")))(kg.pad.send)
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                run_path(ppath, srefs, game.grab, kg, out_dir=td, poll_s=0.01)
+                kind = None
+            except Abort as e:
+                kind = e.kind
+            finally:
+                kg.release_all(final=True)
+            seen_files.append(sorted(n for n in os.listdir(td) if n.startswith("seen_")))
+        runs.append((kind, kg.pad.sent, kg.pad_out))
+    refused = []
+    for bad_send in ("ESC", "pad:A:20 W:100"):
+        try:
+            path_check({"steps": [{"expect": ["title"], "send": bad_send, "until": ["world"]}]}, srefs, "pad")
+            refused.append(False)
+        except Abort as e:
+            refused.append(e.kind == "usage")
+    try:
+        path_check({"steps": [{"expect": ["title"], "send": "pad:A:20", "until": ["world"]}]}, srefs)
+        refused.append(False)
+    except Abort as e:
+        refused.append(e.kind == "usage")
+    A = {"buttons": ["A"]}
+    ok("pad paths: A then neutral; a missed A pressed again from the title only; an unknown screen stops the "
+       "run at neutral; a screen that changes between the look and the press gets no press; keys refused in "
+       "a pad path and pad tokens in a key path; each screen met is saved once",
+       runs[0] == (None, [A, {}], False) and runs[1] == ("did_not_arrive", [A, {}, A, {}], False)
+       and runs[2][0] == "did_not_arrive" and runs[2][1] == [A, {}] and not runs[2][2]
+       and runs[3][0] == "screen_changed" and not any(s.get("buttons") for s in runs[3][1]) and all(refused)
+       and seq(["wait:10 pad:A:20"], "pad")[1][0] == "pad"
+       and seen_files[0] == ["seen_00_title.png", "seen_01_world.png"]
+       and seen_files[2] == ["seen_00_title.png", "seen_01_unknown.png"],
+       runs=[(k, len(s), o) for k, s, o in runs], refused=refused, seen=seen_files)
+
+    # prepare: light, the stance rule, and the whole script against a fake GRB (no window, guard or bus)
+    lights = [light_level(Frame(64, 40, bytes((v, v, v, 255)) * (64 * 40)))["light"] for v in (200, 50, 8)]
+    D, U = 0.1, -0.1
+    rules = [stance_verdict(s)[0] for s in ([], [D], [D, U], [U, D, U], [U, U, D, U], [0.01], [U, D, D, D],
+                                            [0.2, -0.08])]
+    ok("prepare: light day/dusk/night by the bright tail; the stance rule (down then up = standing, from "
+       "standing, crouched or prone; a press that moves nothing, no pattern in 4 presses, or a big drop and a "
+       "small rise (a press taken as prone) stops)",
+       lights == ["day", "dusk", "night"]
+       and rules == ["press", "press", "standing", "standing", "standing", "unclear", "unclear", "unclear"],
+       lights=lights, rules=rules)
+
+    gw, gh = 264, 144
+    tex = [bytes(v for x in range(gw * 3) for v in (lambda c: (c // 2, c, c // 2, 255))(
+        40 + (((x // 6) * 73 + (y // 6) * 151) * 2654435761 >> 9) % 160)) for y in range(gh * 2)]
+    hud_px = []
+    mcx, mcy, mr = MINIMAP[0] * gw, MINIMAP[1] * gh, MINIMAP[2] * gh
+    for y in range(gh):
+        for x in range(gw):
+            dist = ((x - mcx) ** 2 + (y - mcy) ** 2) ** 0.5
+            if abs(dist - mr) < 0.8:
+                hud_px.append(((y * gw + x) * 4, b"\xe6\xe6\xe6\xff"))
+            elif abs(x - mcx) < mr * 0.06 + 0.6 and abs(y - mcy) < mr * 0.08 + 0.6:
+                hud_px.append(((y * gw + x) * 4, b"\xeb\xaa\x28\xff"))
+
+    class _FakeGRB:
+        TOP = {"stand": 0.33, "crouch": 0.42, "prone": 0.55}          # the operator's head, of the height
+        CAM = {"stand": 0, "crouch": 3, "prone": 6}                     # px the scene moves up as the camera drops
+
+        def __init__(self, stance="stand", inert=False, hud=True, walks=True, dialog_after=None):
+            self.stance, self.inert, self.hud, self.walks = stance, inert, hud, walks
+            self.cam_x, self.walking, self.prev_b, self.t = 0.0, False, False, time.perf_counter()
+            self.dialog_after, self.grabs = dialog_after, 0
+
+        def _tick(self):
+            now = time.perf_counter()
+            if self.walking:
+                self.cam_x += 80 * (now - self.t)
+            self.t = now
+
+        def pad(self, **kw):
+            self._tick()
+            self.walking = self.walks and kw.get("ly", 0) > 10000
+            b = "B" in kw.get("buttons", [])
+            if b and not self.prev_b and not self.inert:
+                self.stance = {"stand": "crouch", "crouch": "stand", "prone": "crouch"}[self.stance]
+            self.prev_b = b
+
+        def grab(self):
+            self._tick()
+            self.grabs += 1
+            if self.dialog_after and self.grabs > self.dialog_after:
+                self.hud = False                       # a dialog came up: the HUD is gone
+            ox, oy, top = int(self.cam_x) % (gw * 2), gh // 2 + self.CAM[self.stance], int(self.TOP[self.stance] * gh)
+            x0, x1 = int(0.30 * gw), int(0.42 * gw)
+            px = bytearray()
+            for y in range(gh):
+                row = bytearray(tex[oy + y][ox * 4:(ox + gw) * 4])
+                if top <= y < top + int(0.35 * gh):           # a body: dark, patchy, not periodic
+                    row[x0 * 4:x1 * 4] = b"".join(bytes((v, v + 10, v, 255)) for v in (
+                        10 + ((((y - top) // 4) * 97 + (x // 5) * 53) * 2654435761 >> 9) % 80 for x in range(x0, x1)))
+                px += row
+            if self.hud:
+                for k, c in hud_px:
+                    px[k:k + 4] = c
+            return Frame(gw, gh, bytes(px), time.perf_counter())
+
+    class _GuardStub:
+        tripped, alive, ours_kb, ours_ms, mouse = False, True, 0, 0, False
+
+        def __init__(self):
+            self.real, self.own_pads, self.stopped = [], set(), False
+
+        def pad_moved(self):
+            return False
+
+        def stop(self):
+            self.stopped = True
+
+    class _PadStub:
+        def __init__(self, game):
+            self.game, self.sent, self.serial = game, [], 1
+
+        def send(self, **kw):
+            self.sent.append(kw)
+            self.game.pad(**kw)
+
+        def close(self):
+            self.send()
+            self.serial = None
+
+    class _PrepGrab:
+        name = "fake"
+
+        def __init__(self, game):
+            self.grab, self.close = game.grab, (lambda: None)
+    saved = {k: globals()[k] for k in ("PREPARE_NUDGE", "PREPARE_PRESS", "PREPARE_SETTLE_MS", "PREPARE_ONSET_MS",
+                                       "_arm", "_plug_pad", "open_grabber")}
+    prep = []
+    try:
+        globals().update(PREPARE_NUDGE="#stand wait:300 #walk pad:ls=0,32767:400 #stop wait:300",
+                         PREPARE_PRESS="#before wait:250 #press pad:B:50 #after wait:450",
+                         PREPARE_SETTLE_MS=200, PREPARE_ONSET_MS=100)
+        for kw in ({}, {"stance": "crouch"}, {"inert": True}, {"hud": False}, {"walks": False},
+                   {"dialog_after": 31}, {"deadline_s": 1.0}):
+            kw = dict(kw)
+            dls = kw.pop("deadline_s", None)
+            game = _FakeGRB(**kw)
+            box = {}
+            globals().update(_arm=lambda t, a: box.setdefault("guard", _GuardStub()),
+                             _plug_pad=lambda guard, steps, out: box.setdefault("pad", _PadStub(game)),
+                             open_grabber=lambda method, t: (_PrepGrab(game), []))
+            sa = argparse.Namespace(input="pad", interval_ms=50, scale=1, method="fake", need_day=False,
+                                    deadline_s=dls)
+            with tempfile.TemporaryDirectory() as td:
+                pout, psteps = {}, []
+                try:
+                    script_prepare(sa, {"hwnd": None, "pid": 0}, td, psteps, pout)
+                    kind = None
+                except Abort as e:
+                    kind = e.kind
+            pad_sent = box["pad"].sent if "pad" in box else []
+            prep.append({"abort": kind, "stance": pout.get("prepare", {}).get("stance", {}).get("status"),
+                         "presses": [round(s["rel"], 3) for s in pout.get("stance_presses", [])],
+                         "b": sum(1 for i, s in enumerate(pad_sent) if "B" in s.get("buttons", [])   # presses:
+                                  and (i == 0 or "B" not in pad_sent[i - 1].get("buttons", []))),   # down-edges
+                         "end": game.stance,
+                         "neutral": not pad_sent or pad_sent[-1] == {}, "unplugged": pout.get("pad_unplugged"),
+                         "guard_stopped": box["guard"].stopped,
+                         "nudge": next(({k: v for k, v in st.items() if k in ("ok", "ratio", "why")} for st in psteps
+                                        if st.get("name") == "nudge"), None)})
+        sf = _FakeGRB().grab()
+        up6 = Frame(sf.w, sf.h, sf.data[6 * sf.w * 4:] + sf.data[-6 * sf.w * 4:])   # everything 6 px up
+        same = stance_shift([sf], [up6])
+    finally:
+        globals().update(saved)
+    ok("prepare on a fake GRB: from standing 2 crouch presses (observed), from a crouch 3 (set), both end "
+       "standing; B that does nothing, no HUD, a pad GRB ignores, a dialog between the world check and B, or "
+       "the --deadline-s running out over the moves each stop the run, neutral and unplugged; both patches "
+       "moving the same way (the camera, no operator) reads 0",
+       [p["abort"] for p in prep] == [None, None, "stance_unclear", "not_in_world", "did_not_arrive",
+                                      "not_in_world", "deadline"]
+       and [p["stance"] for p in prep[:2]] == ["observed", "set"] and [p["b"] for p in prep[:6]] == [2, 3, 1, 0, 0, 0]
+       and same["same_way"] and same["rel"] == 0.0
+       and [p["end"] for p in prep[:2]] == ["stand", "stand"] and all(p["neutral"] for p in prep)
+       and all(p["unplugged"] for p in prep)
+       and all(p["guard_stopped"] for p in prep), runs=prep, same_way=same)
+
+    # record: a fake desktop (Steam, Discord, Ubisoft Connect, GRB's splash and window), a fake clock, and
+    # input fed to InputLog the way the guard's hooks feed it
+    class _Desk:
+        EXE = {11: "steam.exe", 12: "discord.exe", 21: "ubisoftconnect.exe", 31: "grb.exe", 32: "grb.exe"}
+        RECT = {11: [0, 0, 800, 600], 12: [900, 0, 400, 300], 21: [100, 100, 640, 400], 31: [600, 400, 233, 155],
+                32: [0, 0, 320, 240]}
+
+        def __init__(self, script, stop_at=None, stop_file=None, fail=False):
+            self.script, self.i, self.n, self.grabbed = script, -1, 0, []
+            self.stop_at, self.stop_file, self.fail = stop_at, stop_file, fail
+
+        def tick(self):
+            self.i, self.n = min(self.i + 1, len(self.script) - 1), self.n + 1
+            if self.n == self.stop_at:
+                open(self.stop_file, "w").close()
+
+        def windows(self):
+            return [{"hwnd": h, "exe": self.EXE[h], "client": self.RECT[h]} for h in self.script[self.i][1]]
+
+        def foreground(self):
+            return self.script[self.i][0]
+
+        def exe_of(self, h):
+            return self.EXE.get(h, "")
+
+        def title(self, h):
+            return f"window {h}"
+
+        def grab(self, w):
+            if self.fail:
+                raise OSError("no capture")
+            self.grabbed.append(w["hwnd"])
+            return self.script[self.i][2].get(w["hwnd"]) or Frame(64, 64, bytes([w["hwnd"], 90, 40, 255]) * 4096)
+    flat = Frame(320, 240, bytes([60, 60, 60, 255]) * (320 * 240))
+    rscript = ([(11, [11, 12, 21], {})] * 2 + [(21, [12, 21], {})] * 2 + [(31, [21, 31], {})]
+               + [(32, [21, 32], {32: title_f})] * 2 + [(12, [12, 32], {32: world_f})]
+               + [(32, [32], {32: world_f})] * 6)
+    fc = {"t": 0.0}
+    fclock = (lambda: fc["t"])
+
+    def fsleep(dt):
+        fc["t"] += dt
+    cur = {"fg": 32}
+    il = InputLog(fg=lambda: cur["fg"], clock=fclock)
+    for fg, kind, kw in ((32, "key", {"vk": 0x41}), (21, "key", {"vk": 0x0D}), (12, "key", {"vk": 0x50}),
+                         (12, "key", {"vk": 0x53}), (21, "mouse", {"msg": 0x0201, "pt": (420, 300)}),
+                         (21, "mouse", {"msg": 0x0201, "pt": (5000, 5000)}),
+                         (21, "mouse", {"msg": 0x0200, "pt": (1, 1)}),
+                         (21, "mouse", {"msg": 0x020A, "data": 120 << 16, "pt": (420, 300)})):
+        cur["fg"] = fg
+        il.observe(kind, **kw)
+    pad_seq = [0, 0x1000, 0]
+
+    def fake_xi(i, ref):
+        if i:
+            return 1167                                    # ERROR_DEVICE_NOT_CONNECTED
+        ref._obj.Gamepad.wButtons = pad_seq.pop(0) if pad_seq else 0
+        return 0
+    il._xi, cur["fg"] = fake_xi, 32
+    for _ in range(3):
+        il.poll_pads()
+    held_keys = sorted({e["key"] for e in il.events if e["what"] == "key"})
+    seen_g = []                                    # an observing guard: called straight, with made-up events
+    og = Guard(mouse=True, observer=lambda kind, **kw: seen_g.append(kind))
+    kst, mst = KBDLLHOOKSTRUCT(), MSLLHOOKSTRUCT()
+    kst.vkCode = 0x41
+    og._kb(0, 0x0100, ctypes.addressof(kst))
+    og._ms(0, 0x0200, ctypes.addressof(mst))       # a move: never observed
+    og._ms(0, 0x0201, ctypes.addressof(mst))
+    guard_quiet = seen_g == ["key", "mouse"] and not (og.real or og.seen_real or og._downs or og._moves)
+    rec_runs = []
+    with tempfile.TemporaryDirectory() as td:
+        d1 = _Desk(rscript)
+        r1 = record_loop(d1, os.path.join(td, "r1"), hz=10, world_s=0.25, scale=1, inputs=il,
+                         clock=fclock, sleep=fsleep, hooks_ok=lambda: fc["t"] < 0.5)
+        files = sorted(os.listdir(os.path.join(td, "r1", "frames")))
+        idx = [json.loads(x) for x in open(os.path.join(td, "r1", "index.jsonl"), encoding="utf-8")]
+        inl = [json.loads(x) for x in open(os.path.join(td, "r1", "input.jsonl"), encoding="utf-8")]
+        fc["t"] = 0.0
+        r2 = record_loop(_Desk([(32, [32], {32: title_f})]), os.path.join(td, "r2"), hz=10, max_s=0.5, scale=1,
+                         clock=fclock, sleep=fsleep)
+        fc["t"] = 0.0
+        sf = os.path.join(td, "STOP")
+        r3 = record_loop(_Desk([(21, [21], {21: flat})], stop_at=3, stop_file=sf), os.path.join(td, "r3"), hz=10,
+                         stop_file=sf, scale=1, clock=fclock, sleep=fsleep)
+        fc["t"] = 0.0
+        r4 = record_loop(_Desk([(21, [21], {})], fail=True), os.path.join(td, "r4"), hz=10, scale=1,
+                         clock=fclock, sleep=fsleep)
+        rec_runs = [r1["stopped"], r2["stopped"], r3["stopped"], r4["stopped"]]
+    fronts = [e["app"] for e in idx if e["what"] == "front"]
+    kept = [(e["what"], e.get("key") or e.get("button"), e.get("app"), e.get("at"), e.get("where"), e.get("delta"))
+            for e in inl if e["what"] not in ("input elsewhere",) and not e["what"].startswith("hooks")]
+    ok("record: frames of GRB's and Connect's windows only, and only while one of them is in front (Steam or "
+       "Discord in front: nothing); a window's unchanged frame isn't saved again; stops at the world (HUD held), "
+       "at --max-s, at the stop file, or when every grab fails; the input log names Enter but keeps letters as "
+       "'char key', marks input in another app without saying what, keeps a click's position only inside "
+       "GRB's or Connect's windows, never keeps a mouse move, and logs pad button edges; the guard, when "
+       "observing, keeps nothing itself",
+       rec_runs == ["world", "max_s", "stop_file", "capture_failed"] and guard_quiet
+       and files == ["00000_00000.2s_ubisoftconnect.png", "00001_00000.4s_grb.png", "00002_00000.5s_grb.png",
+                     "00003_00000.8s_grb.png"]
+       and fronts == ["other", "ubisoftconnect.exe", "grb.exe", "other", "grb.exe"]
+       and r1["world_at_s"] == 0.8 and not {11, 12} & set(d1.grabbed)
+       and held_keys == ["Enter", "char key"]
+       and kept == [("key", "char key", "grb.exe", None, None, None),
+                    ("key", "Enter", "ubisoftconnect.exe", None, None, None),
+                    ("click", "left", "ubisoftconnect.exe", [0.5, 0.5], None, None),
+                    ("click", "left", "ubisoftconnect.exe", None, "outside GRB's and Connect's windows", None),
+                    ("wheel", None, "ubisoftconnect.exe", [0.5, 0.5], None, 120),
+                    ("pad", "A", "grb.exe", None, None, None), ("pad", "A", "grb.exe", None, None, None)]
+       and [e["up"] for e in inl if e["what"] == "pad"] == [False, True]
+       and sum(1 for e in inl if e["what"] == "input elsewhere") == 1
+       and sum(1 for e in inl if e["what"].startswith("hooks lost")) == 1
+       and r1["input"]["kept"] == {"key": 2, "click": 2, "wheel": 1, "pad": 2},
+       runs=rec_runs, guard_quiet=guard_quiet, files=files, fronts=fronts, kept=kept,
+       summary={k: r1[k] for k in ("frames", "same_frames", "world_at_s", "ticks")})
 
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
@@ -3534,8 +4339,16 @@ KILT_MOTION = ("#stand wait:3000 #walk W:2000 #stop wait:2000 #sprint LSHIFT+W:3
                "#turn mouse:500,0 wait:1200 mouse:-500,0 #settle2 wait:2000")
 # The same motion and phase names from the virtual pad (--input pad). Live 2026-12-03 (notes §1.8): the
 # left stick full forward walked, the right stick at 20000 for 0.8 s each way turned and came back.
-# Sprint as the left stick held forward with LS (the stick click) held: inferred, not yet seen live.
-KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 #sprint pad:ls=0,32767+LS:3000 "
+# Sprint: LS held with the stick from a standstill did NOT sprint, live 2026-12-03 (notes §1.12: the
+# minimap scrolled at the walk's pace; the operator was crouched). Now the stick goes forward first, and
+# 0.6 s into the move LS goes down and stays down with the stick to 3 s (a chain: no neutral between).
+# Launch-era lists disagree on L3: "Press: Sprint" (Shacknews) or "(hold) Sprint" (Gamepressure); a hold
+# begins with the press, so it covers both. SPRINT_CLICK is the other reading, for --sequence. That GRB
+# sprints on either: inferred, not yet seen live (notes §1.13).
+SPRINT_HOLD = "pad:ls=0,32767:600/ls=0,32767+LS:2400"
+SPRINT_CLICK = "pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250"
+KILT_MOTION_PAD = ("#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:2000 "
+                   f"#sprint {SPRINT_HOLD} "
                    "#settle wait:3500 #turn pad:rs=20000,0:800 pad:rs=-20000,0:800 #settle2 wait:2000")
 INPUTS = ("keys", "pad")
 
@@ -3559,6 +4372,379 @@ def _fbox(s):
     if len(v) != 4:
         raise argparse.ArgumentTypeError("want fx,fy,fw,fh (fractions of the client area)")
     return v
+
+
+# --------------------------------------------------------------------------- record (a launch, by hand)
+
+RECORD_EXES = GRB_EXES + ("upc.exe", "ubisoftconnect.exe", "uplaywebcore.exe")   # GRB, and Ubisoft Connect
+RECORD_HZ, RECORD_MAX_S, RECORD_WORLD_S = 3.0, 600.0, 3.0
+RECORD_MIN_PX = 64                  # a window smaller than this either way (a tray stub, a tooltip) is skipped
+RECORD_MAX_FRAMES = 4000            # a ceiling on files, whatever --max-s says
+RECORD_CAPTURE_FAILS = 10           # ticks in a row with every grab failing: stop
+
+# What the input log may name. Every other key (letters, digits, punctuation, the numpad) is "char key".
+NAV_KEYS = {0x08: "Backspace", 0x09: "Tab", 0x0D: "Enter", 0x10: "Shift", 0x11: "Ctrl", 0x12: "Alt",
+            0x13: "Pause", 0x14: "CapsLock", 0x1B: "Esc", 0x20: "Space", 0x21: "PageUp", 0x22: "PageDown",
+            0x23: "End", 0x24: "Home", 0x25: "Left", 0x26: "Up", 0x27: "Right", 0x28: "Down",
+            0x2C: "PrintScreen", 0x2D: "Insert", 0x2E: "Delete", 0x5B: "LWin", 0x5C: "RWin", 0x5D: "Menu",
+            0xA0: "LShift", 0xA1: "RShift", 0xA2: "LCtrl", 0xA3: "RCtrl", 0xA4: "LAlt", 0xA5: "RAlt",
+            **{0x70 + i: f"F{i + 1}" for i in range(24)}}
+MOUSE_BUTTONS = {0x0201: ("left", False), 0x0202: ("left", True), 0x0204: ("right", False), 0x0205: ("right", True),
+                 0x0207: ("middle", False), 0x0208: ("middle", True), 0x020B: ("x", False), 0x020C: ("x", True)}
+PAD_BITS = {0x0001: "UP", 0x0002: "DOWN", 0x0004: "LEFT", 0x0008: "RIGHT", 0x0010: "START", 0x0020: "BACK",
+            0x0040: "LS", 0x0080: "RS", 0x0100: "LB", 0x0200: "RB", 0x1000: "A", 0x2000: "B", 0x4000: "X",
+            0x8000: "Y"}
+
+
+def key_name(vk):
+    """All the input log may keep of a key: its name if it is a navigation key, else "char key"."""
+    return NAV_KEYS.get(vk, "char key")
+
+
+class InputLog:
+    """What the maintainer presses while `record --log-input` runs, scoped (notes §3.2).
+
+    Fed by the guard's own hooks through Guard(observer=InputLog.observe), which only observe: the
+    hooks always pass every event on. Redaction happens here, in the hook callback: a key is kept as
+    key_name(vk), so which character key was pressed never leaves the callback; mouse moves never
+    reach it. XInput is polled for button edges (no sticks, no triggers). Every event carries the
+    foreground window of its moment; record_loop() keeps it only when that window belongs to GRB or
+    Ubisoft Connect, and a click's position only when it falls inside one of their windows."""
+
+    def __init__(self, xinput=None, fg=None, clock=time.perf_counter, poll_s=0.016):
+        import collections
+        self.events = collections.deque()
+        self._xi, self._fg, self._clock, self.poll_s = xinput, fg or foreground, clock, poll_s
+        self._stop = threading.Event()
+        self._t = None
+        self.pads, self._skip = {}, {}
+
+    def observe(self, kind, vk=0, up=False, msg=0, pt=None, data=0, injected=False, ours=False):
+        """Called on the hook thread: small and quick. No key identity survives this function."""
+        t, fg = self._clock(), self._fg()
+        if kind == "key":
+            self.events.append({"t": t, "what": "key", "key": key_name(vk), "up": bool(up),
+                                "injected": bool(injected), "fg": fg})
+        elif kind == "mouse" and msg in MOUSE_BUTTONS:
+            b, u = MOUSE_BUTTONS[msg]
+            self.events.append({"t": t, "what": "click", "button": b, "up": u, "pt": pt,
+                                "injected": bool(injected), "fg": fg})
+        elif kind == "mouse" and msg in (0x020A, 0x020E):                 # WM_MOUSEWHEEL, WM_MOUSEHWHEEL
+            self.events.append({"t": t, "what": "wheel", "axis": "h" if msg == 0x020E else "v",
+                                "delta": ctypes.c_short((data >> 16) & 0xFFFF).value, "pt": pt,
+                                "injected": bool(injected), "fg": fg})
+
+    def poll_pads(self):
+        """One XInput pass: an event per button that changed. A slot's first reading is its baseline."""
+        if not self._xi:
+            return
+        now = self._clock()
+        for i in range(4):
+            if self._skip.get(i, 0.0) > now:
+                continue
+            st = XINPUT_STATE()
+            if self._xi(i, ctypes.byref(st)):                             # not connected: look again in 2 s
+                self._skip[i] = now + 2.0
+                self.pads.pop(i, None)
+                continue
+            b, prev = st.Gamepad.wButtons, self.pads.get(i)
+            self.pads[i] = b
+            if prev is None or b == prev:
+                continue
+            fg = self._fg()
+            for bit, name in PAD_BITS.items():
+                if (b ^ prev) & bit:
+                    self.events.append({"t": now, "what": "pad", "button": name, "up": not b & bit, "slot": i,
+                                        "fg": fg})
+
+    def _run(self):
+        while not self._stop.wait(self.poll_s):
+            self.poll_pads()
+
+    def start(self):
+        if self._xi:
+            self._t = threading.Thread(target=self._run, daemon=True)
+            self._t.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._t:
+            self._t.join(1.0)
+
+    def drain(self):
+        out = []
+        while self.events:
+            out.append(self.events.popleft())
+        return out
+
+
+class LiveDesk:
+    """The real desktop, for record: visible top-level windows, the foreground window, and a crop of a
+    window's client area from a whole-monitor grab (DXGI duplication per monitor, BitBlt if that fails).
+    It creates no window, takes no focus and sends nothing."""
+
+    def __init__(self, method="auto"):
+        self.method = method
+        self._exe, self._grab, self._frame = {}, {}, {}
+        self.fallbacks = {}
+        self._dwm = None
+
+    def exe_of(self, hwnd):
+        if not hwnd:
+            return ""
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value not in self._exe:
+            img = proc_image(pid.value)
+            self._exe[pid.value] = os.path.basename(img).lower() if img else ""
+        return self._exe[pid.value]
+
+    def _cloaked(self, hwnd):
+        if self._dwm is None:
+            try:
+                f = ctypes.WinDLL("dwmapi").DwmGetWindowAttribute
+                f.restype, f.argtypes = HRESULT, [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+                self._dwm = f
+            except (OSError, AttributeError):
+                self._dwm = False
+        if not self._dwm:
+            return False
+        v = ctypes.c_int(0)
+        return self._dwm(hwnd, 14, ctypes.byref(v), 4) >= 0 and v.value != 0      # DWMWA_CLOAKED
+
+    def windows(self):
+        """Every visible, uncloaked, unminimised top-level window: hwnd, exe and client rect (no titles)."""
+        out = []
+        for h in top_windows():
+            if user32.IsIconic(h) or self._cloaked(h):
+                continue
+            c = client_rect_screen(h)
+            if c[2] >= RECORD_MIN_PX and c[3] >= RECORD_MIN_PX:
+                out.append({"hwnd": h, "exe": self.exe_of(h), "client": c})
+        return out
+
+    def title(self, hwnd):
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, buf, 256)
+        return buf.value
+
+    def foreground(self):
+        return foreground()
+
+    def tick(self):
+        self._frame = {}
+
+    def _open(self, key):
+        l, t, r, b = key
+        rect = (l, t, r - l, b - t)
+        if self.method == "bitblt":
+            g = GdiGrabber(rect)
+        else:
+            try:
+                g = DxgiGrabber(rect)
+            except OSError as e:
+                if self.method == "dxgi":
+                    raise
+                self.fallbacks[str(list(key))] = f"dxgi: {e}"
+                g = GdiGrabber(rect)
+        self._grab[key] = g
+        return g
+
+    def grab(self, win):
+        """The window's client area as seen on screen (what covers it included), or None when too
+        little of it is on its monitor. One grab per monitor per tick."""
+        mi = MONITORINFOEXW()
+        mi.cbSize = ctypes.sizeof(mi)
+        user32.GetMonitorInfoW(user32.MonitorFromWindow(win["hwnd"], 2), ctypes.byref(mi))
+        key = tuple(_rect(mi.rcMonitor))
+        f = self._frame.get(key)
+        if f is None:
+            g = self._grab.get(key) or self._open(key)
+            try:
+                f = g.grab()
+            except OSError as e:
+                if g.name != "dxgi" or self.method == "dxgi":
+                    raise
+                g.close()                                                 # DXGI gave up mid-run: BitBlt from now
+                self.fallbacks[str(list(key))] = f"dxgi mid-run: {e}"
+                g = self._grab[key] = GdiGrabber((key[0], key[1], key[2] - key[0], key[3] - key[1]))
+                f = g.grab()
+            self._frame[key] = f
+        x, y, w, h = win["client"]
+        x0, y0, x1, y1 = max(x, key[0]), max(y, key[1]), min(x + w, key[2]), min(y + h, key[3])
+        if x1 - x0 < RECORD_MIN_PX or y1 - y0 < RECORD_MIN_PX:
+            return None
+        return f.crop(x0 - key[0], y0 - key[1], x1 - x0, y1 - y0)
+
+    def close(self):
+        for g in self._grab.values():
+            g.close()
+        self._grab = {}
+
+
+def record_loop(desk, out_dir, hz=RECORD_HZ, max_s=RECORD_MAX_S, world_s=RECORD_WORLD_S, stop_file=None,
+                scale=2, inputs=None, exes=RECORD_EXES, clock=time.perf_counter, sleep=time.sleep,
+                max_frames=RECORD_MAX_FRAMES, hooks_ok=None):
+    """Watch the desktop until GRB's world shows, and keep what a menu path needs: frames of GRB's and
+    Ubisoft Connect's windows, and (with `inputs`) what the maintainer pressed, both scoped.
+
+    Every 1/hz s: if a window of GRB or Connect is in front, each of their windows is cropped from the
+    screen and saved (half size by default) as frames/NNNNN_<t>s_<exe>.png, unless it is the same as
+    that window's last frame; with another app in front, nothing is saved at all. Stops when GRB's
+    largest window shows the HUD minimap for world_s in a row ("world"), when stop_file appears, at
+    max_s, at max_frames, on Ctrl+C, or when every grab fails RECORD_CAPTURE_FAILS ticks in a row.
+    index.jsonl has a line per saved frame and per change of the app in front; input.jsonl the kept
+    input. Returns the summary."""
+    exes = tuple(e.lower() for e in exes)
+    fdir = os.path.join(out_dir, "frames")
+    os.makedirs(fdir, exist_ok=True)
+    idx = open(os.path.join(out_dir, "index.jsonl"), "w", encoding="utf-8")
+    inp = open(os.path.join(out_dir, "input.jsonl"), "w", encoding="utf-8") if inputs is not None else None
+    t0, e0 = clock(), time.time()
+    last, wins_seen, front = {}, {}, None
+    n = same = ticks = other_ticks = fails = 0
+    world_since = world_at = None
+    kept = {"key": 0, "click": 0, "wheel": 0, "pad": 0}
+    elsewhere = 0
+    hooks_lost_at = None
+    stopped = None
+
+    def line(fh, obj):
+        fh.write(json.dumps(obj) + "\n")
+
+    def at_s():
+        return round(clock() - t0, 3)
+
+    def scope_inputs(allowed):
+        nonlocal elsewhere
+        noted = False
+        for ev in inputs.drain():
+            app = desk.exe_of(ev["fg"])
+            t = round(ev["t"] - t0, 3)
+            if app not in exes:
+                if not noted:                     # input in another app: that there was some, nothing more
+                    line(inp, {"t": t, "what": "input elsewhere"})
+                    noted = True
+                    elsewhere += 1
+                continue
+            rec = {"t": t, "what": ev["what"], "app": app}
+            if ev["what"] == "key":
+                rec.update(key=ev["key"], up=ev["up"], injected=ev["injected"])
+            elif ev["what"] == "pad":
+                rec.update(button=ev["button"], up=ev["up"], slot=ev["slot"])
+            else:
+                rec.update({k: ev[k] for k in ("button", "up", "axis", "delta") if k in ev}, injected=ev["injected"])
+                x, y = ev["pt"] or (None, None)
+
+                def inside(w):
+                    cx, cy, cw, ch = w["client"]
+                    return x is not None and cx <= x < cx + cw and cy <= y < cy + ch
+                hit = next((w for w in allowed if inside(w)), None)
+                if hit:
+                    c = hit["client"]
+                    rec.update(window=hit["exe"], at=[round((x - c[0]) / c[2], 4), round((y - c[1]) / c[3], 4)])
+                else:
+                    rec["where"] = "outside GRB's and Connect's windows"
+            kept[ev["what"]] += 1
+            line(inp, rec)
+
+    try:
+        while True:
+            now = clock() - t0
+            if stop_file and os.path.exists(stop_file):
+                stopped = "stop_file"
+                break
+            if now >= max_s:
+                stopped = "max_s"
+                break
+            if n >= max_frames:
+                stopped = "max_frames"
+                break
+            ticks += 1
+            desk.tick()
+            allowed = [w for w in desk.windows() if w["exe"] in exes]
+            fg = desk.foreground()
+            app = desk.exe_of(fg)
+            in_front = app if app in exes else "other"
+            if in_front != front:
+                line(idx, {"t": round(now, 3), "what": "front", "app": in_front})
+                front = in_front
+            if in_front == "other":
+                other_ticks += 1
+                world_since = None
+            else:
+                grb = max((w for w in allowed if w["exe"] in GRB_EXES), key=lambda w: w["client"][2] * w["client"][3],
+                          default=None)
+                tried = ok = 0
+                for w in allowed:
+                    tried += 1
+                    try:
+                        f = desk.grab(w)
+                    except OSError as e:
+                        line(idx, {"t": round(now, 3), "what": "grab failed", "exe": w["exe"], "error": str(e)})
+                        continue
+                    ok += 1
+                    if f is None:
+                        continue
+                    f = f.downscale(scale) if scale > 1 else f
+                    key = (f.w, f.h, f.sig())
+                    h = w["hwnd"]
+                    if h not in wins_seen:
+                        wins_seen[h] = {"exe": w["exe"], "title": desk.title(h), "size": w["client"][2:],
+                                        "first_t": round(now, 3), "frames": 0}
+                    if last.get(h) == key:
+                        same += 1
+                    else:
+                        last[h] = key
+                        name = f"{n:05d}_{now:07.1f}s_{w['exe'].rsplit('.', 1)[0]}.png"
+                        png_write(os.path.join(fdir, name), f)
+                        n += 1
+                        wins_seen[h]["frames"] += 1
+                        line(idx, {"t": round(now, 3), "what": "frame", "file": name, "exe": w["exe"], "hwnd": h,
+                                   "title": wins_seen[h]["title"], "client": w["client"], "front": h == fg})
+                    if grb is not None and h == grb["hwnd"]:
+                        if minimap(f)["seen"]:
+                            world_since = now if world_since is None else world_since
+                        else:
+                            world_since = None
+                fails = fails + 1 if tried and not ok else 0
+                if fails >= RECORD_CAPTURE_FAILS:
+                    stopped = "capture_failed"
+                    break
+                if grb is None:
+                    world_since = None
+                if world_since is not None and now - world_since >= world_s:
+                    world_at = round(world_since, 3)
+                    line(idx, {"t": round(now, 3), "what": "world", "since": world_at})
+                    stopped = "world"
+                    break
+            if inputs is not None:
+                scope_inputs(allowed)
+                if hooks_ok is not None and not hooks_ok() and hooks_lost_at is None:
+                    hooks_lost_at = round(now, 3)
+                    line(inp, {"t": hooks_lost_at, "what": "hooks lost: no input logged from here"})
+            idx.flush()
+            if inp:
+                inp.flush()
+            wait = t0 + ticks / hz - clock()
+            if wait > 0:
+                sleep(wait)
+    except KeyboardInterrupt:
+        stopped = "interrupted"
+    finally:
+        if inputs is not None and not inp.closed:
+            scope_inputs([])                      # the last presses: scoped by app, no positions
+        idx.close()
+        if inp:
+            inp.close()
+    summary = {"stopped": stopped, "duration_s": at_s(), "anchor_epoch": round(e0, 6), "ticks": ticks,
+               "ticks_other_in_front": other_ticks, "frames": n, "same_frames": same, "world_at_s": world_at,
+               "windows": list(wins_seen.values()), "dir": out_dir, "scale": scale, "hz": hz,
+               "input": None if inputs is None else {"kept": kept, "elsewhere_ticks": elsewhere,
+                                                     "hooks_lost_at_s": hooks_lost_at}}
+    with open(os.path.join(out_dir, "record.json"), "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=1)
+    return summary
 
 
 def emit(obj, code=EXIT_OK, cmd=None):
@@ -3617,7 +4803,7 @@ def _arm(t, a):
 
 
 def _save_frames(frames, d, log_ops=None):
-    """Write a burst as NNNN.png + frames.json under d; returns the per-frame records."""
+    """Write a burst as NNNN.png under d; returns the per-frame records (the caller writes frames.json)."""
     os.makedirs(d, exist_ok=True)
     out = []
     for i, f in enumerate(frames):
@@ -3730,12 +4916,21 @@ def cmd_send(a):
 def cmd_ref(a):
     refs = refs_load(a.refs)
     if a.action == "list":
-        return emit({"states": {n: {"regions": s["regions"], "samples": len(s["samples"])}
+        return emit({"states": {n: ({"detector": s["detector"]} if s.get("detector") else
+                                    {"regions": s["regions"], "samples": len(s["samples"])})
                                 for n, s in refs["states"].items()}}, cmd="ref list")
     if a.action == "drop":
         refs["states"].pop(a.name, None)
         refs_save(a.refs, refs)
         return emit({"state": a.name}, cmd="ref drop")
+    if a.detector:                             # a state recognised by a detector, not by samples
+        if a.name in refs["states"] and refs["states"][a.name].get("detector") != a.detector:
+            raise Abort(EXIT_USAGE, f"state {a.name!r} already has samples: drop it first", kind="usage")
+        refs["states"][a.name] = {"detector": a.detector}
+        refs_save(a.refs, refs)
+        c = classify(png_read(a.frame), refs) if a.frame else None
+        return emit({"state": a.name, "detector": a.detector, "now_classifies_as": c and c["state"],
+                     "scores": c and c["scores"]}, cmd="ref add")
     if a.frame:
         f = png_read(a.frame)
     else:
@@ -3746,7 +4941,10 @@ def cmd_ref(a):
         finally:
             g.close()
     regions = [list(r) for r in (a.region or [[0.0, 0.0, 1.0, 1.0]])]
-    n = ref_add(refs, a.name, f, regions, (a.grid[0], a.grid[1]), a.corr_min, a.mad_max)
+    try:
+        n = ref_add(refs, a.name, f, regions, (a.grid[0], a.grid[1]), a.corr_min, a.mad_max)
+    except ValueError as e:
+        raise Abort(EXIT_USAGE, str(e), kind="usage")
     refs_save(a.refs, refs)
     keep = None
     if not a.frame:
@@ -3863,6 +5061,9 @@ def script_kilt_motion(a, t, rd, steps, out):
             out["pad_unplugged"] = pad.serial is None
         out["phases"] = phase_spans(ilog)          # also when burst raised: the log list is ours
     recs = _save_frames(frames, mdir, ilog)
+    if recs:                                   # night is flagged, not refused: the motion check ignores brightness
+        i0 = next((i for i, r in enumerate(recs) if r["phase"] == "stand"), 0)
+        out["light"] = light_level(frames[i0] if frames[i0].data else png_read(os.path.join(mdir, recs[i0]["file"])))
     with open(os.path.join(mdir, "frames.json"), "w", encoding="utf-8") as fh:
         json.dump({"tool": "grb_drive", "version": VERSION, "method": g.name, "window": t, "scale": a.scale,
                    "interval_ms": a.interval_ms, "anchor_epoch": log_anchor(ilog), "phases": out["phases"],
@@ -3908,6 +5109,159 @@ def script_kilt_motion(a, t, rd, steps, out):
     else:
         metric = {"verdict": None, "why": "no --baseline given: frames saved; run `hem` on them after calibration"}
     return metric
+
+
+# prepare's moves on the pad. The nudge walks forward 2 s: GRB turns the operator to face where the camera
+# looks, so afterwards the camera is behind them, and the frames show whether GRB acts on the pad at all.
+# A crouch press is B (launch-era lists: "Press: Crouch; Hold: Prone"; 150 ms stays a press).
+# The stand is 3 s, as in kilt-motion: GRB takes a newly plugged pad ~2 s after the plug (its "Input
+# device connected." toast), and live on 2026-12-04 a 0.6 s stand walked before that, into nothing.
+# The walk is 2 s, as in kilt-motion (3.92-9.51 live): a 0.9 s crouched walk that did move her, with
+# both toasts fading in during the stand, read 1.98 against the 2.0 line (2026-12-04 04:38).
+PREPARE_NUDGE = "#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:1000"
+# The nudge only asks whether GRB acts on the pad, so it has its own line, under kilt-motion's 2.0: about
+# midway, as a ratio, between the stillest runs (0.66 at most on every recorded run; the toasts alone 0.13)
+# and the 0.9 s walk that moved her (1.98).
+PREPARE_NUDGE_MIN = 1.2
+PREPARE_PRESS = "#before wait:500 #press pad:B:150 #after wait:1600"
+PREPARE_SETTLE_MS = 1000          # after-press frames count from this long after the press
+PREPARE_ONSET_MS = 500            # nudge frames count as moved from this long after the stick goes forward
+
+
+def _world_gate(f):
+    """prepare's gate: the newest frame must show GRB's in-world HUD before a button goes down."""
+    m = minimap(f)
+    if not m["seen"]:
+        raise Abort(EXIT_NEG, f"the HUD minimap was gone right before a press (ring {m['ring']}, arrow "
+                    f"{m['arrow']}, around {m['around']}): a menu or a dialog came up; nothing pressed",
+                    kind="not_in_world", minimap=m)
+
+
+def _prepare_burst(name, ops, g, a, t, guard, pad, pdir, steps, end=None):
+    """One prepare move with frames around it: saved under pdir/name, phases labelled. Every button goes
+    past _world_gate on the newest frame first. `end` (perf_counter): the whole script's input deadline,
+    so --deadline-s bounds prepare, not each move. Aborts on an input error (a takeover, the deadline,
+    focus, the gate) after the frames are saved."""
+    n = max(4, (ops_ms(ops) + 400) // a.interval_ms)
+    left = None if end is None else end - time.perf_counter()
+    if left is not None and left <= 0:
+        raise Abort(EXIT_NEG, "input deadline reached (--deadline-s) between prepare's moves", kind="deadline")
+    ilog = []
+    frames, ilog, err, _real = burst(g, n, a.interval_ms, ops, t, False, None, a.scale, guard, left,
+                                     input_log=ilog, pad=pad, keep_guard=True, gate=_world_gate)
+    recs = _save_frames(frames, os.path.join(pdir, name), ilog)
+    try:                                          # each frame's time and phase, beside the frames
+        with open(os.path.join(pdir, name, "frames.json"), "w", encoding="utf-8") as fh:
+            json.dump(recs, fh)
+    except (OSError, TypeError, ValueError):
+        pass
+    if err:
+        _step(steps, name, False, None, aborted=err.get("reason"))
+        raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
+    return frames, recs, ilog
+
+
+def _in_world(g, a, what):
+    """A fresh frame, and a stop before anything is pressed unless it shows GRB's in-world HUD: B on a
+    menu goes back, and on the connecting dialog it cancels."""
+    f = g.grab()
+    f = f.downscale(a.scale) if a.scale > 1 else f
+    m = minimap(f)
+    if not m["seen"]:
+        raise Abort(EXIT_NEG, f"not in the world before {what}: no HUD minimap (ring {m['ring']}, arrow "
+                    f"{m['arrow']}, around {m['around']}): a menu, a loading screen, the map, or the HUD off; "
+                    "nothing pressed", kind="not_in_world", minimap=m)
+    return f, m
+
+
+def script_prepare(a, t, rd, steps, out):
+    """Before driving, establish a known start, on the pad. out["prepare"] has one entry per item, each
+    {"status": observed | set | flagged, "value", "how"}: world, hud, light, input, camera_behind,
+    third_person, stance. An item that can't be established stops the run (exit 1) with its reason, and
+    the pad goes neutral and unplugs. Frames of every move are kept under D/prepare."""
+    if a.input != "pad":
+        raise Abort(EXIT_USAGE, "prepare drives the virtual pad: add --input pad", kind="usage")
+    btn = getattr(a, "stance_button", None) or "B"                 # --stance-button: GRB's crouch on the pad
+    nudge, press = seq([PREPARE_NUDGE], "pad"), seq([PREPARE_PRESS.replace("pad:B:", f"pad:{btn}:")], "pad")
+    items = out["prepare"] = {}
+    pdir = os.path.join(rd, "prepare")
+    os.makedirs(pdir, exist_ok=True)
+    dl = _deadline(a)
+    end = time.perf_counter() + dl if dl else None
+    guard = _arm(t, a)
+    g = pad = None
+    try:
+        pad = _plug_pad(guard, steps, out)
+        g, tried = open_grabber(a.method, t)
+        f0, m0 = _in_world(g, a, "the first move")
+        _step(steps, "precheck", True, _shot(rd, "prepare-start", f0), method=g.name, fallbacks_tried=tried)
+        items["world"] = {"status": "observed", "value": True, "how": f"the HUD minimap (ring {m0['ring']}, "
+                          f"arrow {m0['arrow']})"}
+        items["hud"] = {"status": "observed", "value": "on", "how": "the minimap is drawn; kept on: the world "
+                        "check and the minimap's ground-speed gauge need it, and the motion check skips the HUD"}
+        lt = light_level(f0)
+        items["light"] = {"status": "observed" if lt["light"] == "day" else "flagged", "value": lt["light"],
+                          "how": f"the picture's bright tail (90th percentile) {lt['p90']}: day >= {LIGHT_DAY}, "
+                                 f"night < {LIGHT_NIGHT}"}
+        if a.need_day and lt["light"] != "day":
+            raise Abort(EXIT_NEG, f"it is {lt['light']} in GRB (bright tail {lt['p90']}), and --need-day asks "
+                        "for daylight", kind="not_day")
+
+        frames, recs, ilog = _prepare_burst("nudge", nudge, g, a, t, guard, pad, pdir, steps, end)
+        walk = next(e["t_ms"] for e in ilog if e.get("phase") == "walk")
+        # walk frames from 0.5 s in (GRB takes ~0.45 s to start, notes §1.12) to the end: once moved, the
+        # picture stays different from the stand frames
+        labels = ["stand" if r["phase"] == "stand" else "walk" if r["t_ms"] >= walk + PREPARE_ONSET_MS else "ramp"
+                  for r in recs]
+        mc = motion_check([_motion_sample_pad(f) for f in frames], labels, PREPARE_NUDGE_MIN)
+        moved = bool(mc and mc["moved"])
+        _step(steps, "nudge", moved, os.path.join(pdir, "nudge", recs[-1]["file"]),
+              **({k: mc[k] for k in ("ratio", "why")} if mc else {}))
+        if not moved:
+            raise Abort(EXIT_NEG, f"GRB did not act on the pad: a 2 s walk didn't move the picture "
+                        f"({mc['why'] if mc else 'too few frames'})", kind="did_not_arrive")
+        items["input"] = {"status": "observed", "value": True, "how": f"a 2 s walk moved the picture "
+                          f"({mc['why']})"}
+        items["camera_behind"] = {"status": "set", "value": True, "how": "the 2 s walk forward turned the "
+                                  "operator to face where the camera looks"}
+
+        shifts, detail = [], []
+        while True:
+            verdict, why = stance_verdict(shifts)
+            if verdict != "press":
+                break
+            _in_world(g, a, f"crouch press {len(shifts) + 1}")
+            frames, recs, ilog = _prepare_burst(f"stance{len(shifts) + 1}", press, g, a, t, guard, pad, pdir,
+                                                steps, end)
+            pressed = next(e["t_ms"] for e in ilog if e.get("phase") == "press")
+            before = [f for f, r in zip(frames, recs) if r["phase"] == "before"]
+            still = pressed + PREPARE_SETTLE_MS
+            after = [f for f, r in zip(frames, recs) if r["phase"] == "after" and r["t_ms"] >= still]
+            sh = stance_shift(before, after)
+            if sh is None:
+                raise Abort(EXIT_NEG, "no still frames around a crouch press", kind="stance_unclear")
+            shifts.append(sh["rel"])
+            detail.append(sh)
+            _step(steps, f"stance{len(shifts)}", True, None, **sh)
+        out["stance_presses"] = detail
+        if verdict != "standing":
+            items["stance"] = {"status": "failed", "value": None, "how": why}
+            raise Abort(EXIT_NEG, f"stance: {why}", kind="stance_unclear")
+        items["stance"] = {"status": "observed" if len(shifts) == 2 else "set", "value": "standing", "how": why}
+        items["third_person"] = {"status": "observed", "value": True, "how": "the operator's body moved with each "
+                                 "crouch press in the third-person spot, behind and left of centre"}
+        return None
+    finally:
+        try:
+            if pad:
+                pad.close()                        # neutral, then unplug (the driver unplugs on a kill too)
+                out["pad_unplugged"] = pad.serial is None
+        finally:
+            try:
+                guard.stop()
+            finally:
+                if g:
+                    g.close()
 
 
 def script_quit(a, t, rd, steps, out):
@@ -3963,22 +5317,43 @@ def script_quit(a, t, rd, steps, out):
         kernel32.CloseHandle(h)
 
 
+def _refs_path(a, path):
+    """The path's refs file: --refs, else the path's "refs", read relative to the path file."""
+    r = a.refs or path.get("refs")
+    if r and not a.refs and not os.path.isabs(r):
+        r = os.path.join(os.path.dirname(os.path.abspath(a.script)), r)
+    return r
+
+
 def script_path(a, t, rd, steps, out):
-    """A JSON path of verified steps (see run_path) with its reference screens."""
+    """A JSON path of verified steps (see run_path) with its reference screens.
+
+    --input pad: every send is a pad: token, and the virtual pad is plugged once the guard is armed and
+    GRB is in front. Any stop (an unknown screen, a takeover, the deadline) lets go: neutral, unplug."""
     with open(a.script, encoding="utf-8") as fh:
         path = json.load(fh)
-    refs = refs_load(a.refs or path.get("refs"))
-    path_check(path, refs)
+    refs = refs_load(_refs_path(a, path))
+    if not refs.get("states"):
+        raise Abort(EXIT_USAGE, f"no reference screens in {_refs_path(a, path)!r}", kind="usage")
+    pad_mode = a.input == "pad"
+    out["input"] = a.input
+    path_check(path, refs, a.input)
     hwnd = t["hwnd"]
     proc = None
     if any("gone" in expand(st.get("until", []), path.get("groups", {})) for st in path["steps"]):
         _sig(kernel32, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
         proc = kernel32.OpenProcess(0x00100000, False, t["pid"])            # SYNCHRONIZE, to wait for the exit
     guard = _arm(t, a)
+    pad = g = None
     try:
+        if pad_mode:
+            pad = _plug_pad(guard, steps, out)
         g, _ = open_grabber(a.method, t)
     except BaseException:
         guard.stop()
+        if pad:
+            pad.close()
+            out["pad_unplugged"] = pad.serial is None
         if proc:
             kernel32.CloseHandle(proc)
         raise
@@ -3986,6 +5361,7 @@ def script_path(a, t, rd, steps, out):
     budget = sum(float(st.get("settle_s", 6)) + float(st.get("timeout_s", 15)) * (1 + int(st.get("retries", 0)))
                  for st in path["steps"]) + 60.0
     keys = Keys(hwnd, guard, False, _deadline(a, budget))
+    keys.pad = pad
     plog = []
     try:
         run_path(path, refs, g.grab, keys, rd, log=plog, alive=lambda: bool(user32.IsWindow(hwnd)))
@@ -3993,6 +5369,9 @@ def script_path(a, t, rd, steps, out):
         keys.release_all(final=True)
         if guard:
             guard.stop()
+        if pad:
+            pad.close()                            # neutral, then unplug (the driver unplugs on a kill too)
+            out["pad_unplugged"] = pad.serial is None
         g.close()
         for s in plog:
             _step(steps, s["step"], s["result"] in ("ok", "already there", "popup dismissed",
@@ -4014,7 +5393,8 @@ def script_path(a, t, rd, steps, out):
     return None
 
 
-SCRIPTS = {"kilt-motion": script_kilt_motion, "quit": script_quit}
+SCRIPTS = {"kilt-motion": script_kilt_motion, "prepare": script_prepare, "quit": script_quit}
+PAD_SCRIPTS = ("kilt-motion", "prepare")        # named scripts that take --input pad (a path JSON always can)
 
 
 def cmd_run(a):
@@ -4022,8 +5402,13 @@ def cmd_run(a):
     if a.script not in SCRIPTS and not os.path.isfile(a.script):
         raise Abort(EXIT_USAGE, f"unknown script {a.script!r}: one of {sorted(SCRIPTS)} or a path JSON file",
                     kind="usage")
-    if a.input != "keys" and a.script != "kilt-motion":
-        raise Abort(EXIT_USAGE, f"--input {a.input} is for --script kilt-motion only", kind="usage")
+    if a.input != "keys" and a.script in SCRIPTS and a.script not in PAD_SCRIPTS:
+        raise Abort(EXIT_USAGE, f"--input {a.input} is for {', '.join(PAD_SCRIPTS)} or a path JSON file, "
+                    f"not --script {a.script}", kind="usage")
+    if a.script == "prepare" and a.input != "pad":
+        raise Abort(EXIT_USAGE, "prepare drives the virtual pad: add --input pad", kind="usage")
+    if a.script == "prepare" and a.sequence:
+        raise Abort(EXIT_USAGE, "prepare has fixed moves: --sequence is for kilt-motion", kind="usage")
     t = _target(a)
     rd = _run_dir(a)
     steps, aborted, metric, code = [], None, None, EXIT_OK
@@ -4113,6 +5498,50 @@ def cmd_release(a):
                  "abort_kind": "unreleased" if left else None}, EXIT_NEG if left else EXIT_OK, "release")
 
 
+def cmd_record(a):
+    _granted(a, "record (it watches GRB's and Ubisoft Connect's windows"
+             + (", and logs what is pressed in them)" if a.log_input else ")"))
+    if not 0.2 <= a.hz <= 10:
+        raise Abort(EXIT_USAGE, "--hz must be between 0.2 and 10", kind="usage")
+    rd = _run_dir(a)
+    out = os.path.join(rd, "record")
+    if os.path.exists(os.path.join(out, "index.jsonl")):
+        raise Abort(EXIT_USAGE, f"{out} already holds a recording: give a new --run-dir", kind="usage")
+    stop_file = os.path.abspath(a.stop_file or os.path.join(rd, "STOP"))
+    if os.path.exists(stop_file):
+        raise Abort(EXIT_USAGE, f"the stop file {stop_file} exists already: remove it first", kind="usage")
+    desk = LiveDesk(a.method)
+    guard = ilog = None
+    try:
+        if a.log_input:
+            ilog = InputLog(xinput=_xinput())
+            guard = Guard(mouse=True, observer=ilog.observe)
+            if not guard.start():
+                raise Abort(EXIT_INTERNAL, "could not install the hooks for --log-input; nothing recorded",
+                            kind="guard_failed")
+            ilog.start()
+        log(f"recording GRB's and Ubisoft Connect's windows at {a.hz:g} Hz into {out} until the world shows "
+            f"(at most {a.max_s:g} s; to stop early, create {stop_file})"
+            + ("; logging input in those windows, scoped" if ilog else ""))
+        res = record_loop(desk, out, a.hz, a.max_s, a.world_s, stop_file, a.scale, ilog,
+                          hooks_ok=(lambda: guard.alive) if guard else None)
+    finally:
+        try:
+            if ilog:
+                ilog.stop()
+        finally:
+            try:
+                if guard:
+                    guard.stop()
+            finally:
+                desk.close()
+    res.update(fallbacks=desk.fallbacks, stop_file=stop_file, input_logged=bool(ilog))
+    kind = {"world": None, "stop_file": None, "max_s": "did_not_arrive", "max_frames": "did_not_arrive",
+            "interrupted": "halted", "capture_failed": "capture_failed"}.get(res["stopped"], "internal")
+    err = None if kind is None else f"recording stopped ({res['stopped']}) before GRB's world showed"
+    return emit(dict(res, error=err, abort_kind=kind), EXIT_OK if kind is None else EXIT_NEG, "record")
+
+
 def cmd_selftest(a):
     checks = selftest(a.no_input, a.keep, a.force_window, a.no_window)
     failed = [c["name"] for c in checks if c["ok"] is False]
@@ -4188,21 +5617,32 @@ def build_parser():
     p.add_argument("--corr-min", type=float, default=0.85)
     p.add_argument("--mad-max", type=float, default=0.10)
     p.add_argument("--frame", help="take the sample from this PNG instead of the screen")
+    p.add_argument("--detector", choices=("minimap",),
+                   help="recognise this state by a detector instead of samples: minimap = GRB's in-world HUD")
     p = sub.add_parser("where", parents=[shared], help="which reference screen is showing")
     common(p)
     p.add_argument("--refs", required=True)
     p.add_argument("--frame", help="classify this PNG instead of the screen")
     p.add_argument("--save", help="also save the frame here")
-    p = sub.add_parser("run", parents=[shared], help="run a named script (kilt-motion, quit) or a path JSON")
+    p = sub.add_parser("run", parents=[shared], help="run a named script (kilt-motion, prepare, quit) or a path JSON")
     common(p, True)
-    p.add_argument("--script", required=True, help="kilt-motion | quit | path.json")
+    p.add_argument("--script", required=True, help="kilt-motion | prepare | quit | path.json")
     p.add_argument("--refs", help="reference screens for a path JSON")
     p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
-    p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion: frame interval (default 100)")
+    p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion, prepare: frame interval (default 100)")
+    p.add_argument("--stance-button", default="B", choices=("A", "B", "X", "Y", "LB", "RB", "LS", "RS", "UP", "DOWN",
+                                                              "LEFT", "RIGHT"),
+                   help="prepare: the pad button that toggles crouch (default B, from launch-era lists; live on "
+                        "2026-12-04 B was 'back' in a menu but did not crouch in the world)")
+    p.add_argument("--need-day", action="store_true",
+                   help="prepare: stop (exit 1, not_day) unless GRB shows daylight; without it, night is only flagged")
     p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
     p.add_argument("--input", default="keys", choices=INPUTS,
-                   help="kilt-motion: keys (SendInput, the default) or pad (a virtual Xbox 360 pad on the ViGEm "
-                        "bus, tools/grb_drive_pad.py; GRB must still be in front)")
+                   help="kilt-motion or a path JSON: keys (SendInput, the default) or pad (a virtual Xbox 360 "
+                        "pad on the ViGEm bus, tools/grb_drive_pad.py; GRB must still be in front)")
+    p.add_argument("--pad-repeat-ms", type=int, default=PAD_REPEAT_MS,
+                   help=f"--input pad: a held segment resends its report every N ms, like a real pad (default "
+                        f"{PAD_REPEAT_MS}); 0 = one report per segment, as before 2026-12-04")
     p.add_argument("--min-motion", type=float, default=MOTION_MIN,
                    help=f"kilt-motion: exit 1 did_not_arrive unless the median walk/sprint/turn frame differs from "
                         f"standing this many times more than the median stand frame does (default {MOTION_MIN:g}; "
@@ -4223,6 +5663,21 @@ def build_parser():
     p = sub.add_parser("release", parents=[shared],
                        help="let go of keys a killed run left held down (needs --granted, unless --dry-run)")
     p.add_argument("--dry-run", action="store_true", help="list them, send nothing")
+    p = sub.add_parser("record", parents=[shared],
+                       help="watch a launch by hand: frames of GRB's and Ubisoft Connect's windows until the world "
+                            "(needs --granted; sends nothing, takes no focus)")
+    p.add_argument("--method", default="auto", choices=("auto", "dxgi", "bitblt"),
+                   help="auto: DXGI duplication per monitor, BitBlt where that fails")
+    p.add_argument("--scale", type=int, default=None, choices=(1, 2, 4), help="downsample saved frames (default 2)")
+    p.add_argument("--hz", type=float, default=RECORD_HZ, help=f"grabs a second (default {RECORD_HZ:g})")
+    p.add_argument("--max-s", type=float, default=RECORD_MAX_S, help=f"stop after this long (default {RECORD_MAX_S:g})")
+    p.add_argument("--world-s", type=float, default=RECORD_WORLD_S,
+                   help=f"stop once GRB shows its HUD minimap this long (default {RECORD_WORLD_S:g})")
+    p.add_argument("--stop-file", help="stop when this file appears (default: D/STOP)")
+    p.add_argument("--log-input", action="store_true",
+                   help="also log what is pressed while GRB or Ubisoft Connect is in front: navigation keys by "
+                        "name, any other key as 'char key', clicks and wheel with positions, pad button edges; "
+                        "nothing from other apps (notes §3.2)")
     return ap
 
 
@@ -4243,9 +5698,14 @@ def main(argv=None):
     if hasattr(a, "scale") and a.scale is None:
         # kilt-motion at full size holds ~950 MB of frames and spends ~26 s writing PNGs (151 ms a frame at
         # 1584x861 on SylDesk); at 2 it is ~240 MB and ~4 s, well inside the orchestrator's 60 s bound.
-        a.scale = 2 if a.cmd == "run" and getattr(a, "script", None) == "kilt-motion" else 1
-    global FRAME_BUDGET
+        half = a.cmd == "record" or (a.cmd == "run" and getattr(a, "script", None) in ("kilt-motion", "prepare"))
+        a.scale = 2 if half else 1
+    global FRAME_BUDGET, PAD_REPEAT_MS
     FRAME_BUDGET = max(0, a.frame_budget_mb) << 20
+    if getattr(a, "pad_repeat_ms", None) is not None:
+        if not 0 <= a.pad_repeat_ms <= 1000:
+            return emit({"error": "--pad-repeat-ms must be 0..1000", "abort_kind": "usage"}, EXIT_USAGE, a.cmd)
+        PAD_REPEAT_MS = a.pad_repeat_ms
     capped = memory_cap(a.mem_mb)
     set_dpi_aware()
     kernel32.SetConsoleCtrlHandler(_CTRL_HANDLER, True)   # Ctrl+Break / a closed console: let go of keys first
@@ -4260,7 +5720,7 @@ def main(argv=None):
         if a.cmd == "ref" and a.action in ("add", "drop") and not a.name:
             raise Abort(EXIT_USAGE, "ref add/drop needs a state name", kind="usage")
         return {"find": cmd_find, "capture": cmd_capture, "send": cmd_send, "ref": cmd_ref, "where": cmd_where,
-                "run": cmd_run, "hem": cmd_hem, "release": cmd_release}[a.cmd](a)
+                "run": cmd_run, "hem": cmd_hem, "release": cmd_release, "record": cmd_record}[a.cmd](a)
     except Abort as e:
         return emit(dict(error=e.reason, abort_kind=e.kind, **e.extra), e.code, a.cmd)
     except MemoryError:

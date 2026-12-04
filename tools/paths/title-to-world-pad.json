@@ -1,0 +1,26 @@
+{
+ "name": "title-to-world-pad",
+ "about": "From GRB's title screen to the operator in the world, on the virtual pad: run --script tools/paths/title-to-world-pad.json --input pad. Start it once GRB's main window exists (1584x861 on SylDesk; the 466x310 splash before it is a different window). Every screen is from the S1a launch of 2026-12-03 (notes §3.1); the key presses are inferred until a live window has run this path.",
+ "refs": "grb-screens.json",
+ "screens": {
+  "title": "'Press [key] to start' under the logo, over a moving map. Matched on the words 'Press' and 'to start' only: the key's glyph changes with the input device. We press A.",
+  "connecting": "a dialog 'CONNECTING... Connecting to Ubisoft servers, please wait...' with '[Esc] CANCEL'. We press nothing: on the pad, B would most likely cancel it.",
+  "loading": "a hint panel at the bottom left, ending in a strip 'NNN/NNN < > BROWSE HINTS'. Matched on the words BROWSE HINTS. We press nothing.",
+  "world": "the in-world HUD minimap at the bottom right (ring and player arrow, the minimap detector). We press nothing.",
+  "anything else": "an unknown screen: a main menu, a news or rewards card, terms, a lost connection, the Ubisoft overlay. The step waiting there times out and the run stops: pad neutral, unplugged, the frame saved beside the step log."
+ },
+ "steps": [
+  {"id": "pass-title", "expect": ["title"], "settle_s": 180,
+   "send": "wait:1000 pad:A:150", "until": ["connecting", "loading", "world"], "timeout_s": 30, "retries": 2,
+   "note": "settle_s 180 covers the boot screen before the title (S1a: title from +30 s). The title asked for Space on the keyboard; that pad A passes it is inferred. A retry presses A again only while the title is still showing"},
+  {"id": "connect", "expect": ["connecting"],
+   "send": "wait:500", "until": ["loading", "world"], "timeout_s": 120,
+   "note": "no key, never B. Skips itself if the dialog came and went (S1a: connecting at +55 s, loading by +61 s, with no main menu in between)"},
+  {"id": "load", "expect": ["loading"],
+   "send": "wait:1000", "until": ["world"], "timeout_s": 300, "stable": 3,
+   "note": "no key. S1a: loading from +61 s, the world by +93 s. stable 3 keeps a frame of a fade from counting as arrival"},
+  {"id": "settle", "expect": ["world"],
+   "send": "wait:2000", "until": ["world"], "timeout_s": 15, "stable": 3,
+   "note": "no key: the world stays the world for 2 s more, so a card that shows up just after the load stops the run here, not in the next script"}
+ ]
+}

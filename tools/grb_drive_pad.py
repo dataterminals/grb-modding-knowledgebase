@@ -309,6 +309,17 @@ def xinput_slots():
 # --------------------------------------------------------------------------- selftest
 
 SUB_DEADZONE = {"lx": 1200, "lt": 10}        # under XInput's own deadzones (7849 stick, 30 trigger)
+PROBE_BUTTONS = ("A", "B", "START", "LS")      # the buttons GRB has been sent live (title, crouch, menu, sprint)
+
+
+def game_running():
+    """Is GRB up? Then the selftest sends no button: a real button bit would reach it once it is in front."""
+    try:
+        out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True                              # can't tell: assume it is
+    names = {line.split('","')[0].strip('"').lower() for line in out.splitlines() if line.strip()}
+    return bool(names & {"grb.exe", "grb_vulkan.exe"})
 
 
 def selftest():
@@ -331,6 +342,16 @@ def selftest():
         got = xinput_read(idx)[1] if idx is not None else None
         ok("a sub-deadzone report reads back exactly", got and got["lx"] == 1200 and got["lt"] == 10, got=got)
         p.send()
+        if game_running():
+            ok("buttons: skipped, GRB is running (a button bit would reach it in front)", True, skipped=True)
+        else:
+            p.send(buttons=list(PROBE_BUTTONS))
+            time.sleep(0.05)
+            gb = xinput_read(idx)[1] if idx is not None else None
+            want = sum(BUTTONS[b] for b in PROBE_BUTTONS)
+            p.send()
+            ok("buttons read back as XINPUT_GAMEPAD_* bits (A, B, START, LS)", gb and gb["buttons"] == want,
+               want=hex(want), got=hex(gb["buttons"]) if gb else None)
     time.sleep(0.3)
     ok("close unplugs: the slot is gone", idx is not None and not xinput_read(idx)[0], slots_after=xinput_slots())
 

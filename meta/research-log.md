@@ -9890,6 +9890,158 @@ The hub granted a third window against the same GRB (pid 50792). Details are in
     direction, and untested.
   - The floor and the line are fitted on 14 runs from one machine.
 
+**Later still (16:57–16:59, after S1a in the ninth entry): a daylight pad window.** The maintainer
+asked for it, and the hub granted it: 3 runs of `kilt-motion --input pad` against a GRB the
+maintainer launched for it, on a vanilla install. Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.12.
+- **VERIFIED (live):**
+  - All 3 runs exited 0 `moved`, at 5.72, 3.92 and 9.51. It is the first live use of the median
+    check, and it agrees with the eye.
+  - Every run filmed its turn, and the pad plugged and unplugged cleanly. The guard never tripped.
+  - The picture starts to drift 0.41–0.48 s after the stick goes forward.
+  - **The sprint phase did not sprint.** On the minimap, which scrolls at ground speed under a fixed
+    arrow, sprint moved at 0.83× and 0.98× the walk's pace (D1, D2), while stand, stop and settle
+    read about 0.
+  - The operator was crouched in the stand frames and after the turn, so the walk was a crouched
+    walk.
+- **INFERRED:**
+  - LS held with the stick from a standstill isn't how GRB starts a sprint. It may want a click
+    while already moving, or crouch may block it.
+  - Fixing it needs pad reports chained without the neutral gap between tokens, and a live check.
+  - The hem calibration should start from a standing operator.
+
+**Then (evening, offline): pad chains, and a sprint that clicks while moving.** Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.13.
+- **Built:** a `pad:` token can now chain segments with `/`
+  (`pad:ls=0,32767:600/ls=0,32767+LS:150/ls=0,32767:2250`). There is no neutral report between
+  segments, so the stick never lets go, and neutral comes only at the chain's end or on an abort.
+  `KILT_MOTION_PAD`'s sprint is now a chain: the stick forward, then `LS` pressed 0.6 s into the
+  move and held with the stick to 3 s. Launch-era lists disagree on press or hold for L3 (Shacknews,
+  Gamepressure; **reported**), and a hold begins with the press. A click variant stays available.
+- **VERIFIED (selftest):**
+  - The reports go out in exactly the chain's order, with neutral only at the end.
+  - An abort mid-chain ends at neutral.
+  - Bad chains are refused.
+  - The sprint has the intended shape.
+  - Single tokens are unchanged.
+- **INFERRED, to check live:** that GRB sprints on the hold (or the click). The check needs
+  daylight and the operator standing; the minimap speed tells a sprint from a walk.
+
+**Then (offline): from the title to the world on the pad, with nobody at the machine.** Details are
+in [`notes-harness-input.md`](notes-harness-input.md) §3.1.
+- **VERIFIED (S1a's launch screenshots, read-only):** GRB's launch shows a 466×310 splash window,
+  then the title ("Press [Space] to start", from +30 s), a "Connecting to Ubisoft servers" dialog with
+  "[Esc] CANCEL" (+55 s), loading hints with a "BROWSE HINTS" strip (+61 s), and the world (+93 s).
+  No main menu was captured between the dialog and loading.
+- **Built:**
+  - Reference screens from those shots (`tools/paths/grb-screens.json`): the title by its words,
+    not its key glyph or its logo (which changes); the dialog by its text; loading by BROWSE HINTS.
+  - A **minimap detector** for `world`. It needs the ring at a fixed radius and the blue player
+    arrow at the centre. World frames from 10 recorded runs, one at night, read ring ≥ 0.49, and
+    every launch screen ≤ 0.23.
+  - `run PATH --input pad`.
+  - A path that presses A at the title and nothing after, never B.
+  - Path runs save each screen they meet.
+- **VERIFIED (offline):**
+  - A leave-one-out confusion check: 0 wrong of 35 shots and 224 world frames.
+  - `tools/paths/replay_s1a.py` plays the path against a fake GRB made of the shots, 5 cases of 5:
+    the presses, a retry, a stop at neutral on an unknown screen, a late start, no title.
+- **INFERRED:** that pad A passes the title, and that nothing between the dialog and loading
+  needs input. One live run of the path from a fresh launch would show both, and save the missing
+  frames.
+
+**Then (offline): a known start before driving, `run --script prepare --input pad`.** Details are in
+[`notes-harness-input.md`](notes-harness-input.md) §1.14. An unattended run, and what to leave
+alone, is in §7.
+- **Why:** §1.12's runs began crouched unnoticed, and the hem calibration needs a standing operator.
+- **Built:**
+  - `prepare` reports, as observed, set or flagged:
+    - the world (the minimap, checked again before every press);
+    - the HUD (kept on);
+    - the light (night flagged; `--need-day` stops on it);
+    - GRB acting on the pad (a 0.9 s walk must move the picture);
+    - the camera behind (that walk);
+    - standing and third person.
+  - Anything it can't establish stops the run, neutral and unplugged.
+  - **The stance** isn't read from a single frame, which is shaky. `prepare` presses crouch (B) and
+    measures how far the operator's patch moves against a patch of scene. A press that lowered them,
+    then one that raised them, proves they stand. That takes 2 presses from standing, 3 from a
+    crouch and 4 from prone.
+- **VERIFIED (offline):**
+  - A fake GRB runs the whole script: from standing (+0.111, −0.097, observed) and from a crouch
+    (set); a dead B, no HUD and an ignored pad each stop it.
+  - Still frames from S1a and D1–D3 read 0 in every pair once fits flatter than 1.3 are discarded.
+    S1a's first world frame, still brightening, had read +0.144 before that gate.
+  - Selftest: 27 passed and 1 skipped.
+- **INFERRED, needs ~1 min of a live window:** that the operator's patch (`STANCE_OP`) holds the
+  operator in GRB's third-person camera, that a real crouch moves them past 0.03 of the height, and
+  that a 150 ms B is a crouch, not prone.
+- **Disagreement noted:** the roadmap asked for the HUD off. It stays on. The minimap is our only
+  in-world check before a B press (B is "back" on menus), and it is the §1.12 speed gauge.
+
+**Then (offline): a second reader's review of the pad, path and `prepare` code.** A read-only
+subagent was given the code, not our conclusions. It found no path that leaves the pad held or sends
+input out of focus. Four findings held up, and are fixed (notes §1.14, §3.1):
+- **A gap before the press.** The world check came ~0.5 s before B, and a path's A came a second
+  after its screen was seen. Now the screen is looked at again right before any button goes down:
+  `prepare` on the newest captured frame (≤ 0.35 s old), a path on a fresh grab. A changed screen
+  stops the run with nothing pressed (`not_in_world`, `screen_changed`).
+- **The minimap detector passed random noise** (ring 0.48, arrow 0.18). A third cue fixes it: the
+  arrow's blue must be absent from an annulus around the arrow. World frames read ≤ 0.014 on 248
+  frames from every recorded run, night included; noise reads 0.14–0.17. The confusion check is
+  still 0 wrong. A reference screen now always wins over the detector, so a dialog over the world
+  is the dialog.
+- **A confident wrong "standing".** With no operator in the patch, a crouch could read as a rise.
+  Both patches moving the same way now reads 0. A big drop with a small rise (a press taken as the
+  prone hold) now stops.
+- **Smaller ones:** `--deadline-s` now bounds the whole of `prepare`; its cleanup can't skip the
+  unplug; a stopped guard forgets its thread id; `--sequence` is refused with `prepare`.
+- **VERIFIED (selftest):** each fix has a case. 27 passed and 1 skipped; replay 5/5.
+- **Still open, live:** whether GRB pauses when our pad unplugs between `prepare` and `kilt-motion`.
+
+**2026-12-04 (offline): `record`, to watch one launch by hand.** The maintainer asked not to have to
+open GRB and click into the world by hand any more. A path from the Steam launch needs every screen
+on the way and the button that passes each, and only S1a's few screenshots exist. So `record`
+watches one launch done by hand (notes §3.2):
+- **It only watches.** It sends nothing and takes no focus.
+- **Frames.** At ~3 Hz it crops GRB's and Ubisoft Connect's windows from a monitor grab, half size,
+  skipping unchanged frames. With another app in front, it saves nothing.
+- **Stops.** At the world (the HUD minimap held 3 s), at a stop file, or at `--max-s`.
+- **`--log-input`** was approved by the maintainer, through the hub, exactly as scoped:
+  - the guard's hooks, observe-only;
+  - XInput button edges, with no sticks or triggers;
+  - only while `record` runs, and only while GRB's or Connect's window is in front;
+  - navigation keys by name, every other key as `char key`;
+  - clicks and wheel with their position as a fraction of the window, inside those windows only;
+  - no mouse moves;
+  - the injected flag.
+
+  The redaction happens in the hook callback. With an observer the guard keeps no event of its own,
+  so no key identity is stored, even in memory.
+- **VERIFIED (selftest, a fake desktop on a fake clock, fake hook events, a fake XInput):**
+  - the windows grabbed, and the ones never grabbed;
+  - nothing saved with another app in front;
+  - the four stops;
+  - the redaction and the scoping;
+  - pad edges;
+  - an observing guard keeping nothing.
+
+  28 passed, 1 skipped. A read-only look at this desktop: DXGI grabs a 1796×1031 monitor in ~8 ms
+  after a 342 ms first grab.
+- **INFERRED until the live window:**
+  - how the splash, Connect and GRB's main window come and go;
+  - that DXGI survives GRB's mode switches (BitBlt takes over if not);
+  - that 3 Hz catches every screen held ~2 s.
+- **Then: the hub's note after the S1 window.** That morning the maintainer clicked from the title to
+  the world so fast that layer 1's watch never saw a menu settle. Neither the path nor record leans
+  on the watch's phases.
+  - Every path step reads the screen, and one whose screen has passed skips itself.
+  - Record's world stop is its own minimap reading.
+  - **VERIFIED (replay, 7/7):** two new cases on S1a's shots. A start on the dialog and a start in
+    the world each press nothing.
+  - **Found:** a path started while only the splash is up aims at the splash and stops after 180 s,
+    nothing pressed. Its start condition is GRB's main window, which `find` shows (notes §3.1).
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.
@@ -10159,3 +10311,56 @@ on main's side. The watch never left `boot`, though GRB was in the world. The fi
 
 ### Files
 - `tools/grb_launch_watch.py`, `meta/test-harness.md` §3.2, §3.3, §3.8, §10.2.
+
+---
+
+## Entry — 2026-12-04 (third) — Live: Steam Input was eating every pad button; with it off, the held LS sprints
+
+**Where:** SylDesk, vanilla install (S1 taken out; check end passed 04:23), 04:28–05:13, harness
+layer 2 (`tools/grb_drive.py`, branch `claude/harness-drive-day`). The window was granted by the
+hub on the maintainer's word at each step. Full run table: `meta/notes-harness-input.md` §1.15.
+
+**The question.** No pad button had ever been seen to work in GRB. Sticks had: walks and camera
+turns in every pad run since 2026-12-03. But D1–D3's LS didn't sprint, and today `prepare`'s B
+didn't crouch.
+
+- **VERIFIED (live), the cause: Steam Input.**
+  - It is on globally for Xbox pads (`SteamController_XBoxSupport=1`), and GRB had no per-game
+    override.
+  - With it on, START twice opened nothing (92 frames, the minimap never left). That was after GRB
+    had taken the pad, as its own toast shows.
+  - After the maintainer turned Steam Input off for GRB **and restarted GRB**, START opened the
+    Loadout menu and B closed it.
+  - Turned off while GRB was running, GRB stopped seeing a newly plugged pad at all.
+- **VERIFIED (live): the held LS sprints.** This is `SPRINT_HOLD`: the stick, then LS held from
+  0.6 s to 3 s.
+  - On the minimap speedometer (notes §1.12), the walk read 2.49 px/s and the sprint 4.22 px/s, a
+    ratio of 1.69. D1/D2 had read 0.83–0.98.
+  - By eye, the sprint frames show a running gait, the rifle low, and the sprint camera: pulled in,
+    with motion blur at the edges.
+  - She started kneeling, so the walk is a crouched walk.
+- **VERIFIED (live): GRB takes a newly plugged pad ~2 s after the plug.** Its "Input device
+  connected." toast and Steam's "Controller Connected" both show it. `prepare`'s 0.6 s stand walked
+  into nothing, so both scripts now stand 3 s first.
+- **NOT ESTABLISHED: the stance.**
+  - B (twice) and R3 each changed nothing in the world; R3 did nothing visible at all.
+  - GRB's live bindings aren't on disk in readable form: `DefaultBindings.map` is a device map.
+  - She also walks upright and kneels at every stop, so whether she was crouched at all is open.
+    Next: the maintainer reads crouch in GRB's controller settings.
+- **`record` ran once live.** It took 264 frames (Connect, the splash, GRB's main window) and the
+  presses in them, redacted. It saw the world at +130.1 s, but another app came to the front 0.9 s
+  before its 3 s hold, so it was stopped by its STOP file. Open: a hold that survives a switch to
+  another app.
+- **Tool changes in the window:**
+  - `d5b3df4`: a 3 s stand before prepare's walk;
+  - `7cb7859`: the walk lasts 2 s;
+  - `be64605`: the walk check gets its own line (1.2), and prepare's bursts save frame times;
+  - `6aa02fd`: the pad selftest reads buttons back;
+  - `bc7b197`: `--pad-repeat-ms`, a held report resent every 16 ms, untested live;
+  - `84cec5a`: take-focus watches for idle through the whole wait;
+  - `a20c0ed`: `--stance-button`.
+
+  `--no-window` selftest: 29 passed, 1 skipped.
+- **For the hem metric:** the 05:12 sprint run is a vanilla burst in daylight, with walk, sprint and
+  turn: a candidate first vanilla baseline. It is at
+  `D:\GRB_Backups\harness-runs\20261204-051201_sprint1-hold\motion`.
