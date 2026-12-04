@@ -46,8 +46,11 @@ focus for its send: at a 2 s gap in their input, with swallow mode on (their key
 held back from every window, at most 3 s, and the first one aborts the blip, which is tried again at the
 next gap), then the front and the pointer are given back. A focus keeper gives the front back when GRB
 takes it by itself (await-game --background has one too, for the launch's windows); a run that starts
-with GRB in front gives it back to the maintainer's topmost window. A step's "press_on" makes its press wait for a ready screen (the card's popup at
-character select): not ready is no press, tried again "ready_tries" times.
+with GRB in front gives it back to the maintainer's topmost window. A step's "press_when" makes its press
+wait for a ready screen ("charsel_loaded": character select with no spinner and the operator model up, on
+3 looks in a row): it waits with looks only, nothing sent, and the gate checks again right before the
+button. Not ready is no press, tried again "ready_tries" times ("press_on", a ready screen named by its
+references, still works the same way).
 
 The harness contract v1 (meta/test-harness.md section 10.1, branch test-harness): stdout carries
 ONE JSON object, printed last, with tool, cmd, contract, ok, error, pid, run_dir and granted;
@@ -2974,6 +2977,12 @@ def path_check(path, refs, input="keys", background=False):
             pon = expand(st["press_on"], groups)
             if not pon or not pon <= expand(st.get("expect", []), groups) or not pon <= states:
                 bad(f"step {sid}: \"press_on\" must name screens with references, among the step's expect")
+        if "press_when" in st:
+            pw = st["press_when"]
+            if not isinstance(pw, list) or not pw or any(n not in READY_CHECKS for n in pw):
+                bad(f"step {sid}: \"press_when\" must be a list of ready checks among {sorted(READY_CHECKS)}")
+            if not st.get("expect"):
+                bad(f"step {sid}: \"press_when\" needs the step's \"expect\" screens")
         if background:
             sends = {o[0] for o in seq([st.get("send", "")], "keys" if st.get("input") == "mouse" else input)}
             sends -= {"wait", "phase"}
@@ -3038,6 +3047,51 @@ def path_check(path, refs, input="keys", background=False):
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < lo
                                   or (whole and v != int(v))):
                 bad(f"{where}: {k} must be a {'whole ' if whole else ''}number >= {lo}, not {v!r}")
+
+
+# Character select's busy marks (notes §3.4, probe B). Two looks of busy are on record: a cyan spinner ring on
+# the operator's chest (2026-12-04: 268-308 px in SPINNER_BOX at 1584 wide, the model up or not) and, in the
+# 04:28 record, no operator model at all (MODEL_BOX dark, share lit 0.0, no ring there). Loaded, every frame
+# we have reads 0 ring px and a lit share of 0.51-0.64 (the record, M3b, W, probe B). So ready = no ring AND
+# the model up, on READY_HOLD looks in a row READY_HOLD_GAP_S apart. Not the card's popup: GRB's hover
+# follows its own cursor, and probe B never saw the popup though the screen was ready.
+SPINNER_BOX = (0.47, 0.44, 0.53, 0.56)          # fractions of the client area: x0, y0, x1, y1
+MODEL_BOX, MODEL_LIT_MIN = (0.44, 0.12, 0.56, 0.40), 0.30    # her head and chest; share of pixels with luma > 40
+READY_HOLD, READY_HOLD_GAP_S = 3, 0.15
+
+
+def _box_planes(f, box):
+    x0, y0 = int(box[0] * f.w), int(box[1] * f.h)
+    w, h = max(1, int((box[2] - box[0]) * f.w)), max(1, int((box[3] - box[1]) * f.h))
+    d = f.crop(x0, y0, w, h).data
+    return d[0::4], d[1::4], d[2::4]                       # B, G, R
+
+
+def charsel_busy(f):
+    """None when character select looks loaded; else why not: spinner_px (the cyan ring's pixels in
+    SPINNER_BOX) and/or model_lit (the share of lit pixels in MODEL_BOX, under MODEL_LIT_MIN: no model)."""
+    b, g, r = _box_planes(f, SPINNER_BOX)
+    ring = sum(1 for i in range(len(b)) if g[i] > 150 and b[i] > 150 and r[i] < 110)
+    b, g, r = _box_planes(f, MODEL_BOX)
+    lit = sum(1 for i in range(len(b)) if 299 * r[i] + 587 * g[i] + 114 * b[i] > 40000) / max(1, len(b))
+    why = {}
+    if ring:
+        why["spinner_px"] = ring
+    if lit < MODEL_LIT_MIN:
+        why["model_lit"] = round(lit, 3)
+    return why or None
+
+
+READY_CHECKS = {"charsel_loaded": charsel_busy}   # a step's "press_when" names: frame -> None (ready) or why not
+
+
+def _not_ready(f, names):
+    why = {}
+    for n in names:
+        w = READY_CHECKS[n](f)
+        if w:
+            why.update(w)
+    return why or None
 
 
 SEEN_MAX = 40                                   # screens a path run saves as it meets them (seen_NN_<state>.png)
@@ -3127,18 +3181,32 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
 
     clicks, tally = {}, {}
 
-    def gated(states, sid, press_on=None):
+    def gated(states, sid, press_on=None, press_when=None):
         """A gate for the press about to go out: a fresh frame must still show one of `states`. Before a
         mouse button, that frame is kept as <n>_<step>_click<k>.png: what each click attempt saw (the
-        done run's first click at character select did nothing, and no frame showed why). With press_on
-        (a step's "press_on"), the press needs one of those: a frame still on the step's screen but not yet
-        ready (character select with its busy spinner, before the card's popup shows) is not_ready, and
-        nothing is pressed; the step tries again (its "ready_tries")."""
+        done run's first click at character select did nothing, and no frame showed why). With press_when
+        (a step's "press_when"), the press needs those ready checks to pass on READY_HOLD looks in a row,
+        this frame first: a frame still on the step's screen but not ready (character select's spinner, or
+        no operator model yet) is not_ready, and nothing is pressed; the step tries again (its
+        "ready_tries"). With press_on, the press needs one of those screens instead (the same not_ready)."""
         def gate(report):
             f, c = frame_state()
             if any(b in Keys.BUTTONS for b in report.get("buttons", [])):
                 clicks[sid] = clicks.get(sid, 0) + 1
                 keep(f, f"{sid}_click{clicks[sid]}")
+            if press_when and not c["ambiguous"] and c["state"] in states:
+                why, n = _not_ready(f, press_when), 1
+                while why is None and n < READY_HOLD:          # held, not one lucky frame
+                    time.sleep(READY_HOLD_GAP_S)
+                    f2, c2 = frame_state()
+                    if c2["ambiguous"] or c2["state"] not in states:
+                        f, c = f2, c2                            # the screen changed: stopped below
+                        break
+                    why, n = _not_ready(f2, press_when), n + 1
+                if why is not None:
+                    raise Abort(EXIT_NEG, f"step {sid}: {c['state']!r} isn't ready for "
+                                f"{'+'.join(report.get('buttons', []))} ({why}): nothing pressed", kind="not_ready",
+                                why=why)
             if press_on and not c["ambiguous"] and c["state"] in press_on:
                 return
             if press_on and not c["ambiguous"] and c["state"] in states:
@@ -3154,15 +3222,51 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                             kind="screen_changed", log=log)
         return gate
 
-    def press(step, sid, ops):
-        """The step's send, once or more: with "press_on", a not-ready screen is tried again after
-        "ready_wait_s" (up to "ready_tries"); with "focus": "blip" (background mode), each try is a blip, and a
-        blip a touch aborted is tried again at the next gap in the maintainer's input (up to BLIP_TRIES)."""
+    def wait_ready(states, until, names, wait_s):
+        """Looks only, nothing sent (a step's "press_when", before each try): READY_HOLD looks in a row on one
+        of `states` with every check passing, within wait_s. Returns None when ready; {"arrived": state} when
+        the screen got to one of `until` by itself; else why not (the last look's). A look that isn't on
+        `states` (ambiguous, a transition) only restarts the count."""
+        end, run, why = time.perf_counter() + wait_s, 0, None
+        while True:
+            f, c = frame_state()
+            if not c["ambiguous"] and c["state"] in until and c["state"] not in states:
+                return {"arrived": c["state"]}
+            if c["ambiguous"] or c["state"] not in states:
+                why = {"state": c["state"], "ambiguous": c["ambiguous"]}
+            else:
+                why = _not_ready(f, names)
+            run = 0 if why else run + 1
+            if run >= READY_HOLD:
+                return None
+            if time.perf_counter() >= end:
+                return why or {"looks": run}
+            keys.sleep(READY_HOLD_GAP_S * 1000)
+
+    def press(step, sid, ops, expect=(), until=()):
+        """The step's send, once or more: with "press_when", each try first waits (looks only, nothing
+        sent, no blip) up to "ready_wait_s" for the ready checks, and a try that isn't ready sends nothing;
+        with "press_on", a not-ready screen is tried again after "ready_wait_s"; either way up to
+        "ready_tries". With "focus": "blip" (background mode), each try is a blip, and a blip a touch aborted
+        is tried again at the next gap in the maintainer's input (up to BLIP_TRIES)."""
         blip = step.get("focus") == "blip" and keys.background
         ready_tries, ready_wait = int(step.get("ready_tries", 1)), float(step.get("ready_wait_s", 2.0))
+        when = step.get("press_when")
         t = tally.setdefault(sid, {"not_ready": 0, "blip_aborted": 0})      # totals over the step's attempts
         nr = ab = 0                                                          # this attempt's own budget
         while True:
+            if when:
+                why = wait_ready(expect, until, when, ready_wait)
+                if why is not None and "arrived" in why:
+                    return                                   # it got there by itself: nothing to press
+                if why is not None:
+                    if nr + 1 < ready_tries:
+                        nr += 1
+                        t["not_ready"] += 1
+                        continue
+                    log.append({"step": sid, "result": "stopped: never ready", "tries": ready_tries, "why": why})
+                    raise Abort(EXIT_NEG, f"step {sid}: the screen was never ready for the press in {ready_tries} "
+                                f"tries ({why}): nothing pressed", kind="did_not_arrive", log=log)
             try:
                 if blip:
                     keys.blip(lambda: keys.run(ops))
@@ -3173,7 +3277,8 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                 if e.kind == "not_ready" and nr + 1 < ready_tries:
                     nr += 1
                     t["not_ready"] += 1
-                    keys.sleep(ready_wait * 1000)
+                    if not when:                             # press_when waits with its looks instead
+                        keys.sleep(ready_wait * 1000)
                     continue
                 if e.kind == "blip_aborted" and ab + 1 < BLIP_TRIES:
                     ab += 1
@@ -3187,9 +3292,9 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                 raise
 
     def send(step, sid, until, expect):
-        keys.gate = gated(expect, sid, expand(step.get("press_on", []), groups) or None)
+        keys.gate = gated(expect, sid, expand(step.get("press_on", []), groups) or None, step.get("press_when"))
         try:
-            press(step, sid, parse_seq([step.get("send", "")]))
+            press(step, sid, parse_seq([step.get("send", "")]), expect, until)
         except Abort as e:
             # A key that closes the game (a quit confirm) takes the focus with it: that is arrival.
             if e.kind != "focus_lost" or "gone" not in until or alive is None:
@@ -4766,6 +4871,67 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        "aborted is tried again at the next gap; both tallied in the step's log",
        glog[-1].get("not_ready") == 2 and gk.n == 1 and blog[-1].get("blip_aborted") == 1 and bgk.calls == 2
        and bgk.n == 1, ready=glog[-1], blip=blog[-1])
+
+    sw, sh = 200, 100                              # charsel_busy on synthetic frames (BGRA)
+
+    def _cs(model, ring):
+        px = bytearray(b"\x00\x00\x00\xff" * (sw * sh))
+        boxes = ([(MODEL_BOX, (90, 100, 110))] if model else []) + \
+            ([((0.48, 0.47, 0.52, 0.53), (220, 200, 40))] if ring else [])     # lit grey; cyan (B, G, R)
+        for (x0, y0, x1, y1), bgr in boxes:
+            for y in range(int(y0 * sh), int(y1 * sh)):
+                for x in range(int(x0 * sw), int(x1 * sw)):
+                    k = (y * sw + x) * 4
+                    px[k:k + 3] = bytes(bgr)
+        return Frame(sw, sh, bytes(px))
+    cbusy = [charsel_busy(_cs(True, False)), charsel_busy(_cs(True, True)), charsel_busy(_cs(False, False))]
+    ok("charsel_busy: loaded (the model up, no ring) is ready; the cyan ring, or no model, is busy",
+       cbusy[0] is None and (cbusy[1] or {}).get("spinner_px", 0) > 0 and "model_lit" not in (cbusy[1] or {})
+       and cbusy[2] == {"model_lit": 0.0}, cases=cbusy)
+
+    ready_t = Frame(title.w, title.h, title.data)  # the same picture, another object: "ready" for the stub check
+    READY_CHECKS["_selftest"] = lambda f: None if f is ready_t else {"busy": 1}
+
+    class _WhenKeys(Keys):                         # counts sends and when each click's gate let it through
+        def __init__(self, feed):
+            super().__init__(None, None, dry=True)
+            self.feed, self.runs, self.clicks_at = feed, 0, []
+
+        def run(self, ops):
+            self.runs += 1
+            for o in ops:
+                if o[0] == "aclick" and self.gate is not None:
+                    self.gate({"buttons": ["l"]})
+                    self.clicks_at.append(self.feed["n"])
+
+    def _when(frames, tries=3, wait=5.0):
+        feed = {"n": 0}
+
+        def grab():
+            feed["n"] += 1
+            return frames[feed["n"] - 1] if feed["n"] <= len(frames) else blank
+        wk = _WhenKeys(feed)
+        wpath = {"steps": [{"id": "w", "expect": ["title"], "press_when": ["_selftest"], "ready_tries": tries,
+                            "ready_wait_s": wait, "send": "click:0.5,0.5", "until": ["unknown"], "timeout_s": 0.3}]}
+        try:
+            wlog, err = run_path(wpath, refs, grab, wk, poll_s=0.0), None
+        except Abort as e:
+            wlog, err = e.extra.get("log", []), e.kind
+        return wk.clicks_at, wk.runs, (wlog[-1] if wlog else {}), err
+    B, R = title, ready_t
+    try:
+        w1 = _when([B] + [B, B, R, B, R, R, R] + [R, R, R])   # the first look; the wait (3 in a row); the gate
+        w2 = _when([B] + [R, R, R] + [B] + [R, R, R] + [R, R, R])   # the gate sees it busy again: tried again
+        w3 = _when([B] * 40, tries=2, wait=0.3)                     # never ready: nothing sent at all
+    finally:
+        READY_CHECKS.pop("_selftest", None)
+    ok("press_when: the press waits (looks only, nothing sent) for 3 ready looks in a row, then the gate checks 3 "
+       "more; one ready frame between busy ones isn't enough; busy again at the gate is not_ready, tried again; "
+       "never ready sends nothing and stops (did_not_arrive)",
+       w1[:2] == ([11], 1) and w1[2].get("result") == "ok" and not w1[2].get("not_ready")
+       and w2[:2] == ([11], 2) and w2[2].get("not_ready") == 1
+       and w3[0] == [] and w3[1] == 0 and w3[3] == "did_not_arrive" and w3[2].get("result") == "stopped: never ready",
+       w1=w1, w2=w2, w3=w3)
 
     ok("a click's gate keeps the frame it looked at, one per attempt (the second click arrives here)",
        [s.get("attempts") for s in clog] == [2] and len(kept) == 2 and kept[0].endswith("_c_click1.png")
@@ -7158,6 +7324,8 @@ def script_path(a, t, rd, steps, out):
     # A path waits through loading screens: its input deadline is its own step budget, unless given.
     budget = sum(float(st.get("settle_s", 6)) + float(st.get("timeout_s", 15)) * (1 + int(st.get("retries", 0)))
                  for st in path["steps"]) + 60.0
+    budget += sum(float(st.get("ready_tries", 1)) * float(st.get("ready_wait_s", 2.0)) * (1 + int(st.get("retries", 0)))
+                  for st in path["steps"] if "press_when" in st or "press_on" in st)   # waits for a ready screen
     if bg:                                 # blips wait for gaps in the maintainer's input: room for that
         budget += sum(float(st.get("ready_tries", 1)) * (float(st.get("ready_wait_s", 2.0)) + 5.0) + 60.0 * BLIP_TRIES
                       for st in path["steps"] if st.get("focus") == "blip")

@@ -10998,3 +10998,9 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   - the selftest didn't test the run's wiring.
   One plausible finding: give-backs had no limit, and now back off to 2, 4, then 8 s apart. Four
   mutations of the old lines each fail the check (notes §3.4).
+- **Then (offline): the spinner gate.** The character click now waits for character select to be loaded
+  (`press_when: charsel_loaded`), not for the card's popup: no cyan spinner ring AND the operator model up,
+  on 3 looks in a row. The waiting is looks only: nothing is sent, and in the background route there's no
+  blip. Two busy looks are on record, the cyan ring (M3b, W, the blip checks) and no model at all (the 04:28
+  record, which reads 0 cyan); every loaded frame reads 0 cyan and 51–64 % lit. GRB 45348 stays parked
+  (notes §3.4).

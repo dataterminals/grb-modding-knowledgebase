@@ -2396,6 +2396,59 @@ path's run under `path\`.
 >   mouse; nothing here tells which. The guard counts any unmarked event as a touch, which is as
 >   designed.
 
+**Then:**
+- the maintainer, in this session, said "Yes, one click": one click gated on the spinner, not on the popup;
+- the hub then relayed the maintainer's later "build the spinner gate and leave GRB parked" and "build the
+  guard exception too".
+
+The click was never run. GRB 45348 stays parked at character select, untouched.
+
+**The spinner gate (built, offline).** A step's `"press_when"` names ready checks (`READY_CHECKS`); the
+character steps of `launch-to-world-pad.json` and `launch-to-world-bg.json` use `["charsel_loaded"]`
+instead of `"press_on": ["charselect_hover"]`.
+- **`charsel_loaded`** (`charsel_busy()`) needs two things on each look:
+  - **no cyan spinner ring:** 0 px with g > 150, b > 150, r < 110 in `SPINNER_BOX` (0.47–0.53, 0.44–0.56);
+  - **the operator model up:** at least 30 % of `MODEL_BOX` (0.44–0.56, 0.12–0.40) lit, meaning luma above 40.
+
+  Both are needed because two busy looks are on record:
+
+  | Frames | Ring px | Model lit |
+  | --- | --- | --- |
+  | the 04:28 record's busy (00141–00151) | **0** | **0.0** (no model) |
+  | M3b, the 07:00 m3a, W (first look) | 268–303 | 0.0 |
+  | W click 1, the blip checks (20 frames) | 274–308 | ~0.53 |
+  | every loaded frame (the record's plain and hover frames, W click 2, probe B, the 07:00 windows) | **0** | **0.51–0.64** |
+
+  The cyan count alone would have passed the record's busy look.
+- **Held:** `READY_HOLD` (3) looks in a row, `READY_HOLD_GAP_S` (0.15 s) apart.
+- **Before each try, looks only.** Each try first waits up to `"ready_wait_s"` for that, with looks only:
+  nothing is sent, and in the background route there's no blip, so GRB loads behind the maintainer's
+  window without a single focus grab. A try that isn't ready sends nothing; after `"ready_tries"` the
+  step stops (`did_not_arrive`, "never ready").
+- **The gate re-checks.** It looks 3 more times right before the button goes down. The other gates on the
+  click stay as before: the guard saw the move, the spot re-check, GRB's window under the point, the
+  heartbeat. The retries stay too.
+- **The budgets:**
+  - the pad path: 15 tries × 4 s (~60 s);
+  - the background path: 20 tries × 15 s (~5 min; loading behind is slow);
+  - a run's input deadline now counts ready waits.
+- **Not the popup:** GRB's hover follows its own cursor; probe B never saw it on a loaded screen, and the
+  click never needed it (08:05, M3b, the done run).
+- **Tested (offline):**
+  - **Selftest** `--no-window`: 46 passed, 1 skipped. `charsel_busy` on synthetic frames, plus the engine:
+    3 ready looks in a row, then the gate's 3; one ready frame between busy ones isn't enough; busy again
+    at the gate is tried again; never ready sends nothing.
+  - **`replay_record.py --today`: 17/17**, with three new cases on today's frames:
+    - `today_busy`: busy, then loaded with no popup; 1 click;
+    - `today_bg`: the same on the background path; 1 click;
+    - `today_stuck`: busy throughout; never ready, 0 clicks.
+
+    Each busy case must also show that the gate waited (`not_ready` > 0).
+  - **`pointer_ignored`** now clicks 3 times and stops, since the click no longer needs the popup.
+  - **`replay_s1a.py`:** 7/7.
+  - **The fake's frame size.** Today's frames are served at full size: halved, today's busy frames read
+    `unknown`, so a first run passed `today_busy` without the gate ever seeing busy.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
