@@ -2269,6 +2269,22 @@ nothing new is safety-critical, and swallowing can't stick. One should-fix and t
 > the switcher as a picker, Alt+Tab, and the desktop then a GRB self-raise sent back. With no window to give
 > back to, GRB is minimised and the run halted. The replays don't touch the keeper and weren't re-run.
 
+**The never-stick window (live, 2026-12-04, 12:32, SylDesk, GRB closed).** The maintainer said "Run
+never-stick", and the hub gave the go. `--selftest` with the window round, on `d865acf`: **56 passed, 0
+failed, 0 skipped.**
+
+| Check | Result |
+| --- | --- |
+| kill | the child's guard swallowing; F24 #1 held back; the child killed (`TerminateProcess`); F24 #2 reached the test window. Keydowns: 1 |
+| stall | the child's hook sleeping 1.5 s per event inside a 3 s swallow window: Windows timed it out and passed both F24s on. Keydowns: 2 |
+| blip | a real blip on the test window: F24 #1 inside the press held back; an exception in `press()`; afterwards not swallowing, and F24 #2 reached the window. Keydowns: 1 |
+
+> **Verified (live):** swallow mode can't stick. Input flows again after the swallowing process is killed,
+> while its hook is hung, and after an exception inside a blip. The hold times follow from the test's own
+> waits (~0.3 s kill, ~0.7 s blip, the stalled hook's timeout per event); they weren't clocked.
+
+Next: W3, W4 and W6, with GRB, in the background.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

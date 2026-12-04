@@ -10969,3 +10969,6 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   one should-fix: a choice of GRB needs a window picker (taskbar buttons, Alt-Tab, task view); the
   desktop and Start/Search are shell but no picker. Also: no window in front at a blip's start halts the
   run; `_top_at` uses DWM's visible frame; swapped mouse buttons are mapped. Selftest 44 + 1 skip.
+- **Then (live, 12:32): the never-stick window.** The full selftest window round on `d865acf`: 56/56.
+  Input flowed again after the swallowing process was killed, while its hook was hung, and after an
+  exception inside a blip. Swallow mode can't stick.
