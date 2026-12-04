@@ -15,7 +15,7 @@ is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 which the integrator owns.
 
 > **Status (2026-12-03):** working on vanilla, verified across two launches.
-> - The selftest passes 47/47, including the `asset` and `slots` commands (see
+> - The selftest passes 49/49, including the `asset` and `slots` commands (see
 >   [Which cloth data did the game load?](#which-cloth-data-did-the-game-load-s1-and-beyond)).
 > - **First launch** (SylDesk, the maintainer in game). The probe found the kilt's particle buffer,
 >   read it while the character stood, walked and crouched, and built three locators.
@@ -711,6 +711,64 @@ If kind 0 is MaxDistance:
 - the lower height bands stray from slot 3 by far more than 1.5 cm.
 
 If nothing changes, kind 0 isn't the pin, or GRB doesn't read this per-vertex data.
+
+**Added the same day, for the unattended route:**
+- `slots --instances-from <memprobe_kilt.json>` reuses the `cloth_instances` that a `kilt` run
+  on the same pid found, so sampling starts within a second instead of after a ~45 s search.
+  It refuses (exit 2) a JSON from another pid.
+- `slots --ready-file` is written once a sample is valid. A stale one is removed at start, as
+  for `kilt`.
+- The selftest passes 49/49.
+
+### The windows R1–R3 and T1 need (for the unattended route, 2026-12-04)
+
+These are written against [`test-harness.md` §11.1](test-harness.md#111-the-unattended-route-m5-2026-12-04).
+Each window keeps `kilt` as the run's `probe`, so the verdict path (`stats.ratio_to_rest.median`
+over kilt-motion's standing phases) doesn't change. Layer 3's extra reads come **after** the
+drive, on the same pid. All of them are read-only and run under `--mem-mb 768`.
+
+**What the orchestrator would need: a list of extra in-world steps after the drive.** Each step
+is either a read-only layer-3 call, or a layer-3 call with its own ready file followed by a second
+kilt-motion drive. Today `in_world` has one `probe` and one `drive`. The extras are the
+integrator's call. Without them, the fallback is noted per window.
+
+| Window | Install | Operator | In world, in order | Adds | Settles |
+| --- | --- | --- | --- | --- | --- |
+| **A: R1 + R2** | vanilla (`vanilla-pad`, no put-in) | female, in the kilt | prepare → `kilt --seconds 60` probe → kilt-motion → **extra:** `slots --instances-from <run>\layer3\memprobe_kilt.json --seconds 40 --ready-file <run>\layer3\slots.ready` → kilt-motion again, gated on `slots.ready` (written within 1 s) | about 60 s | R1: how far each height band of female LOD0 strays from slot 3 through walk, stop, sprint, settle and turn. R2: every other cloth instance's numbers and w lanes |
+| **B: R3** | vanilla | **male**, in the kilt | the same as A | about 60 s | R3: `by_kind` for male LOD0. Does freedom from slot 3 follow kind 0 (Spearman)? |
+| **C: T1** | put in `T1_maxdist\` (4 files, both patch forges, like S1) | female, in the kilt | prepare → `kilt --seconds 60` probe → kilt-motion → **extra:** `asset --instance --cloth <T1 female .data> --cloth <S1 female .data>` (about 50 s, no motion needed) → **extra:** `slots --instances-from … --v 262,120 --cloth <T1 female .data> --seconds 40 --ready-file …` → kilt-motion again → take-out | about 2 min | Whether T1 loaded (`asset`: 0 bytes of difference from T1). Whether the hem rides up (the verdict). Whether the lower bands come free (`slots`) |
+
+**What each window reads, and what would count.**
+- **A (vanilla):**
+  - Expected if the female kilt is pinned: every height band's largest distance from slot 3 stays
+    within about 2 cm, with no overshoot on stopping.
+  - If the lower bands stray by 5 cm or more and settle after a stop, it is partly free. That
+    would contradict the windows' 16-particle reading.
+  - The same run gives the scripted vanilla kilt baseline the verdict still lacks.
+- **B (male, vanilla):**
+  - Male LOD0's kind 0 runs 0.99 at the waistband down to 0 at the hem. Its waistband is also
+    w-flagged.
+  - If kind 0 is MaxDistance, the free particles are the ones with high kind 0 (outside the
+    flagged waist), and `by_kind["0"].spearman_vs_max03` comes out clearly positive.
+  - Only the male cloth's slot-3 distances say this; the kilt ratio won't.
+- **C (T1):**
+  - First `asset`: female LOD0 and LOD1 framed, with 0 bytes of difference from T1 and 1,128
+    from S1 across the two packages.
+  - If T1 didn't load, everything after it is moot. Call it `not-loaded`, not a null.
+  - If T1 loaded and kind 0 is MaxDistance: the hem rides up (the existing rule, standing median
+    ≤ 0.3, says `rides-up`), and `slots` shows bands 3–4 straying far beyond 2 cm.
+  - If T1 loaded and nothing changes: kind 0 isn't the pin, or GRB doesn't step with this
+    per-vertex data.
+
+**Without extra steps.**
+- **A:** run `slots --seconds 60 --ready-file` **as** the probe, with `ready_timeout` 120. The
+  vtable search takes about 45 s before the first sample. This loses that run's kilt ratio.
+- **C:** don't run it without the `asset` read. A T1 null without proof of loading would repeat
+  July's ambiguity.
+
+**Priority:** C first (the decisive one), then A (it's also the vanilla baseline), then B. B needs
+a male Ghost at character select. The path clicks "the character card", so the maintainer sets
+that up once.
 
 ## What's left
 

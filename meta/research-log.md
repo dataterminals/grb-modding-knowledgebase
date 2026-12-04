@@ -9634,6 +9634,18 @@ the kilt cloths from the lane 2A backups, and ATK's `Read` methods (decompiled).
     both forges. The gravity sign bytes still read `41`.
   - Not installed or launched.
 
+**Windows specified (2026-12-04).** `slots` gains `--instances-from <memprobe_kilt.json>`
+(sampling starts within 1 s, with no ~45 s search) and `--ready-file`. Selftest 49/49.
+The windows are written against the unattended route (test-harness §11.1):
+- **A** (vanilla, female): R1 + R2, plus the scripted vanilla baseline.
+- **B** (vanilla, male): R3.
+- **C** (T1 put in): `asset` proves the load, `kilt` gives the verdict, `slots` shows the bands.
+
+Each keeps `kilt` as the probe. The extra layer-3 steps run after the drive: `asset`, and `slots`
+with its own kilt-motion. Supporting them in the orchestrator is the integrator's call.
+Priority: C, then A, then B (B needs a male Ghost at character select). Details are in
+`meta/notes-harness-memory.md`.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
