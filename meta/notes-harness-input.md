@@ -24,7 +24,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Can `kilt-motion` tell from its own frames whether the character moved? | **Yes, on all 14 recorded runs**, also at night, in ferns and through a lightning flash, since the check became median-based and brightness-free. Runs that moved read 4.21 and up, the rest 0.66 and below (line 2.0). Live in daylight: 3 of 3 pad runs `moved` (3.92–9.51) | **verified** offline on the live frames, then live; pitch dark untested | §1.11, §1.12 |
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
-| Can a run get from the title to the world with nobody at the machine? | **Built, not run.** On the pad: A at the title, then nothing through the connecting dialog and loading, with the world recognised by its HUD minimap. Any other screen stops the run, neutral and unplugged. Replayed on S1a's own launch screenshots, 5 cases of 5 | **verified offline**; inferred live | §3.1 |
+| Can a run get from the title to the world with nobody at the machine? | **Built, not run.** On the pad: A at the title, then nothing through the connecting dialog and loading, with the world recognised by its HUD minimap. Any other screen stops the run, neutral and unplugged. Replayed on S1a's own launch screenshots, 7 cases of 7, late starts (on the dialog, in loading, in the world) included | **verified offline**; inferred live | §3.1 |
 | Can a run make sure the operator stands, in third person, camera behind, before driving? | **Built, not run.** `prepare` walks 0.9 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); inferred live | §1.14 |
 | Can we see every screen from the Steam launch to the world, and what gets past each? | **Built, not run.** `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); inferred live | §3.2 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
@@ -1031,15 +1031,29 @@ against each other.
 - **Every screen the run meets** is saved once, as `seen_NN_<state>.png` (40 at most), unknown ones
   included. One run gathers the reference frames it lacks.
 - **Start the path once GRB's main window exists.** The splash before it is another window.
+  - **Nothing else gates the start**, no launch phase from layer 1's watch included. Every step reads
+    the screen, and the world is the minimap detector. A step whose screen has already passed logs
+    "already there" and skips itself.
+  - So a path started late presses nothing it shouldn't. That covers a start on the dialog, in
+    loading, or in the world after a fast click-through. On 2026-12-04 the maintainer clicked from
+    the title to the world so fast that the watch never saw a menu settle.
+  - **Too early fails closed, slowly.** `run` aims at the process's biggest visible window. Started
+    while only the 466×310 splash is up, it aims at the splash, reads `gone` once the splash closes,
+    and stops after the first step's 180 s with nothing pressed. Poll `find` (read-only) until the
+    window is the main one (1584×861 on SylDesk).
 
 > **Verified (offline):**
 > - **`tools/paths/replay_s1a.py`** plays the path against a fake GRB made of the S1a shots, with a
->   stand-in pad. All 5 cases behave:
+>   stand-in pad. All 7 cases behave:
 >   - *happy*: the pad sends A, then neutral, nothing else;
 >   - *a_missed*: A is pressed again, from the title only;
 >   - *menu*: an unknown screen after the dialog stops the run at neutral;
 >   - *late*: started during loading, the first two steps skip themselves;
->   - *no_title*: it stops before any press.
+>   - *no_title*: it stops before any press;
+>   - *on_dialog* (added 12-04): started after the title was clicked past, the title step skips
+>     itself, nothing pressed;
+>   - *in_world* (added 12-04): started with the world already up, three steps skip themselves and
+>     the last confirms the world held, nothing pressed.
 >
 >   B is never sent.
 > - **The selftest** (synthetic, runs anywhere) checks the minimap detector (random noise included), a
@@ -1097,6 +1111,8 @@ python tools/grb_drive.py record --run-dir D --granted G [--log-input] [--max-s 
   - at 4000 frames;
   - on Ctrl+C;
   - after 10 ticks in a row with every grab failing.
+
+  The world stop is record's own reading of GRB's frames, so it needs no launch phase from layer 1.
 
 **What it writes, all under `D/record/`.**
 - **`frames/NNNNN_<t>s_<exe>.png`:** one file per saved frame, written as it is taken. No frame is

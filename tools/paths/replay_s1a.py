@@ -6,7 +6,7 @@ The fake game shows the recorded screens in launch order: the title (shots 002-0
 pressed, then the connecting dialog (005), the loading hints (006-008), then the world (009-035). It
 advances one recorded screen per few grabs, not in real time, and the path's own timeouts are scaled
 down, so a run takes seconds. A stand-in pad records every report. The real run_path, path JSON and
-reference screens are used. Five cases:
+reference screens are used. Seven cases:
 
   happy       title -> A -> connecting -> loading -> world; the pad sends A, then neutral, nothing else
   a_missed    the first A is ignored; the step presses A again from the title only
@@ -14,6 +14,10 @@ reference screens are used. Five cases:
               there (did_not_arrive), the pad ends at neutral, and nothing live goes out afterwards
   late        the path starts while the game is already loading: the first two steps skip themselves
   no_title    the title never comes (an unknown screen from the start): the run stops before any press
+  on_dialog   someone clicked past the title before the path started: it starts on the connecting
+              dialog, the title step skips itself, nothing is pressed
+  in_world    the world is up before the path starts (a fast click-through): every step but the last
+              skips itself, the last confirms the world held, nothing is pressed
 
 Exit 0 when every case behaves, 1 otherwise. stdlib only; reads PNGs, writes nothing. Memory is
 capped at 1.5 GB (35 full-size frames are ~190 MB)."""
@@ -118,6 +122,10 @@ def main():
         "late": ({"start": "loading"}, None,
                  [("pass-title", "already there"), ("connect", "already there"), ("load", "ok"), ("settle", "ok")], []),
         "no_title": ({"start": "unknown"}, "unknown_screen", None, []),
+        "on_dialog": ({"start": "connecting"}, None,
+                      [("pass-title", "already there"), ("connect", "ok"), ("load", "ok"), ("settle", "ok")], []),
+        "in_world": ({"start": "world"}, None, [("pass-title", "already there"), ("connect", "already there"),
+                                                ("load", "already there"), ("settle", "ok")], []),
     }
     bad = 0
     for name, (kw, abort, steps, pad) in want.items():

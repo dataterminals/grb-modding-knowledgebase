@@ -9926,6 +9926,15 @@ watches one launch done by hand (notes §3.2):
   - how the splash, Connect and GRB's main window come and go;
   - that DXGI survives GRB's mode switches (BitBlt takes over if not);
   - that 3 Hz catches every screen held ~2 s.
+- **Then: the hub's note after the S1 window.** That morning the maintainer clicked from the title to
+  the world so fast that layer 1's watch never saw a menu settle. Neither the path nor record leans
+  on the watch's phases.
+  - Every path step reads the screen, and one whose screen has passed skips itself.
+  - Record's world stop is its own minimap reading.
+  - **VERIFIED (replay, 7/7):** two new cases on S1a's shots. A start on the dialog and a start in
+    the world each press nothing.
+  - **Found:** a path started while only the splash is up aims at the splash and stops after 180 s,
+    nothing pressed. Its start condition is GRB's main window, which `find` shows (notes §3.1).
 
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
