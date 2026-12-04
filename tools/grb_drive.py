@@ -5049,7 +5049,9 @@ def script_kilt_motion(a, t, rd, steps, out):
 # prepare's moves on the pad. The nudge walks forward 0.9 s: GRB turns the operator to face where the camera
 # looks, so afterwards the camera is behind them, and the frames show whether GRB acts on the pad at all.
 # A crouch press is B (launch-era lists: "Press: Crouch; Hold: Prone"; 150 ms stays a press).
-PREPARE_NUDGE = "#stand wait:600 #walk pad:ls=0,32767:900 #stop wait:1000"
+# The stand is 3 s, as in kilt-motion: GRB takes a newly plugged pad ~2 s after the plug (its "Input
+# device connected." toast), and live on 2026-12-04 a 0.6 s stand walked before that, into nothing.
+PREPARE_NUDGE = "#stand wait:3000 #walk pad:ls=0,32767:900 #stop wait:1000"
 PREPARE_PRESS = "#before wait:500 #press pad:B:150 #after wait:1600"
 PREPARE_SETTLE_MS = 1000          # after-press frames count from this long after the press
 PREPARE_ONSET_MS = 500            # nudge frames count as moved from this long after the stick goes forward
