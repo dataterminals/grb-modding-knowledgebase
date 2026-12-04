@@ -9694,6 +9694,17 @@ operator, pid 56288, with two read-only `kilt --slots` reads of 60 s each.
 - **INFERRED:** the glitches are reads landing while the solver rewrites its buffers.
 - `slots` gained its `changed_ticks` counters for this window (commit `88401cd`).
 
+**Glitch-proof `slots` statistics (offline, same day).**
+- W5's background glitches were torn reads of slot 0: the per-particle slot-0 → slot-1 and
+  slot-0 → slot-3 maxima match, 1.588 vs 1.588 m. They hit the whole buffer: the median
+  particle was about 0.27 m off.
+- A tick is now dropped when the median particle is over 0.10 m from both slot 1 and the last
+  good tick (0.25 m from the last good tick when slot 1 is missing).
+- `per_particle_max` is now the two-tick-confirmed maximum. The raw one is kept as
+  `per_particle_max_raw`.
+- A cloth legitimately far from its slot-3 target (T1) is never judged by the gate.
+- Selftest 57/57, including injected whole-buffer and partial tears.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
