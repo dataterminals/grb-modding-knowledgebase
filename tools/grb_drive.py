@@ -4738,7 +4738,7 @@ def _arm(t, a):
 
 
 def _save_frames(frames, d, log_ops=None):
-    """Write a burst as NNNN.png + frames.json under d; returns the per-frame records."""
+    """Write a burst as NNNN.png under d; returns the per-frame records (the caller writes frames.json)."""
     os.makedirs(d, exist_ok=True)
     out = []
     for i, f in enumerate(frames):
@@ -5054,6 +5054,10 @@ def script_kilt_motion(a, t, rd, steps, out):
 # The walk is 2 s, as in kilt-motion (3.92-9.51 live): a 0.9 s crouched walk that did move her, with
 # both toasts fading in during the stand, read 1.98 against the 2.0 line (2026-12-04 04:38).
 PREPARE_NUDGE = "#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:1000"
+# The nudge only asks whether GRB acts on the pad, so it has its own line, under kilt-motion's 2.0: about
+# midway, as a ratio, between the stillest runs (0.66 at most on every recorded run; the toasts alone 0.13)
+# and the 0.9 s walk that moved her (1.98).
+PREPARE_NUDGE_MIN = 1.2
 PREPARE_PRESS = "#before wait:500 #press pad:B:150 #after wait:1600"
 PREPARE_SETTLE_MS = 1000          # after-press frames count from this long after the press
 PREPARE_ONSET_MS = 500            # nudge frames count as moved from this long after the stick goes forward
@@ -5081,6 +5085,11 @@ def _prepare_burst(name, ops, g, a, t, guard, pad, pdir, steps, end=None):
     frames, ilog, err, _real = burst(g, n, a.interval_ms, ops, t, False, None, a.scale, guard, left,
                                      input_log=ilog, pad=pad, keep_guard=True, gate=_world_gate)
     recs = _save_frames(frames, os.path.join(pdir, name), ilog)
+    try:                                          # each frame's time and phase, beside the frames
+        with open(os.path.join(pdir, name, "frames.json"), "w", encoding="utf-8") as fh:
+            json.dump(recs, fh)
+    except (OSError, TypeError, ValueError):
+        pass
     if err:
         _step(steps, name, False, None, aborted=err.get("reason"))
         raise Abort(err.get("code", EXIT_NEG), err.get("reason", "input stopped"), kind=err.get("kind"))
@@ -5138,7 +5147,7 @@ def script_prepare(a, t, rd, steps, out):
         # picture stays different from the stand frames
         labels = ["stand" if r["phase"] == "stand" else "walk" if r["t_ms"] >= walk + PREPARE_ONSET_MS else "ramp"
                   for r in recs]
-        mc = motion_check([_motion_sample_pad(f) for f in frames], labels)
+        mc = motion_check([_motion_sample_pad(f) for f in frames], labels, PREPARE_NUDGE_MIN)
         moved = bool(mc and mc["moved"])
         _step(steps, "nudge", moved, os.path.join(pdir, "nudge", recs[-1]["file"]),
               **({k: mc[k] for k in ("ratio", "why")} if mc else {}))
