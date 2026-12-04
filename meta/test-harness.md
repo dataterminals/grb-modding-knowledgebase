@@ -1228,9 +1228,10 @@ Each exits 1, and each takes the end path the rule asks for.
 
 **Tool pins.** `pins: {of, files: {"tools/<file>": "<SHA-256>"}}` pins the exact files a spec's steps
 run. Each is hashed with CRLF read as LF, so `core.autocrlf` doesn't matter. `s1a-pad` and
-`vanilla-pad` pin layer 2 at **`73760a8`** (`claude/harness-drive-day`). That's a pointer wiggle that
-wakes GRB's mouse mode before the character-select click, on top of `7ad4203`, its second reader's
-two fixes. The pin was first `3abfccf`, then `7ad4203`, which the done run used:
+`vanilla-pad` pin layer 2 at **`87629c9`** (`claude/harness-drive-day`). In it, every script's
+`run.json` keeps the guard's trip details. It sits on top of `73760a8`, a pointer wiggle that wakes
+GRB's mouse mode before the character-select click, and `7ad4203`, its second reader's two fixes.
+The pin was first `3abfccf`, then `7ad4203` (the done run), then `73760a8` (the two S1a-pad runs):
 - `grb_drive.py` and `grb_drive_pad.py`;
 - `paths/launch-to-world-pad.json`, `paths/grb-launch-screens.json` and `paths/connect-screens.json`.
 

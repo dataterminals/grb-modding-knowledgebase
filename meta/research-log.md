@@ -10722,6 +10722,13 @@ it owns it". Built offline on `test-harness` from `177c553`; nothing launched.
     same 5 s of waits. `await-game`'s line and `minimap()` are unchanged.
   - On a scratch copy of the tools with `73760a8`'s files, `plan` has no problems for `s1a`,
     `s1a-pad` and `vanilla-pad`, and layer 1's minimap import works.
+- **And to `87629c9`** (one commit on main `a11e507`): every script's `run.json` keeps the guard's
+  trip details, and each trip says how it was sent.
+  - Both of the day's S1a-pad trips were the maintainer: a mouse touch, then a media key (vk 176)
+    injected with no mark. The guard was right both times.
+  - Only `grb_drive.py` changed (`3D8F1F9B…62DFF4`, verified from `git show`). The abort kinds pass
+    through as before, and `await-game`'s line and `minimap()` are unchanged.
+  - `plan` on an `87629c9` copy of the tools has no problems for all three specs.
 
 ### The standing median: `stand` and `settle2` only (the orchestrator's call, 2026-12-04)
 - **Layer 2's suggestion,** relayed by the hub (notes §4.4): judge on `stand` and `settle2`, not on
