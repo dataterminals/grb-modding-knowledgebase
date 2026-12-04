@@ -11019,3 +11019,7 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   (Select, Delete character), and nothing more. Inferred: a second click loads the character, which fits
   the done run's 2 attempts and 11:13. The popup is the card's selected state, not a ready signal. The
   classifier reads today's popup as plain charselect (notes §3.4).
+- **Then (live, ~13:56): one more click.** No world. The popup from 13:51 had closed while GRB was behind
+  (the frame before the front was taken shows none), so the click was a first click again and only
+  reopened it. The card's selection resets when GRB loses the front. Still to test: two clicks within one
+  stretch in front (notes §3.4).

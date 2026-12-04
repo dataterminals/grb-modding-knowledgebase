@@ -2536,6 +2536,21 @@ and `settle`. Run dir `D:\GRB_Backups\harness-runs\20261204-retest-gate`.
   It was nowhere near the card. One over the click spot would have blocked the click (`click_blocked`),
   as designed.
 
+**The second click (live, ~13:56).** The maintainer said "Yes, one more click"; the same probe, one click.
+Run dir `D:\GRB_Backups\harness-runs\20261204-retest-click2`.
+- No world again. The front went back to the maintainer's window, and GRB is at character select with
+  the popup open.
+- But the second click wasn't tested: **the popup had closed while GRB was behind.** The frame before the
+  front was taken (GRB behind, 20 fps) shows no popup and no highlight, and so does the click's gate
+  frame. Our click was a first click again: the stuck frame 12 s later shows the card highlighted and the
+  popup open, as at 13:51. Nothing tripped; no ignored warps.
+
+> **Verified (live):** the card's selection (the highlight and its popup) resets when GRB loses the front.
+
+> **Inferred, still to test:** a second click within the same stretch in front loads the character. The
+> test: the click, ~1.5 s for the popup, the click again, in one hold (or one blip). The same toast sat at
+> GRB's bottom-right again, away from the card.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
