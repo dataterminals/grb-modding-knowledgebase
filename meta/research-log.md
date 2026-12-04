@@ -9561,9 +9561,13 @@ cap and took 51 s.
   - package `41`, instance `41`: gravity is applied, but held by constraints.
 
 **S1 window (live, 2026-12-04): the third case.** The orchestrator ran STEP 1 (S1a) again with S1
-put in (SylDesk, pid 56328, female operator in the kilt). Its kilt probe read a standing ratio
-median of 0.955: the hem hung. Then one read-only `asset --instance` pass, against the vanilla and
-the S1 cloths together (768 MB cap, 45 s).
+put in (SylDesk, pid 56328, female operator in the kilt). The hub's kilt probe ran first:
+- the locate took 57.5 s (`vtable:slot0`, female LOD0);
+- 40 s of samples, 399/399 valid;
+- ratio_to_rest median 0.955 (p10 0.950, p90 0.962), hem drop median 0.561 m.
+
+The hem hung. Then came one read-only `asset --instance` pass, against the vanilla and the S1
+cloths together (768 MB cap, 45 s).
 - **VERIFIED:** our S1 copy is what the game loaded:
   - female LOD0 (139,529 B) and LOD1 (57,138 B) each differ from vanilla in 4 bytes, exactly the
     gravity sign bytes (`c1` → `41`), and from S1 in 0;
