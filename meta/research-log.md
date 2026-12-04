@@ -10856,3 +10856,18 @@ verdict `hangs-normally`. From GRB closed to the report, nobody touched the mach
 - **CHANGED (offline):** the character step points onto the card and wiggles 4 px relatively before
   the click. Mouse steps may send relative moves of up to 20 px. Each click's gate frame is kept.
   The record replay models the gamepad mode. A re-pin is needed.
+
+**Then (live, 10:31–10:35): S1a-pad, stopped by the maintainer's touch** (notes §3.3). The put-in, the
+launch, `await-game` and the path ran; `prepare` stopped on `real_input` ("i touched the mouse"). The
+take-out and the end checks then passed: vanilla, in sync, the run unjudged.
+- **VERIFIED (frames):** the character step's kept gate frames. At the first click (~7 s into
+  character select) a loading spinner still turns mid-screen. At the second (~25 s) there is none, the
+  card's hover popup shows, and the click loads. Character select stays busy longer than the record's
+  3.7 s.
+- **FIXED (offline):** `prepare`'s `run.json` had no abort details. `burst()`'s input thread dropped
+  them; now it keeps them, `prepare` and `kilt-motion` re-raise with them, and each real event the
+  guard records has an `epoch`. Selftest 39 + 1 skip.
+- **Then the rerun (10:41)** stopped in the path's character step on `real_input`: the maintainer
+  ("Yes, that was me"). The path's `run.json` had kept the trip: two injected `vk` 176 (Media Next
+  Track) events without our mark. Trip records now also carry `flags`, `extra` (the sender's mark) and,
+  for mouse events, `from_ours_px`.

@@ -1867,6 +1867,56 @@ small relative moves.
 > and a mouse step's 200 px move is refused. Record replay: 13 of 13 (`pad_mode`: one click). S1a's replay: 7 of 7.
 > **Not yet live:** whether the wiggle makes the first click land.
 
+**S1a-pad, stopped by a touch (live, 2026-12-04, 10:31–10:35).** The maintainer gave the go in the hub.
+Run dir `C:\Users\<user>\grb_harness\runs\20261204-103148_S1a-pad-full`.
+- **What ran:** the put-in, the launch, `await-game` (33.4 s) and the path (exit 0, 95.8 s).
+- **Where it stopped:** `prepare`, after 26.1 s in its nudge: `real_input`. The maintainer: "i touched
+  the mouse". The guard handed control back, so the probe and the drive were skipped.
+- **The clean-up:** `quit` (8.0 s), the take-out (14.6 s) and the end checks all passed. The install is
+  vanilla and in sync; the run is unjudged.
+
+**The click, seen at last.** The character step took 2 attempts again, with the wiggle. Its kept gate
+frames show why:
+- `03_character_click1.png`, ~7 s into character select: the operator model is up, but **a loading
+  spinner still turns mid-screen**. GRB is busy and ignores the click.
+- `03_character_click2.png`, ~25 s in: no spinner, and **the card's hover popup (Select, Delete
+  character) shows**, the first time our pointer has drawn it. That click loaded.
+
+My scan of the record's centre (§ above) measured brightness, which the model's arrival raises even
+while a spinner still turns over it. So character select stays busy for 7 s or more on a fresh launch,
+not 3.7 s.
+
+> **Inferred:** busy spinners explain the first click better than gamepad mode. Whether the wiggle drew
+> the popup, or the time that passed did, isn't known.
+
+The retry has loaded on attempt 2 in all three runs. A gate on the spinner being gone, or on the popup,
+is the next change, kept out of S1a's rerun.
+
+**The guard's events never reached `prepare`'s `run.json`** (`abort_detail: {}`), so the touch's device,
+place and time were lost.
+- **The cause:** `burst()`'s input thread kept an abort's code, reason and kind, and dropped its details.
+  `prepare` and `kilt-motion` both drive through `burst()`; paths and `quit` don't, and kept theirs.
+- **Now:** `burst()` keeps them, and both scripts re-raise with them (`_abort_from`). The guard's own
+  record of the first real events fills in when an error carries none.
+- **Each tripping event** now has an `epoch` (wall clock), beside its device, message and key or
+  position.
+
+> **Verified (offline):** selftest 39 passed, 1 skipped. A dry burst with a guard that has seen a hand
+> on the mouse aborts `real_input` with the guard's events in the abort's details.
+
+**The rerun (10:41) stopped in the path's character step** (`real_input`), and the maintainer said "Yes,
+that was me". The path's `run.json` did keep the trip, in `abort_detail`. Paths never drive through
+`burst()`, so only the scripts above had lost theirs. The trip was two injected key events, `vk` 176
+(Media Next Track), down and up, without our mark: a media key from a keyboard, an app or a headset.
+
+**Each trip record now says how the event was sent:**
+- `flags`: for a key, 0x10 injected and 0x80 up; for a mouse event, 0x01 injected;
+- `extra`: the sender's mark (ours is `MARK`);
+- for a mouse event, `from_ours_px`: how far it was from where our own last marked mouse event was;
+- as above, an `epoch`.
+
+So the next trip explains itself without asking anyone.
+
 **Not covered yet:**
 - **Night.** `prepare` flags night, and `--need-day` stops on it. Setting the time of day would mean
   a bivouac menu path (deploy the bivouac, then change the time). That needs its own recording and
