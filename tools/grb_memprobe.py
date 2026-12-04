@@ -14,6 +14,7 @@ below 1, negative once the hem passes the waist).
     python grb_memprobe.py kilt --seconds 10 --pid P     # needs GRB running, kilt worn
     python grb_memprobe.py kilt --locate-only --pretty   # recon: where is it, which cloths run?
     python grb_memprobe.py asset [--cloth F.data] [--instance]   # which cloth data did it load?
+    python grb_memprobe.py slots [--v 262] [--seconds 20]          # what pins each cloth's particles?
     python grb_memprobe.py regions                       # recon helpers ...
     python grb_memprobe.py scan --hex "53 69 6d 5f ?? 50" | --ascii S | --utf16 S
                                 | --f32 X,Y,Z [--tol T] | --u64 N | --u32 N
@@ -85,6 +86,16 @@ It also reads every gravity field (section 4357 at +2, section 4398 at +0) and
 reports its top byte: c1 for (0,0,-10), 41 for (0,0,+10). --instance also dumps
 each matching cloth-instance object (0x200 B) and what its pointers point at
 (0x100 B each) into the run file, listing gravity-like float triples it sees.
+
+WHAT PINS A CLOTH (`slots`). Each cloth instance holds five {ptr, count} buffer slots.
+Slot 0 is the particle positions; slot 1 sat within 1 mm of it (the previous frame,
+inferred); slot 3 (V entries) sat 1-14 mm from it on the kilt, whatever gravity's sign
+(the skinned target, inferred). `slots` samples slots 0, 1 and 3 of every instance (or
+--v / --instance) and keeps, per particle, the largest and mean |slot0 - slot3| and the
+largest |slot0 - slot1|, plus every non-zero w lane. With a reference cloth (--cloth;
+default the staged vanilla kilt) it matches each instance to a cloth LOD (V, then the
+scalar at +0xBC) and reports, per rest-height band and per per-vertex kind (sections
+4529/4531/4532: value = byte * Scale + Offset), how far the particles stray from slot 3.
 
 Stdlib + ctypes only. Windows only (it reads another Windows process).
 """
@@ -1597,6 +1608,235 @@ def asset_scan(proc, refs, args, report, vt=None):
     return dumps
 
 
+# =========================================================================== what pins a cloth (slots)
+
+def _inst_header(proc, o):
+    """A cloth instance's first 0x100 bytes, decoded: vtable, (1, V), five {ptr, count} slots, +0xBC."""
+    b = proc.read(o, 0x100)
+    if b is None:
+        return None
+    one, V = struct.unpack_from("<II", b, 0x08)
+    return {"vt": struct.unpack_from("<Q", b, 0)[0], "one": one, "V": V,
+            "slots": [struct.unpack_from("<QI", b, 0x10 + 16 * k) for k in range(5)],
+            "bc": struct.unpack_from("<f", b, 0xBC)[0]}
+
+
+def _inst_ok(h, vt=None):
+    if not h or h["one"] != 1 or not (4 <= h["V"] <= 65536) or (vt and h["vt"] != vt):
+        return False
+    (a0, n0), (a3, n3) = h["slots"][0], h["slots"][3]
+    return bool(a0) and bool(a3) and n0 >= h["V"] and n3 >= h["V"]
+
+
+def find_instances(proc, args, report, vt):
+    """Every object in resident private read-write memory whose first qword is the cloth vtable."""
+    regions = proc.regions((MEM_PRIVATE,), writable=True, max_region=getattr(args, "max_region", None))
+    t0 = time.time()
+    to = getattr(args, "timeout", None)
+    m = LiteralMatcher("vtable", struct.pack("<Q", vt), align=8, max_hits=512)
+    st = scan_regions(proc, regions, [m], overlap=8, resident=not getattr(args, "all_pages", False),
+                      deadline=(t0 + to) if to else None)
+    report["search"] = {"seconds": round(time.time() - t0, 2), "bytes": sum(r.size for r in regions), **st,
+                        "vtable_hits": m.count}
+    return m.hits
+
+
+def pervertex_from_cloth(path, oodle=None):
+    """Per cloth LOD of a cloth .data / .Cloth: rest Z, the body's per-vertex data and the +26 scalar.
+    Per-vertex data: 4529 = bool[6] kinds on; 4531 = one channel of bytes per kind on, in kind order;
+    4532 = per kind {i32 blocks, f32 Scale, f32 Offset, f32 Magic}; value = byte * Scale + Offset.
+    4357 +26 is the scalar kind 2 paints (copy 1: kind 2's maximum); the instance holds it at +0xBC."""
+    mc = _motioncloth()
+    if oodle is None and path.lower().endswith(".data"):
+        oodle = next((p for p in DEFAULT_OODLE if os.path.isfile(p)), None)
+    payload = mc.load_resource_payload(path, oodle)
+    base = os.path.basename(path)
+    res_id = _cloth_res_id(payload, base)
+    out = []
+    for lod, pkg in enumerate(mc.locate_clothpackages(payload)):
+        body = pkg.bodies[0]
+        V = mc.sim_vertex_count(body)
+        sec = {}
+        for x in body.sections:
+            sec.setdefault(x.type, []).append(x.payload)
+        kinds = {}
+        on = list(sec.get(4529, [b""])[0])
+        buf, q = sec.get(4531, [b""])[0], sec.get(4532, [b""])[0]
+        en = [k for k, x in enumerate(on) if x]
+        if en and buf and len(q) >= 16 * (max(en) + 1):
+            nb = len(buf) // len(en)
+            for j, k in enumerate(en):
+                _, sc, off, _ = struct.unpack_from("<i3f", q, 16 * k)
+                kinds[k] = [buf[j * nb + i] * sc + off for i in range(V)]
+        rest = sec[4363][0]
+        p26 = sec.get(4357, [b""])[0]
+        out.append({"key": _cloth_key(res_id, mc.body_name(body), lod, base), "V": V, "source": base,
+                    "rest_z": [struct.unpack_from("<f", rest, 16 * i + 8)[0] for i in range(V)], "kinds": kinds,
+                    "p26": struct.unpack_from("<f", p26, 26)[0] if len(p26) >= 30 else None})
+    return out
+
+
+def synthetic_pervertex():
+    """The selftest cylinder as a per-vertex reference: kind 0 = depth below the top (0 top .. 1 hem)."""
+    fp = synthetic_fingerprint()
+    z = [r[2] for r in fp.rest[:fp.V]]
+    zt, zb = max(z), min(z)
+    return [{"key": "synthetic0", "V": fp.V, "source": "synthetic", "rest_z": z, "p26": None,
+             "kinds": {0: [(zt - v) / (zt - zb) for v in z]}}]
+
+
+def load_pervertex(args):
+    if getattr(args, "fingerprint", None):
+        raise ProbeError(USAGE, "slots needs the cloth .data (--cloth) for per-vertex data, not a fingerprint JSON")
+    if getattr(args, "synthetic", False):
+        return synthetic_pervertex()
+    paths = args.cloth or [p for p in DEFAULT_KILT_CLOTHS if os.path.isfile(p)]
+    refs = []
+    for p in paths:
+        refs += pervertex_from_cloth(p, getattr(args, "oodle", None))
+    return refs
+
+
+def _match_ref(refs, h):
+    """The reference LOD for an instance: same V; if several, the one whose +26 scalar equals +0xBC."""
+    same = [r for r in refs if r["V"] == h["V"]]
+    if len(same) > 1:
+        same = [r for r in same if r["p26"] is not None and abs(r["p26"] - h["bc"]) < 1e-4] or same
+    return same[0] if len(same) == 1 else None
+
+
+def _rank(a):
+    order = sorted(range(len(a)), key=lambda i: a[i])
+    r, i = [0.0] * len(a), 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and a[order[j + 1]] == a[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            r[order[k]] = (i + j) / 2.0
+        i = j + 1
+    return r
+
+
+def _pearson(x, y):
+    n = len(x)
+    if n < 3:
+        return None
+    mx, my = sum(x) / n, sum(y) / n
+    sxx, syy = sum((a - mx) ** 2 for a in x), sum((b - my) ** 2 for b in y)
+    if sxx <= 0 or syy <= 0:
+        return None
+    return sum((a - mx) * (b - my) for a, b in zip(x, y)) / math.sqrt(sxx * syy)
+
+
+def _spearman(x, y):
+    return _pearson(_rank(x), _rank(y))
+
+
+def _qs(a):
+    s = sorted(a)
+    pick = lambda p: s[min(len(s) - 1, int(round(p * (len(s) - 1))))]
+    return {"p50": round(pick(0.5), 5), "p90": round(pick(0.9), 5), "max": round(s[-1], 5)} if s else None
+
+
+def slots_sample(proc, insts, seconds, hz):
+    """Sample each instance's slots 0, 1 and 3 at hz for seconds (the slot pointers re-read every sample).
+    Per particle: the largest and the summed |slot0 - slot3|, and the largest |slot0 - slot1|; and every
+    non-zero w lane seen in slots 0 and 3. Returns ({object: state}, samples taken, lost)."""
+    st = {}
+    for o, h in insts:
+        V = h["V"]
+        st[o] = {"V": V, "valid": 0, "bad": 0, "reseated": 0, "slot0": h["slots"][0][0], "vt": h["vt"],
+                 "max03": [0.0] * V, "sum03": [0.0] * V, "max01": [0.0] * V, "n01": 0, "w": {}}
+    dt, t0, n, lost = 1.0 / hz, time.time(), 0, False
+    while True:
+        due = t0 + n * dt
+        now = time.time()
+        if now - t0 >= seconds:
+            break
+        if due > now:
+            time.sleep(due - now)
+        n += 1
+        if not proc.alive():
+            lost = True
+            break
+        for o, _ in insts:
+            s = st[o]
+            V = s["V"]
+            h = _inst_header(proc, o)
+            if not h or h["V"] != V or h["vt"] != s["vt"]:
+                s["bad"] += 1
+                continue
+            (a0, n0), (a1, n1), _, (a3, n3), _ = h["slots"]
+            if a0 != s["slot0"]:
+                s["reseated"] += 1
+                s["slot0"] = a0
+            b0 = proc.read(a0, 16 * V) if a0 and n0 >= V else None
+            b3 = proc.read(a3, 16 * V) if a3 and n3 >= V else None
+            if b0 is None or b3 is None:
+                s["bad"] += 1
+                continue
+            P0, P3 = struct.unpack(f"<{4 * V}f", b0), struct.unpack(f"<{4 * V}f", b3)
+            if not (all(map(math.isfinite, P0)) and all(map(math.isfinite, P3))):
+                s["bad"] += 1
+                continue
+            b1 = proc.read(a1, 16 * V) if a1 and n1 >= V else None
+            P1 = struct.unpack(f"<{4 * V}f", b1) if b1 is not None else None
+            if P1 is not None and not all(map(math.isfinite, P1)):
+                P1 = None
+            mx, sm, m1 = s["max03"], s["sum03"], s["max01"]
+            for i in range(V):
+                k = 4 * i
+                d = math.sqrt((P0[k] - P3[k]) ** 2 + (P0[k + 1] - P3[k + 1]) ** 2 + (P0[k + 2] - P3[k + 2]) ** 2)
+                sm[i] += d
+                if d > mx[i]:
+                    mx[i] = d
+                if P1 is not None:
+                    d1 = math.sqrt((P0[k] - P1[k]) ** 2 + (P0[k + 1] - P1[k + 1]) ** 2 + (P0[k + 2] - P1[k + 2]) ** 2)
+                    if d1 > m1[i]:
+                        m1[i] = d1
+            if P1 is not None:
+                s["n01"] += 1
+            for name, arr in (("slot0", P0), ("slot3", P3)):
+                for i in range(V):
+                    w = arr[4 * i + 3]
+                    if w != 0.0:
+                        key = f"{name}:{w:.6g}"
+                        if key in s["w"] or len(s["w"]) < 16:
+                            s["w"][key] = s["w"].get(key, 0) + 1
+            s["valid"] += 1
+    return st, n, lost
+
+
+def slots_report(o, h, s, ref):
+    """One instance's summary; per-particle arrays go to the run file."""
+    V, nv = s["V"], max(1, s["valid"])
+    mean03 = [x / nv for x in s["sum03"]]
+    e = {"object": hexaddr(o), "V": V, "bc": round(h["bc"], 5), "samples": s["valid"], "bad": s["bad"],
+         "reseated": s["reseated"], "slot0_to_slot3_m": {"per_particle_max": _qs(s["max03"]),
+                                                         "per_particle_mean": _qs(mean03)},
+         "slot0_to_slot1_m": {"per_particle_max": _qs(s["max01"]), "samples": s["n01"]} if s["n01"] else None,
+         "w_nonzero": s["w"] or None, "matched": ref["key"] if ref else None}
+    if ref and s["valid"]:
+        z = ref["rest_z"]
+        zt, zb = max(z), min(z)
+        groups = {}                                 # band 0 = top (waist) .. 4 = hem, by rest Z
+        for i in range(V):
+            groups.setdefault(min(4, int((zt - z[i]) / (zt - zb + 1e-9) * 5)), []).append(i)
+        e["by_height"] = [{"band": b, "z": [round(min(z[i] for i in idx), 3), round(max(z[i] for i in idx), 3)],
+                           "n": len(idx), "max03_mean": round(sum(s["max03"][i] for i in idx) / len(idx), 5),
+                           "max03_max": round(max(s["max03"][i] for i in idx), 5)}
+                          for b, idx in sorted(groups.items())]
+        e["by_kind"] = {}
+        for k, vals in sorted(ref["kinds"].items()):
+            e["by_kind"][str(k)] = {"range": [round(min(vals), 4), round(max(vals), 4)],
+                                    "spearman_vs_max03": (lambda r: None if r is None else round(r, 3))(
+                                        _spearman(vals, s["max03"]))}
+    parts = {"object": hexaddr(o), "V": V, "max03": [round(x, 5) for x in s["max03"]],
+             "mean03": [round(x, 5) for x in mean03], "max01": [round(x, 5) for x in s["max01"]]}
+    return e, parts
+
+
 # =========================================================================== commands
 
 def _finite(o):
@@ -1925,6 +2165,49 @@ def cmd_asset(args):
         return out(rep, OK if found else NOT_FOUND, args, file_extra={"instance_dumps": dumps} if dumps else None)
 
 
+def cmd_slots(args):
+    if args.seconds <= 0 or args.hz <= 0 or args.max_instances <= 0:
+        raise ProbeError(USAGE, "--seconds, --hz and --max-instances must be > 0")
+    want = {int(x) for x in args.v.split(",")} if args.v else None
+    refs = load_pervertex(args)
+    with open_target(args) as p:
+        rep = {"cmd": "slots", "pid": p.pid, "references": [{"key": r["key"], "V": r["V"], "source": r["source"],
+                                                             "kinds": sorted(r["kinds"]), "p26": r["p26"]} for r in refs]}
+        vt = cloth_vtable(p, rep)
+        if args.instance:
+            addrs = [p.parse_addr(a) for a in args.instance.split(",") if a.strip()]
+        elif vt:
+            addrs = find_instances(p, args, rep, vt)
+        else:
+            rep["error"] = "no verified cloth vtable for this exe (see vtable / build); pass --instance"
+            return out(rep, NOT_FOUND, args)
+        insts = []
+        for o in addrs:
+            h = _inst_header(p, o)
+            if _inst_ok(h, None if args.instance else vt) and (want is None or h["V"] in want):
+                insts.append((o, h))
+        rep["instances_found"] = len(insts)
+        insts = insts[:args.max_instances]
+        if not insts:
+            rep["error"] = "no cloth instance to sample" + (f" with V in {sorted(want)}" if want else "")
+            return out(rep, NOT_FOUND, args)
+        st, n, lost = slots_sample(p, insts, args.seconds, args.hz)
+        rep["sampling"] = {"seconds": args.seconds, "hz": args.hz, "ticks": n}
+        summ, parts = [], []
+        for o, h in insts:
+            e, pp = slots_report(o, h, st[o], _match_ref(refs, h))
+            summ.append(e)
+            parts.append(pp)
+        rep["instances"] = summ
+        if lost:
+            rep["error"] = "the game exited during sampling"
+            return out(rep, NO_PROCESS, args, file_extra={"particles": parts})
+        ok = any(e["samples"] for e in summ)
+        if not ok:
+            rep["error"] = "no valid sample"
+        return out(rep, OK if ok else NOT_FOUND, args, file_extra={"particles": parts})
+
+
 # =========================================================================== selftest
 
 def _child_main(argv):
@@ -1963,6 +2246,9 @@ def _child_main(argv):
     fake_vt = 0x7FF6_0000_0000 | (int.from_bytes(os.urandom(4), "little") << 4)
     inst = (ctypes.c_uint64 * 16)(fake_vt, (fp.V << 32) | 1, ctypes.addressof(aos), Vp,
                                   ctypes.addressof(soa), Vp, 0, Vp, 0, fp.V, 0, fp.V)
+    # slot 3: a static "skinned target", the rest pose under the same yaw/T without the fold
+    target = aligned(ctypes.c_float, Vp * 4)
+    inst[8] = ctypes.addressof(target)
     # one pointer away from the instance: a params block holding gravity (0, 0, -10) at +4
     params = (ctypes.c_float * 8)(0.25, 0.0, 0.0, -10.0, 0.5, 3.14159, 0.0, 0.0)
     inst[12] = ctypes.addressof(params)
@@ -2011,6 +2297,9 @@ def _child_main(argv):
                 inst[2] = ctypes.addressof(aos_b) if nswap % 2 else ctypes.addressof(aos)
             time.sleep(1 / 60)
 
+    for i, (x, y, z, w) in enumerate(fp.rest[:fp.V]):
+        target[4 * i], target[4 * i + 1] = cy * x - sy * y + T[0], sy * x + cy * y + T[1]
+        target[4 * i + 2], target[4 * i + 3] = z + T[2], w
     th = threading.Thread(target=animate, daemon=True)
     th.start()
     time.sleep(0.05)
@@ -2191,6 +2480,24 @@ def selftest():
             absent = AssetRef("absent0", pk, bd, "synthetic")
             rep = {}
             asset_scan(p, [absent], args, rep)
+            # slots (R1-R3): positions against the slot-3 target, per particle
+            hits = find_instances(p, _NS(max_region=None, all_pages=False, timeout=60.0), {}, info["fake_vtable"])
+            h = _inst_header(p, info["instance_addr"])
+            sst, _, _ = slots_sample(p, [(info["instance_addr"], h)], 2.2, 20)
+            ss = sst[info["instance_addr"]]
+            zr = [r[2] for r in fp.rest[:fp.V]]
+            top = [i for i in range(fp.V) if zr[i] > (max(zr) + min(zr)) / 2 + 0.03]
+            check("slots: instance found by vtable; slot 0 meets the slot-3 target above the fold, not at the hem",
+                  info["instance_addr"] in hits and _inst_ok(h) and ss["valid"] >= 20
+                  and max(ss["max03"][i] for i in top) < 1e-4 and min(ss["max03"][i] for i in fp.hem) > 0.05,
+                  {"valid": ss["valid"], "top_max": round(max(ss["max03"][i] for i in top), 6),
+                   "hem_min": round(min(ss["max03"][i] for i in fp.hem), 4)})
+            se, _ = slots_report(info["instance_addr"], h, ss, synthetic_pervertex()[0])
+            check("slots: w lanes reported (the pinned ring's -1), height bands rise to the hem, kind 0 correlates",
+                  set(k.split(":")[1] for k in (se["w_nonzero"] or {})) == {"-1"}
+                  and se["by_height"][0]["max03_max"] < 1e-4 and se["by_height"][-1]["max03_mean"] > 0.05
+                  and (se["by_kind"]["0"]["spearman_vs_max03"] or 0) > 0.5,
+                  {"w": se["w_nonzero"], "kind0": se["by_kind"]["0"], "bands": [b["max03_mean"] for b in se["by_height"]]})
             check("asset: a name the process never held gives no copies",
                   rep["summary"]["name_hits"] == 0 and rep["summary"]["packages_resident"] == 0, rep["summary"])
             bare = [c for c in cps.values() if not c["framed"]]
@@ -2244,6 +2551,22 @@ def selftest():
               and sm.get("gravity_sign_bytes", {}).get("c1", 0) >= 4
               and os.path.isfile(os.path.join(ad, "memprobe_asset.json")),
               (code, sm, j.get("error")))
+        code, j = cli("slots", "--pid", str(pid), "--instance", hexaddr(info["instance_addr"]), "--synthetic",
+                      "--seconds", "1", "--hz", "20", "--run-dir", ad)
+        si = (j.get("instances") or [{}])[0]
+        try:
+            with open(j.get("file") or "", encoding="utf-8") as f:
+                sj = json.load(f)
+        except (OSError, ValueError):
+            sj = {}
+        check("CLI slots --instance --synthetic: exit 0, matched, kind 0 correlates, per-particle arrays in the file",
+              code == 0 and si.get("matched") == "synthetic0" and si.get("samples", 0) >= 10
+              and ((si.get("by_kind") or {}).get("0") or {}).get("spearman_vs_max03", 0) > 0.5
+              and len(((sj.get("particles") or [{}])[0]).get("max03") or []) == fp.V,
+              (code, si.get("samples"), si.get("by_kind"), j.get("error")))
+        code, j = cli("slots", "--pid", str(pid), "--seconds", "1")
+        check("CLI slots on a non-GRB exe without --instance -> exit 1, no vtable", code == 1
+              and "vtable" in (j.get("error") or ""), (code, j.get("error")))
         code, j = cli("asset", "--pid", str(pid), "--fingerprint", "x.json")
         check("CLI asset --fingerprint -> usage, exit 2", code == 2 and j.get("ok") is False, code)
         code, j = cli("read", "--pid", "4", "0x1000")
@@ -2368,6 +2691,14 @@ def build_parser():
     p.add_argument("--wide", action="store_true", help="also scan mapped and read-only private memory")
     p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
     p.add_argument("--timeout", type=float, default=90.0, help="seconds the name search may take (default 90)")
+    p = sub.add_parser("slots"); target(p); cloth(p)
+    p.add_argument("--seconds", type=float, default=20.0)
+    p.add_argument("--hz", type=float, default=10.0)
+    p.add_argument("--v", help="only instances with these particle counts, e.g. 262,120")
+    p.add_argument("--instance", help="skip the vtable search: instance object address(es), comma-separated")
+    p.add_argument("--max-instances", type=int, default=16)
+    p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
+    p.add_argument("--timeout", type=float, default=90.0, help="seconds the vtable search may take (default 90)")
     p = sub.add_parser("_child")
     return ap
 
@@ -2388,7 +2719,7 @@ def main(argv=None):
             return selftest()
         cmds = {"ps": cmd_ps, "regions": cmd_regions, "scan": cmd_scan, "read": cmd_read, "chain": cmd_chain,
                 "watch": cmd_watch, "hot": cmd_hot, "fingerprint": cmd_fingerprint, "kilt": cmd_kilt,
-                "asset": cmd_asset}
+                "asset": cmd_asset, "slots": cmd_slots}
         if args.cmd not in cmds:
             raise ProbeError(USAGE, "give a command (see --help) or --selftest")
         return cmds[args.cmd](args)
