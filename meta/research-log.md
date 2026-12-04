@@ -11061,11 +11061,24 @@ copy files in. Can layer 4 build them headlessly?
 - A GUI container repack's record blocks equal a headless one's. Same code, same settings (True
   and 1 since decision 4), and a sequential `GetFiles` listing. One GUI repack would confirm it.
 
+### VERIFIED, later the same day: lane 2B and lane 4 built
+- **Lane 2B, from the hub's vanilla backup `8C295AFD…`:**
+  - `H_hill_repacked\` `2FA5794A…33A0` and `R1_rig_repacked\` `882DBE84…1C30`;
+  - each forge IN SYNC at 1,438 entries;
+  - against the baseline, exactly its one new ID differs (`0x1C621E19A48`, `0x1C25626E24C`).
+- **Lane 4,** `omniscience_repacked\`: forge `FB88AABC…C9658` and container `07797A2E…E8F3`.
+  - `--keep-names` restored 317 of 317 names, and the unpack is IN SYNC with the vanilla
+    container.
+  - The repacked container: changed 1, `SC_TGT_Rifleman_Marks1`, 5 bytes at @75..@79. 61,461
+    identical, added 0, removed 0.
+  - The forge: IN SYNC; against the baseline only the container's ID differs; the new container
+    is the one inside.
+  - 1,468 s, peak 1,025 MB commit.
+
 ### Not done
-- `--keep-names` on the real container: the restore pass ran, but its check was stopped after
-  33 minutes so T1 could have the machine. Lane 4's wrapper run includes it.
-- Lane 2B's H_hill and R1 builds, and lane 4's, follow T1. R2 still waits on the mesh from ATK's
-  GUI import.
+- R2 still waits on the mesh `.data` from ATK's GUI import.
+- Lane 4's runbook still describes the GUI route, which stops at step 3 on the 317 lost names.
+  That is the hub's to fix.
 
 ### Files
 `tools/atk_repack.py` (`unpack-data`, `repack-data`, `--keep-names`, the headless fixes),

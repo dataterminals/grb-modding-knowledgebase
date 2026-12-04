@@ -462,7 +462,8 @@ Python imitation that kept the full names, so it didn't show this.
 `differ 317`, not IN SYNC. And step 5's container would carry the edit plus 317 renames, not one
 change. `unpack-data --keep-names` gives the names back: each lossy file is renamed to
 `<k>_-_<full name>.<type>`, or `<k>_-_unnamed.<type>` for an empty name, which `Serialize` reads
-back as empty. The check runs in the same pass. On the real container it is not confirmed yet: the restore pass ran, and its check was stopped after 33 minutes so T1 could have the machine. Lane 4's wrapper run will make it. The GUI has no such option. `lane4.stage.json` uses `keep_names: true`, so its container
+back as empty. The check runs in the same pass. Verified on the real container in lane 4's build: 317 of 317
+restored, IN SYNC with the vanilla container. The GUI has no such option. `lane4.stage.json` uses `keep_names: true`, so its container
 changes only the edit.
 
 **Each pass over a fresh folder of 61,462 files is slow on SylDesk.** The first read of a newly
@@ -533,6 +534,41 @@ scratch folder while it still reads the spec's staged inputs.
   `DataPC_patch_01.forge` is 831,913,984 B, `BBF604C4…0551`.
   `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` is 44,105,728 B, `93466483…C877`. The
   full hashes are in the folder's `SHA256SUMS.txt`.
+
+**Lane 2B's H_hill and R1, built 2026-12-04** (`lane2b.stage.json`). The source is the hub's
+vanilla backup, `live_backup\DataPC_Resources_patch_01.forge`, `8C295AFD…`. Pinned at 1796342400
+with the GUI's unpack path. The forge is small, so the whole run took 55 s.
+
+| step folder | forge (176,455,680 B) | the one new entry |
+| --- | --- | --- |
+| `H_hill_repacked\` | `2FA5794A53F2BA3B0809075A3CB560E7AA32DF1A9D16D57CE8D552D6A4BA33A0` | `0x1C621E19A48` `BP_wStraps_Hill_MEDIUMVEST` |
+| `R1_rig_repacked\` | `882DBE8498765EEEDC0987B827165E24C814FB028AE86D32E7F4FA03D60D1C30` | `0x1C25626E24C` `Addon_body_samFisher` |
+
+Both are IN SYNC at 1,438 entries (vanilla's 1,437 plus one), and against the baseline exactly that
+ID differs. They are `/1` specs, so the step folders hold no unpack-folder copies. A put-in that
+keeps `Extracted\DataPC_Resources_patch_01.forge\` in step copies the staged file from `H_hill\`
+or `R1_rig\`, as the runbook does. R2 is refused until its mesh `.data` exists.
+
+**Lane 4's omniscience step, built 2026-12-04** (`lane4.stage.json`, 1,468 s, peak 1,025 MB
+commit). The source is lane 2A's vanilla `live_backup\DataPC_patch_01.forge`, `754F960E…`. The
+container went through `unpack-data --keep-names`, the edit was dropped in, and the container was
+repacked against the vanilla one. Then the forge was pinned at 1796342400 with the GUI's unpack
+path.
+- **The container:** 61,461 records identical, **changed 1**, `SC_TGT_Rifleman_Marks1`, 5 bytes
+  at @75..@79. Added 0, removed 0, no renames. That is the one change the lane was designed
+  around, which the GUI route can't give.
+- **The forge:** IN SYNC, 2,409 entries. Against the baseline, exactly the container's ID
+  `0x104634F921` differs. `db_compare` of the new container against the forge gives changed 0,
+  so it is the one inside.
+- **In `omniscience_repacked\`:**
+
+  | file | size | SHA-256 |
+  | --- | ---: | --- |
+  | `DataPC_patch_01.forge` | 831,291,392 | `FB88AABC807F5B5B6A53AE0ABAD7E66587A7E2248DAF602431FF8981178C9658` |
+  | `1_-_DBContainerEntry_0X104634F921.data` | 13,908,173 | `07797A2EAA6C33D34B7FE5995D85387C5F2931226A9A1D9B35B2838C0144E8F3` |
+
+  The container, and so the forge, carries this build's `SignatureBlock` date, so a rebuild
+  gives other hashes with the same records.
 
 **Staged for lane 2B's R2 (2026-12-04): its prefetch record.** `prefetch_write.py` built it from
 two inputs:
