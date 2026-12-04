@@ -89,7 +89,7 @@ Named scripts for `run`:
                  every press: B on a menu goes back, on the connecting dialog it cancels; else
                  not_in_world); the HUD (kept on: the world check needs it); the light (day, dusk or
                  night from the picture's bright tail; night is flagged, --need-day stops on it,
-                 not_day); a 0.9 s walk forward that must move the picture (GRB acts on the pad, else
+                 not_day); a 2 s walk forward that must move the picture (GRB acts on the pad, else
                  did_not_arrive) and leaves the camera behind the operator; then the stance, by
                  toggle and watch: press B (crouch), measure how far the operator moved against the
                  scene, repeat; a press that lowered them followed by one that raised them proves they
@@ -5046,12 +5046,14 @@ def script_kilt_motion(a, t, rd, steps, out):
     return metric
 
 
-# prepare's moves on the pad. The nudge walks forward 0.9 s: GRB turns the operator to face where the camera
+# prepare's moves on the pad. The nudge walks forward 2 s: GRB turns the operator to face where the camera
 # looks, so afterwards the camera is behind them, and the frames show whether GRB acts on the pad at all.
 # A crouch press is B (launch-era lists: "Press: Crouch; Hold: Prone"; 150 ms stays a press).
 # The stand is 3 s, as in kilt-motion: GRB takes a newly plugged pad ~2 s after the plug (its "Input
 # device connected." toast), and live on 2026-12-04 a 0.6 s stand walked before that, into nothing.
-PREPARE_NUDGE = "#stand wait:3000 #walk pad:ls=0,32767:900 #stop wait:1000"
+# The walk is 2 s, as in kilt-motion (3.92-9.51 live): a 0.9 s crouched walk that did move her, with
+# both toasts fading in during the stand, read 1.98 against the 2.0 line (2026-12-04 04:38).
+PREPARE_NUDGE = "#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:1000"
 PREPARE_PRESS = "#before wait:500 #press pad:B:150 #after wait:1600"
 PREPARE_SETTLE_MS = 1000          # after-press frames count from this long after the press
 PREPARE_ONSET_MS = 500            # nudge frames count as moved from this long after the stick goes forward
@@ -5141,11 +5143,11 @@ def script_prepare(a, t, rd, steps, out):
         _step(steps, "nudge", moved, os.path.join(pdir, "nudge", recs[-1]["file"]),
               **({k: mc[k] for k in ("ratio", "why")} if mc else {}))
         if not moved:
-            raise Abort(EXIT_NEG, f"GRB did not act on the pad: a 0.9 s walk didn't move the picture "
+            raise Abort(EXIT_NEG, f"GRB did not act on the pad: a 2 s walk didn't move the picture "
                         f"({mc['why'] if mc else 'too few frames'})", kind="did_not_arrive")
-        items["input"] = {"status": "observed", "value": True, "how": f"a 0.9 s walk moved the picture "
+        items["input"] = {"status": "observed", "value": True, "how": f"a 2 s walk moved the picture "
                           f"({mc['why']})"}
-        items["camera_behind"] = {"status": "set", "value": True, "how": "the 0.9 s walk forward turned the "
+        items["camera_behind"] = {"status": "set", "value": True, "how": "the 2 s walk forward turned the "
                                   "operator to face where the camera looks"}
 
         shifts, detail = [], []
