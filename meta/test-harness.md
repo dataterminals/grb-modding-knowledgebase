@@ -292,6 +292,7 @@ names three things:
 | Lane | Hook block | Prelude | Checks |
 | --- | --- | --- | --- |
 | 2A, S1 (`lane2a-s1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\S1_repacked\README.md`, its one block. It copies the two forges as ATK repacked them on 2026-12-03 and keeps both unpack folders in step. **Take-out:** the lane README's *Take a test out* | the lane README's *Variables* block (`prelude.runbook`, one folder up) | start: both vanilla forges, both IN SYNC. Launch: S1's forges `69B41D46…5BA5` and `EBAFF45E…7AB4`, IN SYNC at 2,411 and 117. End: as the 2A row |
+| 2A, T1 (`lane2a-t1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\T1_repacked\README.md`, its one block ("T1, already repacked"). It copies the two forges as layer 4's headless repack wrote them on 2026-12-04, and the two cloth files and the 145 table into each unpack folder. **Take-out:** S1's, the lane README's *Take a test out* | the lane README's *Variables* block, as S1's | start and end: as S1's. Launch: T1's forges `BBF604C4…0551` and `93466483…C877`, IN SYNC at 2,411 and 117 |
 | 2A (`lane2a`, a put-in through ATK's GUI) | *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
 | 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | start (added 2026-12-04): step 1 (the vanilla forge, IN SYNC 2,409, the vanilla DB `.data`) and the backup and DB `.data` the take-out copies back. Launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9). No put-in hook yet (§11.3) |
 | 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the step's file in the unpack folder, IN SYNC (R2's mesh file not yet). End: `8C295AFD…`, IN SYNC. No put-in hook yet (§11.3) |
@@ -303,6 +304,7 @@ names three things:
   | lane 2A take-out | `940B654B…5522`, re-checked against the README later that day |
   | S1's put-in | `40072D61…F47C` |
   | lane 4 take-out | `4985E209…8C7F`, the same on main's `next-session.md` at `6cd01a8` |
+  | T1's put-in | `2757C387…F94A`, pinned 2026-12-04; lane 2A's take-out re-checked (`940B654B…5522`) |
   | lane 2B take-out (all three steps) | `04BDFEAB…1624`, pinned 2026-12-04 from main's `next-session.md` at `8614bf1`; lane 4's re-checked |
 
   The session that wrote the harness pinned them after reading each extracted script line by line
@@ -1408,6 +1410,57 @@ is file copies.
 > for these four.
 >
 > **Not run:** any of them.
+
+### 11.4 T1 on the pad route (2026-12-04)
+
+**What it is.** `t1-pad.run.json` with `lane2a-t1.hooks.json`: S1a-pad, with T1 put in and layer 3's
+one-call T1 probe.
+- T1 is S1's +10 gravity, with the female kilt's LOD0 kind 0 freed to a height gradient and kind 2
+  set to 1.0.
+- Its outcomes, O1–O5, are pre-registered in
+  [`notes-harness-memory.md`](notes-harness-memory.md) ("What T1 should show under each
+  hypothesis").
+
+**The put-in is the first from a headless repack.**
+- Layer 4's `atk_repack.py` (`5a2f721`) wrote `T1_repacked\` into staging, never into the install.
+  Its route was proven first: S1, rebuilt the same way, came out byte-identical to the GUI's
+  `S1_repacked`.
+- The README block copies both forges into the install, and the two cloth files and the 145 table
+  into each unpack folder. The cloth files are `T1_maxdist\`'s; the 145 tables are the same ones S1
+  uses.
+- The take-out is S1's. It removes the same two cloth files and puts both vanilla tables back.
+
+**What differs from S1a-pad:** only the hooks, the probe and the verdict note.
+- **The probe:** `--mem-mb 1024 kilt --seconds 60 --hz 10 --cloth T1F --slots --asset-cloth T1F
+  --asset-cloth S1F`, with `ready_timeout` 75 and a bound of 240 s (layer 3's row for window C).
+  The `slots` and `asset` blocks land in the probe's JSON in the run folder.
+- **The route, the drive, the rules** (≤ 0.3 rides-up, ≥ 0.6 hangs-normally) and the segments are
+  S1a-pad's.
+
+**The verdict line does not read the `asset` block.**
+- A T1 reading counts only once `asset` shows a framed copy identical to T1, for female LOD0 and
+  LOD1. Without that the run is O5, `not-loaded`, whatever the verdict line says.
+- O2 and O3 both read `hangs-normally`. They differ only in `slots` (bands 3–4 above 50 mm, or at
+  most ~32 mm).
+- The spec's verdict note says both. A gate the orchestrator can apply would need a summary field
+  from layer 3, such as "a framed, identical copy of reference *k*". It is proposed, not built.
+
+**It runs when layer 2 is at `d865acf`.** Like S1a-pad on this branch, it pins layer 2 at `d865acf`.
+Main still has `87629c9`, so a run from main refuses on two pins until layer 2's branch is merged.
+A `t1-bg` spec follows the background route once that route is merged. It would keep the probe's
+reads and lose `kilt-motion`.
+
+> **Verified (2026-12-04, offline):**
+> - All nine files in `T1_repacked\` hash as its `SHA256SUMS.txt` says. The two 145 tables are
+>   byte-identical to `prefetch\`'s.
+> - Both pins match: the put-in `2757C387…F94A`, after reading the extracted script against the
+>   README, and the take-out `940B654B…5522`.
+> - The selftest has 493 checks, all passing. They include `t1-pad` against S1a-pad, `lane2a-t1`
+>   against `lane2a-s1`, and lane 4's mutual refusal with T1.
+> - `plan` on a scratch copy with `d865acf`'s layer 2 and main's `grb_memprobe.py` (which takes
+>   every flag the probe uses) reports no problems.
+>
+> **Not run.**
 
 ---
 

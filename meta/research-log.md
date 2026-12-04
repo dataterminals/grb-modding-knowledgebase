@@ -11101,3 +11101,56 @@ beyond the staging folders on `D:`.
 
 ### Not run
 - Any of the four.
+
+## Entry — 2026-12-04 (eighth) — T1 written for the harness, from layer 4's first headless repack
+
+**Trigger:** the hub, once layer 4 had built `T1_repacked\` headlessly (`5a2f721` on
+`claude/harness-repack-74d200`). Built offline on `test-harness`, which merged main `748f578`
+first: layer 3's hem ranking and T1's pre-registered outcomes. GRB was running in the world by the
+maintainer's choice. Nothing here touched it, and nothing was launched.
+
+### What was built
+- **`T1_repacked\README.md`**, in `D:\GRB_Backups\2026-11-30_lane2a\`: the "copy in" block, in S1's
+  shape.
+  - It copies both forges into the install.
+  - It copies each folder's two cloth files and 145 table into its unpack folder.
+  - It then shows both forge hashes and the two IN SYNC counts (2,411 and 117).
+- **`lane2a-t1.hooks.json`:** `lane2a-s1` with the put-in pointed at that block, pinned
+  `2757C387…F94A`. The launch checks are T1's forges (`BBF604C4…0551`, `93466483…C877`) and IN SYNC.
+  The take-out, the start and end checks, and the prelude are S1's.
+- **`t1-pad.run.json`:** S1a-pad with T1's hooks and layer 3's probe for window C.
+  - The probe: `--mem-mb 1024 kilt --seconds 60 --hz 10 --cloth T1F --slots --asset-cloth T1F
+    --asset-cloth S1F`, with `ready_timeout` 75 and a bound of 240 s.
+  - The route, drive, rules and segments are unchanged.
+- **The orchestrator's selftest:**
+  - `t1-pad` checked against S1a-pad;
+  - `lane2a-t1` checked against `lane2a-s1`;
+  - lane 4's mutual-refusal check covers T1 as well as S1.
+
+### VERIFIED (offline)
+- **`T1_repacked\`:**
+  - all nine files hash as its `SHA256SUMS.txt` says, the forges included;
+  - the cloth files carry `T1_maxdist\`'s digests;
+  - both 145 tables are byte-identical to `prefetch\`'s.
+- **The extracted put-in** is the README block exactly, with the lane's *Variables* lines as its
+  prelude.
+- **Lane 2A's take-out** (`940B654B…5522`) still matches. It removes T1's files too: T1 uses the
+  same two cloth names as S1.
+- **The selftest has 493 checks,** all passing.
+- **`plan`:**
+  - On a scratch copy with layer 2 at `d865acf` and main's `grb_memprobe.py`, it reports no problems.
+    That `grb_memprobe.py` takes `--mem-mb`, `--cloth`, `--slots` and `--asset-cloth` on `kilt`.
+  - In place, layer 2 is main's `87629c9`, and two pins mismatch, as they do for `s1a-pad` on this
+    branch.
+
+### OPEN
+- **The verdict line can't see whether T1 loaded.** The `asset` block is per reference: a list of
+  copies with `identical` and `framed`. No dotted path gives one value to gate on.
+  - The spec's verdict note says a reading counts only with a framed, identical T1 copy for LOD0 and
+    LOD1; else it's O5, `not-loaded`.
+  - A real gate needs a summary field from layer 3. That's proposed to the hub, not built.
+- **T1 needs layer 2 at `d865acf` merged** before a run from main.
+- **`t1-bg`** waits for the background route.
+
+### Not run
+- T1.

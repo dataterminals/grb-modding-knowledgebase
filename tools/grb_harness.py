@@ -2839,6 +2839,23 @@ def selftest():
                f"eyes'), its own hooks file; "
                + ("prepare, then kilt-motion for its frames, no probe" if b2 else "nothing in the world"))
 
+        if "t1-pad.run.json" in shipped and ref_ is not None:
+            sp, _sw = load_spec(os.path.join(hdir, "t1-pad.run.json"))
+            pr, rp = sp["in_world"]["probe"], ref_["in_world"]["probe"]
+            av = pr["args"]
+            ok(sp["putin"] is True and os.path.basename(sp["hooks"]) == "lane2a-t1.hooks.json"
+               and sp["pins"]["files"] == ref_["pins"]["files"] and sp["to_world"] == ref_["to_world"]
+               and sp["end"] == ref_["end"] and sp["steam_input"] == "off"
+               and {r: sp["in_world"][r] for r in ("prepare", "drive")} == {r: ref_["in_world"][r] for r in ("prepare", "drive")}
+               and {k: v for k, v in sp["verdict"].items() if k != "note"} == {k: v for k, v in ref_["verdict"].items() if k != "note"}
+               and av[:2] == ["--mem-mb", "1024"] and av[2:7] == rp["args"][:5] and "--slots" in av
+               and av.count("--asset-cloth") == 2 and av[av.index("--cloth") + 1] == av[av.index("--asset-cloth") + 1]
+               and pr["ready_file"] and pr["ready_timeout"] == 75 and step_bound(pr, sp["bounds"]) == 240
+               and "ASSET" in (sp["verdict"].get("note") or ""),
+               "t1-pad.run.json: S1a-pad with T1's hooks and layer 3's one-call T1 probe (--cloth T1F --slots, "
+               "--asset-cloth T1F and S1F, ready 75 s, bound 240 s); route, pins, prepare, drive, rules and "
+               "segments unchanged; the verdict note says the asset block, not the verdict line, proves T1 loaded")
+
         def hooks_of(name):
             p = os.path.join(hdir, name)
             return read_json(p) if os.path.isfile(p) else None
@@ -2847,16 +2864,29 @@ def selftest():
             return {c["expect"].upper() for c in (doc.get("checks") or {}).get(stage, [])
                     if c.get("kind") == "sha256" and c["path"].lower().endswith(suffix)}
 
-        l4, s1h = hooks_of("lane4.hooks.json"), hooks_of("lane2a-s1.hooks.json")
-        if l4 and s1h:
+        l4 = hooks_of("lane4.hooks.json")
+        for a2 in ("lane2a-s1.hooks.json", "lane2a-t1.hooks.json"):
+            s1h = hooks_of(a2)
+            if not (l4 and s1h):
+                continue
             p01 = "\\datapc_patch_01.forge"
             v4 = sha_on(l4, "start", p01)
             ok(len(v4) == 1 and v4 == sha_on(s1h, "start", p01) and not (sha_on(s1h, "launch", p01) & v4)
+               and len(sha_on(s1h, "launch", p01)) == 1
                and sha_on(l4, "end", p01) == v4 == sha_on(s1h, "end", p01)
                and sha_on(l4, "start", "\\backup\\datapc_patch_01.forge") == v4,
-               "lane 4 and lane 2A's S1 share DataPC_patch_01: both start only from its one vanilla hash (S1's put-in "
-               "changes it, so does lane 4's DB repack) and both end on it, so each refuses while the other is in; "
-               "lane 4's start also checks the backup its take-out copies back")
+               f"lane 4 and {a2} share DataPC_patch_01: both start only from its one vanilla hash (the 2A put-in "
+               f"changes it to its own launch hash, lane 4's DB repack changes it too) and both end on it, so each "
+               f"refuses while the other is in; lane 4's start also checks the backup its take-out copies back")
+        s1h, t1h = hooks_of("lane2a-s1.hooks.json"), hooks_of("lane2a-t1.hooks.json")
+        if s1h and t1h:
+            ok(t1h["hooks"]["takeout"] == s1h["hooks"]["takeout"] and t1h["checks"]["start"] == s1h["checks"]["start"]
+               and t1h["checks"]["end"] == s1h["checks"]["end"]
+               and {k: v for k, v in t1h["hooks"]["putin"].items() if k not in ("runbook", "heading", "sha256")}
+               == {k: v for k, v in s1h["hooks"]["putin"].items() if k not in ("runbook", "heading", "sha256")}
+               and not (sha_on(t1h, "launch", ".forge") & sha_on(s1h, "launch", ".forge")),
+               "lane2a-t1 is lane2a-s1 with its own put-in block and launch hashes: the same take-out, start and end "
+               "checks and prelude, and launch hashes S1's never match")
         b2h = [hooks_of(f"lane2b-{s_}.hooks.json") for s_ in ("hill", "r1", "r2")]
         if all(b2h):
             fr = "\\datapc_resources_patch_01.forge"
