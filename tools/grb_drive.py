@@ -766,12 +766,28 @@ SHELL_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "MultitaskingViewFra
                  "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"}
 
 
+# The window pickers among them: how a person chooses a window (a taskbar button, Alt-Tab, task view). The
+# desktop and Start/Search are shell but no picker: GRB coming up after them is no choice (the reader).
+PICKER_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "MultitaskingViewFrame", "XamlExplorerHostIslandWindow",
+                  "TaskListThumbnailWnd", "ForegroundStaging"}
+
+
+def _class_of(hwnd):
+    cls = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(hwnd, cls, 128)
+    return cls.value
+
+
 def _is_shell(hwnd):
     """The taskbar, the Alt-Tab and task views, the desktop, Start: never 'the maintainer's window' to give
     the front back to (the focus keeper)."""
-    cls = ctypes.create_unicode_buffer(128)
-    user32.GetClassNameW(hwnd, cls, 128)
-    return cls.value in SHELL_CLASSES
+    return _class_of(hwnd) in SHELL_CLASSES
+
+
+def _is_picker(hwnd):
+    """A window picker (a taskbar button, Alt-Tab, task view): GRB coming from one, or a click on one, is the
+    maintainer choosing GRB."""
+    return _class_of(hwnd) in PICKER_CLASSES
 
 
 def _iconic(hwnd):
@@ -802,6 +818,8 @@ def _sys_down(code):
     """Whether the system has this key or button down right now (GetAsyncKeyState), for Guard._hold: an up
     the system is waiting for is never held back, so nothing can stick (the re-check's C)."""
     vk = code[1] if code[0] == "k" else _BTN_VK.get(code[1])
+    if code[0] == "m" and vk in (0x01, 0x02) and user32.GetSystemMetrics(23):   # SM_SWAPBUTTON: the hook's left
+        vk = 0x03 - vk                                                          # is the physical right, and back
     return bool(vk) and bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
@@ -813,8 +831,11 @@ def _top_at(pt):
     h = user32.GetTopWindow(None)
     rc, cloaked = wt.RECT(), ctypes.c_int(0)
     while h:
-        if user32.IsWindowVisible(h) and not user32.IsIconic(h) and user32.GetWindowRect(h, ctypes.byref(rc)) \
-                and rc.left <= x < rc.right and rc.top <= y < rc.bottom:
+        # the visible frame (DWMWA_EXTENDED_FRAME_BOUNDS), not GetWindowRect's invisible ~7 px resize border
+        got = user32.IsWindowVisible(h) and not user32.IsIconic(h) and (
+            _dwmapi().DwmGetWindowAttribute(h, 9, ctypes.byref(rc), ctypes.sizeof(rc)) == 0
+            or user32.GetWindowRect(h, ctypes.byref(rc)))
+        if got and rc.left <= x < rc.right and rc.top <= y < rc.bottom:
             cloaked.value = 0
             _dwmapi().DwmGetWindowAttribute(h, 14, ctypes.byref(cloaked), 4)      # DWMWA_CLOAKED
             if not cloaked.value:
@@ -1707,7 +1728,7 @@ class Keys:
         if lc and lc[0] > self._click_seen:            # a new click: what was on top where it landed (<= 50 ms on)
             self._click_seen = lc[0]
             top = _top_at((lc[1], lc[2]))
-            self._click_choice = (lc[0], top in self.keep_from or (bool(top) and _is_shell(top)))
+            self._click_choice = (lc[0], top in self.keep_from or (bool(top) and _is_picker(top)))
         fg = foreground()
         if fg not in self.keep_from:
             self._chosen = False                       # the front left GRB: forget that they chose it
@@ -1719,7 +1740,7 @@ class Keys:
             return None                                # they brought GRB forward: leave it until they leave it
         t_click, on_choice = self._click_choice
         if (on_choice and now - t_click < 1.0) or now - g.last_alttab < 1.0 \
-                or (self._prev_fg and _is_shell(self._prev_fg)):
+                or (self._prev_fg and _is_picker(self._prev_fg)):
             self._chosen = True
             self.note("grb_chosen")
             return None
@@ -1765,10 +1786,13 @@ class Keys:
         fg = foreground()
         if prev and fg == prev:
             return True
-        if not prev:
+        if not prev:                                  # no window was in front: GRB minimised, the run stops cleanly
             if fg in self.keep_from:
                 _minimize(self.hwnd)
-            return True
+            if self._halt is None:
+                self.halt(EXIT_NEG, "no window was in front when the blip started: GRB was minimised and the run "
+                          "stopped", "give_back_failed")
+            return False
         if prev not in self.keep_from and _window_ok(prev) and not _iconic(prev) \
                 and take_focus(prev, timeout=BLIP_FOCUS_S):
             return True
@@ -4335,7 +4359,8 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         return True
     stubs = {"foreground": _fg, "take_focus": _take, "idle_s": lambda: 10.0, "_window_ok": lambda h: h in (111, 600),
              "_iconic": lambda h: False, "_is_shell": lambda h: False, "_buttons_held": lambda: False,
-             "_minimize": lambda h: None, "_top_at": lambda pt: 0, "_sys_down": lambda code: False}
+             "_minimize": lambda h: None, "_top_at": lambda pt: 0, "_sys_down": lambda code: False,
+             "_is_picker": lambda h: False}
     saved = {k: globals()[k] for k in stubs}
     globals().update(stubs)
     try:
@@ -4399,7 +4424,7 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     ok("swallow mode: the up of a down it held back is held back too, even after the swallow window; unrelated ups "
        "pass; a later down that passes clears the mark", holds == [True, True, False, True, False, False],
        holds=holds)
-    fgw, iconic, shell, mins, held = {"w": 111}, set(), set(), [], {"b": False}
+    fgw, iconic, shell, mins, held, picker = {"w": 111}, set(), set(), [], {"b": False}, set()
     top = {"at": 0}
 
     def _take2(h, timeout=1.5):
@@ -4407,7 +4432,8 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         return True
     stubs2 = {"foreground": lambda: fgw["w"], "take_focus": _take2, "idle_s": lambda: 10.0,
               "_window_ok": lambda h: h in (111, 333), "_iconic": lambda h: h in iconic,
-              "_is_shell": lambda h: h in shell, "_buttons_held": lambda: held["b"], "_minimize": mins.append,
+              "_is_shell": lambda h: h in shell, "_is_picker": lambda h: h in picker,
+              "_buttons_held": lambda: held["b"], "_minimize": mins.append,
               "_top_at": lambda pt: top["at"], "_sys_down": lambda code: False}
     saved2 = {k: globals()[k] for k in stubs2}
     globals().update(stubs2)
@@ -4434,10 +4460,12 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         kk.guard.last_click = None
         tick()
         a3 = fgw["w"]                                            # a while later: still their choice
+        kk._click_choice = (0.0, False)                          # that click is old now: each rule below on its own
         fgw["w"] = 111
         tick()
         a4 = kk._chosen                                          # they left GRB: forgotten
         shell.add(333)
+        picker.add(333)                                          # 333: the Alt-Tab switcher, a picker
         fgw["w"] = 333
         tick()                                                   # the Alt-Tab switcher (or the taskbar) in front...
         a5 = kk._fg_mine
@@ -4449,6 +4477,14 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         kk.guard.last_alttab, fgw["w"] = time.perf_counter(), 222
         tick()
         a7 = kk._chosen                                          # Alt+Tab to GRB: their choice
+        kk.guard.last_alttab, kk._chosen, fgw["w"] = 0.0, False, 111
+        tick()
+        shell.add(444)                                           # 444: the desktop (or Start): shell, no picker
+        fgw["w"] = 444
+        tick()
+        fgw["w"] = 222
+        tick()
+        a7b = (fgw["w"], kk._chosen)                             # GRB came up after the desktop: sent back
         kk.guard.last_alttab, kk._chosen, fgw["w"] = 0.0, False, 111
         tick()
         iconic.add(111)
@@ -4468,7 +4504,7 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         fgw["w"] = 222
         a10 = (k2._give_back(999), mins[-1:] == [222], k2._halt and k2._halt[2])   # refused: minimised, halted
         k3 = _BlipKeys()
-        a11 = (k3._give_back(0), mins[-1:] == [222], k3._halt)   # no window to give back to: minimised, no halt
+        a11 = (k3._give_back(0), mins[-1:] == [222], k3._halt and k3._halt[2])   # none to give to: minimised, halted
         held["b"] = True
         fgw["w"] = 111
         try:
@@ -4489,8 +4525,9 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        "to, minimises GRB; a held button keeps a blip from starting; an up the system has down is never held back",
        a1 == 111 and a2 == (222, True) and a3 == 222 and a4 is False and a5 == 111 and a6 is True and a7 is True
        and a8 == (222, True) and a9 == (222, "blip_overrun") and a10 == (False, True, "give_back_failed")
-       and a11 == (True, True, None) and a12 == "no_quiet_gap" and a13 == (True, False),
-       cases=[a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13])
+       and a11 == (False, True, "give_back_failed") and a12 == "no_quiet_gap" and a13 == (True, False)
+       and a7b == (111, False),
+       cases=[a1, a2, a3, a4, a5, a6, a7, a7b, a8, a9, a10, a11, a12, a13])
 
     try:                                           # a popup dismissed by a press would send outside a blip
         path_check({"steps": [{"id": "w", "expect": ["title"], "send": "wait:10", "until": ["menu"]}],

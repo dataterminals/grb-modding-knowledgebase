@@ -10965,3 +10965,7 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   lock), C (an up the system has down is never held back), and the small items (the watchdog at most
   once a second; no front window at a blip's start minimises GRB). `blip_overrun` halts the run, on
   purpose. Selftest 44 + 1 skip; replays 14/14 and 7/7.
+- **Then the reader's last look at `6949180`:** "Safe for the never-stick live window: yes". Fixed the
+  one should-fix: a choice of GRB needs a window picker (taskbar buttons, Alt-Tab, task view); the
+  desktop and Start/Search are shell but no picker. Also: no window in front at a blip's start halts the
+  run; `_top_at` uses DWM's visible frame; swapped mouse buttons are mapped. Selftest 44 + 1 skip.

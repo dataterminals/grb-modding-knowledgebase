@@ -2251,6 +2251,24 @@ fixes had brought new problems; those, one hardening and the small items are now
 > - an up the system has down passes.
 > - Replays: record 14 of 14, S1a 7 of 7.
 
+**The reader's last look at `6949180`: "Safe for the never-stick live window: yes."** A, B and C are fixed,
+nothing new is safety-critical, and swallowing can't stick. One should-fix and three nits, all taken:
+- **A choice now needs a window picker** (`PICKER_CLASSES`: taskbar buttons, Alt-Tab, task view;
+  `_is_picker`). The came-from-shell rule and the click rule count only those. The desktop
+  (`Progman`, `WorkerW`) and Start/Search (`Windows.UI.Core.CoreWindow`) are shell but no picker, so a
+  desktop click, Win+D or an open Start, followed by GRB raising itself, sends GRB back. That keeps the
+  maintainer's Start-search typing out of GRB. `_is_shell` still keeps them all out of `_fg_mine`.
+- **No window in front at a blip's start:** GRB is minimised and the run halts cleanly, rather than
+  failing later on black frames.
+- **`_top_at`** reads the visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), not `GetWindowRect`'s invisible
+  ~7 px border.
+- **`_sys_down`** maps the hook's left and right buttons to the physical ones when the buttons are swapped
+  (`SM_SWAPBUTTON`).
+
+> **Verified (offline):** selftest 44 passed, 1 skipped. The keeper's check now tests each rule on its own:
+> the switcher as a picker, Alt+Tab, and the desktop then a GRB self-raise sent back. With no window to give
+> back to, GRB is minimised and the run halted. The replays don't touch the keeper and weren't re-run.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
