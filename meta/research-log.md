@@ -10369,3 +10369,175 @@ didn't crouch.
 - **For the hem metric:** the 05:12 sprint run is a vanilla burst in daylight, with walk, sprint and
   turn: a candidate first vanilla baseline. It is at
   `D:\GRB_Backups\harness-runs\20261204-051201_sprint1-hold\motion`.
+
+**Then (offline): `prepare` stands her up with a sprint.** The maintainer asked to build it in. Notes
+§1.16 has the details.
+- `--stand-by sprint` is now the default. After the walk comes the held sprint and a stop. The
+  minimap's ground speed must reach 1.25× the walk's, or the run stops `stance_unclear`, naming Steam
+  Input as the likely cause.
+- The stance is then set to standing: GRB ends a sprint standing (seen live from a crouch).
+- `--stand-by crouch` keeps the toggle-and-watch for when the crouch button is known.
+- **VERIFIED (offline):** the speedometer, now in the tool as `ground_speed()`, reads sprint ÷ walk
+  0.86, 1.00 and 0.85 on D1–D3 (LS ignored) and 1.58 on 05:12's sprint. 1.25 is their middle, as a
+  ratio. The selftest's fake GRB got a scrolling minimap of its own: the sprint is confirmed from a
+  crouch and from prone, and refused when GRB ignores LS. 30 passed, 1 skipped; replay 7/7.
+- **INFERRED, until a live run:** standing from prone or from standing, a ratio over 1.25 from a
+  standing start, and open ground ahead.
+
+**Then (offline): what the morning's recorded launch shows** (notes §3.3).
+- **VERIFIED (from the record):** Ubisoft Connect, already signed in, needed no input. It showed its
+  launch splash ("Synchronizing your Achievements/save games with the cloud") for 5.6 s and closed
+  itself.
+- **VERIFIED (from the record):** GRB shows a **character select** between two loadings. The
+  title-to-world pad path didn't know it and would stop there. One mouse click on the character card
+  loaded the character.
+- **INFERRED:** S1a's launch had the same menu, between shots taken seconds apart.
+- **The plan** toward the maintainer's unattended run is M1–M5 in notes §3.3. In short: a read-only
+  `await-game` that never clicks Connect, a path v2 through character select, and the chain
+  `prepare`, `kilt-motion`, `quit`, each with its smallest live window, then an interface for the
+  orchestrator.
+
+**Then (offline): M2 and M3 built, toward the unattended run** (notes §3.3). The maintainer and the
+hub approved Connect as watch-only and a gated click at character select.
+- **`await-game`:** from a Steam launch until GRB's main window is up. Read-only, and it never clicks
+  Connect. A Connect screen other than its launch splash stops it, and so does Connect stuck up.
+- **Path v2,** `tools/paths/launch-to-world-pad.json`: pad A at the title, then one gated mouse click
+  on the character card, then the world. A pad path now waits 3 s after the plug.
+- **VERIFIED (offline):**
+  - Reference screens now carry their scale. `classify()` decimates a larger live frame first. S1a's
+    word-sized regions had read 0.27 on the record's half-size frames.
+  - A real bug in `compare()` is fixed: a region flat on one side only matched on its level, and a
+    black boot frame read "connecting".
+  - The new screen set reads the record's launch end to end, and S1a's full-size shots across the
+    scale.
+  - `await-game`: 6 selftest cases, and the record's own timeline.
+  - Path v2: 9 of 9 cases on a fake GRB made of the record's frames, B never sent.
+  - Selftest 32 passed, 1 skipped.
+- **INFERRED, until M3a's window:** that pad A passes the title, that character select looks the same
+  to its label regions in pad mode, and that the click acts the same in pad mode.
+
+**Then (offline): a second reader's review of M2/M3, and the fixes** (notes §3.3). A read-only
+reviewer, given the code and the rules, found no way for `await-game` to send input or touch Connect,
+and no stop that leaves anything held.
+- **Its main finding:** the click was gated on the screen, not on where GRB's cursor is. If GRB
+  didn't follow the move, the button could have gone down on another menu item, or on the hover
+  popup's Delete character.
+- **The fix:** the click is now gated on `charselect_hover`, GRB's hover popup beside the card,
+  which GRB shows only while the pointer rests there. No popup, no click.
+- **Also fixed:**
+  - the window under the point must be GRB's right before the button goes down (`click_blocked`);
+  - `await-game` never hands over GRB while a Connect screen waits on a person;
+  - no sending step may expect `unknown`;
+  - the pad settle watches only the guard.
+- **VERIFIED (offline):**
+  - hover frames read 1.0 on the new state and plain character select 0.28–0.39;
+  - `replay_record.py` 10/10, including a GRB that never follows the pointer: no click, the run
+    stops;
+  - selftest 32 passed, 1 skipped; S1a's replay 7/7.
+- **INFERRED, until M3a:** that GRB follows our pointer after the pad was used, and shows the popup.
+  M3a's `hover-check` proves it without a click.
+
+**Then (live, 06:41–06:46): M3a** (notes §3.3). GRB was closed. The hub launched it through layer
+1's watch; `await-game` and `launch-to-charselect-pad.json` ran. Run dir
+`D:\GRB_Backups\harness-runs\20261204-064152_m3a`.
+- **VERIFIED (live):**
+  - `await-game` handed over GRB's main window (pid 40720) after 69.5 s with no input: Connect for
+    ~2 s, GRB's splash not handed over.
+  - **Pad A passes GRB's title.**
+  - The path waited through the connecting dialog, the title coming back, and loading.
+- **FOUND:** character select read as unknown. The three label regions scored 0.97, 0.84 and 0.80,
+  under the 0.85 line. Decimated one pixel to the right, the same frame scores 0.995, 0.955 and
+  0.945: the record's crop and the live frame keep different pixels when every second one is taken.
+  After ~2.5 min on "unknown" the maintainer touched the machine, and the guard tripped and handed
+  back. No click ever went out.
+- **FIXED (offline):**
+  - `classify()` takes each state's best over every decimation phase (`thumb()` reads the full frame
+    at a phase, without copying it). The live character select reads `charselect`.
+  - Every other recorded frame was checked with it, and nothing new passes: S1a, the record, today's
+    prepare, probe and sprint frames, D1–D3.
+  - A long unknown keeps a frame every 10 s, where before one state name hid 2.5 min of screens.
+  - An abort's details (the guard's events) reach `run.json`.
+- **NOT PROVEN YET:** character select in pad mode, and the hover check. They wait for the next M3a.
+
+**Then (live, 07:00–08:10): the full window, a click at character select, and the chain** (notes
+§3.3). The maintainer said "Go, full window". Run dir `D:\GRB_Backups\harness-runs\20261204-070056_full`.
+- **VERIFIED (live):**
+  - `await-game`, again exit 0, ready after 38.5 s with no input. Connect's launch splash was
+    recognized and let pass.
+  - M3a again: pad A passed the title, and **character select read `charselect`** after the phase
+    fix. Its `hover-check` then failed: **GRB never registers our pointer as a hover.** Its own
+    cursor follows ours (the maintainer saw it on the card), but no popup and no list focus came from
+    an absolute move, a 3 px jiggle or a slow seek.
+  - Probes at character select, each gated, none with a retry, Del never sent: the pad (d-pad, A,
+    stick) and the arrow keys do nothing there without list focus. Relative `SendInput` moves are
+    accelerated by Windows and not confined: a seek swept above the card.
+  - **One injected left click on the card selects the character** (the maintainer: "either click it
+    or press space"), gated on character select and on GRB's window being under the point. Loading
+    and the world followed.
+  - **M4 on the pad, back to back:** `prepare` exit 0 (the stance set by the sprint route, 1.65× the
+    walk, from standing), `kilt-motion` exit 0 (moved 8.21), `quit` exit 0 (3.0 s).
+  - The guard stopped two runs for a person's touch (06:46, 08:05), both the maintainer's.
+- **FOUND, and fixed (offline):** a seek stopped `guard_lost` on 168 of 169 of our own mouse events
+  seen. The heartbeat now tolerates a deficit of one in 100 (at least one); more still trips it.
+- **DECIDED:** the character step is one gated click, and the hover gate is gone (GRB never shows
+  the popup for us). M3a's path drops `hover-check`. A light dimming overlay that leaves the labels
+  readable would pass the gate; a modal over the card would take the click, and the step then stops.
+  Accepted on the live evidence.
+- **INFERRED:** crouch may be B after all. GRB's own on-screen hint names it, and the earlier B
+  presses ran while Steam Input still ate every button. The sprint route doesn't need it.
+- **NOT PROVEN YET:** the whole path from the title to the world in one run (M3b), then the
+  orchestrator (M5).
+
+**Then (live, 08:21–08:30): M3b and M4, from a Steam launch to GRB closed** (notes §3.3). The maintainer
+said "go for M3b, im ready", then "Yes, run M4". The hub launched through layer 1's watch. Run dir
+`D:\GRB_Backups\harness-runs\20261204-082141_m3b`.
+- **VERIFIED (live):**
+  - `await-game` exit 0 after 44.5 s. `launch-to-world-pad.json` exit 0, all six steps `ok`, from the
+    title to the world in 1 min 50 s, **with nobody touching**.
+  - `prepare` (the stance by a sprint, 2.43×), `kilt-motion` (moved 3.41) and `quit` (3.5 s): all
+    exit 0 on the same GRB.
+  - So every step of the unattended run has now run live, in two goes with one go between them. Only
+    M5, the orchestrator that runs them as one command, is left.
+  - Character select's first frames are busy: two spinners mid-screen and no operator model. In the
+    record that lasts 3.7 s.
+- **INFERRED:** GRB ignores a click while character select is busy. Loading came 37 s after
+  character select showed, past the first attempt's 30 s timeout; after the 08:05 click it came within
+  10 s. The first click went out ~3 s in.
+- **FIXED (offline):**
+  - The character step waits 5 s, then makes up to 4 clicks, 17 s apart, each gated as before.
+  - It takes the connecting dialog as arrival, and `load-world` expects connecting or loading.
+  - A path step's JSON now carries `attempts`, `sent_s` and `at_s`.
+  - The record replay models the busy start and a click that goes through connecting.
+
+**Then (offline): the hem metric calibrated on a real vanilla burst** (notes §4.4). The operator wears
+the Tactical Kilt, so the day's pad runs are vanilla kilt bursts. Only the 08:28 one (after M3b) shows
+her standing with the whole kilt in view; 08:08's camera sat too close, and the 2026-12-03 runs have her
+kneeling. Baseline: ROI from the waist to the feet, `stand` and `settle2`, saved under
+`D:\GRB_Backups\harness-runs\hem-baselines\`.
+- **VERIFIED (offline, real frames):**
+  - The burst against itself: `hangs`, both halves; drop 1.71 (p10–p90 1.52–1.87).
+  - The same frames with the hem painted ~13 %, ~26 %, ~47 % shorter: `unclear`, `rides_up`,
+    `rides_up`. No confident `hangs` on a hem that rose.
+  - Another session in fog: `unclear`. A baseline holds for its own place and light.
+  - Crouched bursts: `rides_up`, the same direction as layer 3's crouch reading.
+- **FOUND, and fixed:**
+  - GRB's camera still moves in `stop` and early `settle`, so the hem's place in the frame swings from
+    0.42 to 0.98 of the ROI. Those phases are no longer static by default.
+  - The backpack is the kilt's colour: the ROI starts at the waist.
+  - With the camera pulled in, the torso read as a hanging kilt: a confident `hangs` for the wrong
+    reason. Now a `hangs` needs the kilt's top seen inside the ROI, else `indeterminate`.
+  - Selftest 35 + 1 skip.
+- **NOT YET:** a real ride. Only the modded run can show one.
+
+**Then (offline): a second reader's review of the guard and the click, and the fixes** (notes §3.3).
+A read-only reviewer, briefed by the hub, found no blockers and confirmed the gates, the release path,
+and that Delete is unreachable.
+- **FIXED (should-fix):**
+  - The click's window check now runs after the screen gate, right before the down, together with a
+    check that the pointer is still within 2 px of where it landed. Before, a toast that appeared
+    during the gate's look could have taken the click.
+  - Before any click, the guard must have seen our own pointer move. The heartbeat's slack let a deaf
+    mouse hook (1 sent, 0 seen) pass before the first click.
+- **FIXED (nits):** the heartbeat's slack stops at 3 events. `path_check` refuses bad step numbers,
+  which the run used to read only after the pad was plugged.
+- **VERIFIED (offline):** selftest 37 + 1 skip, with the new cases.

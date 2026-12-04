@@ -1,0 +1,239 @@
+"""Replay the launch paths against a fake GRB made of a `record`'s frames: no game, no pad, no input.
+
+    python tools/paths/replay_record.py --record <run dir>/record
+
+The fake game plays the 2026-12-04 04:28 record's screens in launch order (notes §3.3): boot (00016-00021),
+the title (00022-00089) until pad A goes down, the connecting dialog (00090-00118), the title coming back
+(00119-00122), loading (00123-00140), character select until a click lands on the card, loading
+(00209-00256), the world (00257-00263). Character select shows its hover frames (00205-00208, the popup
+beside the card) while the fake pointer is on the card, and the plain ones (00141-00200, 00204) otherwise.
+Live, GRB never shows that popup for our pointer (notes §3.3); here it stands in for a real mouse resting on
+the card, which the path must still read as character select. 00201-00203 are left out (the maintainer's
+cursor rested on a menu label there, which the labels read as unknown). It advances one recorded frame per
+grab. The real run_path, path JSONs and reference screens are used; the timeouts are scaled down. A stand-in
+pad records every report; stand-ins for Keys.point_at and Keys.click_at move the fake pointer, and a click
+goes past the same gate a real click does. Cases:
+
+  happy             A at the title, one click on the card at character select, the world
+  a_lost            the first A is ignored: A again, from the title only
+  busy              character select starts busy (its spinners, 00141-00151, for the first 12 grabs) and
+                    ignores clicks meanwhile, as GRB did in M3b: a second click lands
+  click_connecting  a click that lands shows the connecting dialog before loading (seen live at 08:05)
+  click_lost        the first click is ignored: one more click, from character select only
+  click_dead        clicks never land: four clicks, then the run stops (did_not_arrive)
+  pointer_ignored   the pointer doesn't reach the card (GRB not following it): four clicks that land elsewhere,
+                    then the run stops
+  late_loading      started during the first loading: no A, one click
+  at_charselect     started at character select: one click
+  in_world          started in the world: nothing sent
+  unknown_menu      an unknown screen where character select should be: the run stops, nothing clicked
+  m3a               launch-to-charselect-pad.json: A, then it stops at character select, nothing clicked
+
+Exit 0 when every case behaves, 1 otherwise. stdlib only; reads PNGs, writes nothing. Memory is capped at
+1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB). ~5.5 min. The fake's pace is
+one frame per grab, so a loaded machine slows it; the timeouts are scaled by 0.1 to leave room."""
+import argparse
+import glob
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import grb_drive as gd  # noqa: E402
+
+SEGMENTS = [("boot", 16, 21), ("title", 22, 89), ("connecting", 90, 118), ("title_back", 119, 122),
+            ("loading1", 123, 140), ("charselect", 141, 200), ("hover", 204, 208), ("loading2", 209, 256),
+            ("world", 257, 263)]
+SKIP = {201, 202, 203}
+PLAIN, HOVER = list(range(141, 201)) + [204], [205, 206, 207, 208]
+NEXT = {"boot": "title", "connecting": "title_back", "title_back": "loading1", "loading1": "charselect",
+        "connecting2": "loading2", "loading2": "world"}
+LOOPS = ("title", "charselect", "world", "grey")
+CARD = (0.06, 0.10, 0.33, 0.22)                     # the character card, fractions of the window (x0, y0, x1, y1)
+BUSY, BUSY_GRABS = list(range(141, 152)), 12        # character select's first frames: spinners, no operator model
+
+
+class FakeGRB:
+    def __init__(self, frames, start="boot", ignore_a=0, ignore_click=0, unknown_menu=False, follows=True,
+                 busy=False, connect_after_click=False):
+        self.cache = frames
+        self.seq = {n: [i for i in range(a, b + 1) if i not in SKIP] for n, a, b in SEGMENTS}
+        self.seq["connecting2"] = self.seq["connecting"]
+        self.state, self.n = start, 0
+        self.ignore_a, self.ignore_click, self.unknown_menu = ignore_a, ignore_click, unknown_menu
+        self.follows, self.pointer = follows, None          # where GRB thinks the pointer is
+        self.busy, self.connect_after_click, self.cs_grabs = busy, connect_after_click, 0
+        self.grey = None
+
+    def is_busy(self):
+        return self.busy and self.state == "charselect" and self.cs_grabs <= BUSY_GRABS
+
+    def on_card(self):
+        return self.pointer is not None and CARD[0] <= self.pointer[0] <= CARD[2] and \
+            CARD[1] <= self.pointer[1] <= CARD[3]
+
+    def point(self, fx, fy):
+        if self.follows:
+            self.pointer = (fx, fy)
+
+    def frame(self, i):
+        return self.cache[i]
+
+    def _go(self, state):
+        if state == "charselect" and self.unknown_menu:
+            state = "grey"
+        self.state, self.n = state, 0
+
+    def press(self, buttons):
+        if "A" in buttons and self.state == "title":
+            if self.ignore_a:
+                self.ignore_a -= 1
+                return
+            self._go("connecting")
+
+    def click(self, fx, fy):
+        self.point(fx, fy)                                  # the click lands where GRB's pointer is
+        if self.state == "charselect" and self.on_card() and not self.is_busy():
+            if self.ignore_click:
+                self.ignore_click -= 1
+                return
+            self._go("connecting2" if self.connect_after_click else "loading2")
+
+    def grab(self):
+        if self.state == "grey":
+            if self.grey is None:
+                w = self.frame(141)
+                self.grey = gd.Frame(w.w, w.h, bytes([60, 60, 60, 255]) * (w.w * w.h))
+            return self.grey
+        if self.state == "charselect":
+            self.cs_grabs += 1
+            if self.is_busy():
+                return self.frame(BUSY[min(self.cs_grabs, len(BUSY)) - 1])
+        seq = (HOVER if self.on_card() else PLAIN) if self.state == "charselect" else self.seq[self.state]
+        f = self.frame(seq[self.n % len(seq)])
+        self.n += 1
+        if self.state not in LOOPS and self.n >= len(seq):
+            self._go(NEXT[self.state])
+        return f
+
+
+class PadStub:
+    """Records every report; the game sees a press only on a button's down-edge, as a real game does."""
+
+    def __init__(self, game):
+        self.game, self.sent, self.down = game, [], set()
+
+    def send(self, **kw):
+        self.sent.append(kw)
+        now = set(kw.get("buttons", []))
+        new = sorted(now - self.down)
+        self.down = now
+        if new:
+            self.game.press(new)
+
+
+class ReplayKeys(gd.Keys):
+    """Keys whose click_at goes past the gate as a real click does (Keys._press), then tells the fake game."""
+
+    def __init__(self, game):
+        super().__init__(None, None, dry=False, deadline_s=300)
+        self.game, self.clicks, self.points = game, [], []
+
+    def point_at(self, fx, fy):
+        self.check()
+        self.points.append((fx, fy))
+        self.game.point(fx, fy)
+        return fx, fy
+
+    def click_at(self, fx, fy):
+        self.point_at(fx, fy)
+        if self.gate is not None:
+            self.gate({"buttons": ["l"]})
+        self.check()
+        self.clicks.append((fx, fy))
+        self.game.click(fx, fy)
+
+
+def scaled(path, k=0.1):
+    p = json.loads(json.dumps(path))
+    for st in p["steps"]:
+        for key, floor in (("settle_s", 5.0), ("timeout_s", 5.0)):
+            if key in st:
+                st[key] = max(floor, st[key] * k)
+    return p
+
+
+def case(path, refs, frames, **kw):
+    game = FakeGRB(frames, **kw)
+    keys = ReplayKeys(game)
+    keys.pad = PadStub(game)
+    log, err = [], None
+    try:
+        gd.run_path(scaled(path), refs, game.grab, keys, log=log, poll_s=0.05)
+    except gd.Abort as e:
+        err = e.kind
+    finally:
+        keys.release_all(final=True)
+    sent = keys.pad.sent
+    runs = [x for i, x in enumerate(sent) if i == 0 or x != sent[i - 1]]
+    return {"abort": err, "steps": [(s["step"], s["result"]) for s in log], "pad": runs, "clicks": len(keys.clicks),
+            "pad_out": keys.pad_out}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--record", required=True, help="the record folder (with frames/)")
+    a = ap.parse_args()
+    gd.memory_cap(1500)
+    world = json.load(open(os.path.join(HERE, "launch-to-world-pad.json"), encoding="utf-8"))
+    m3a = json.load(open(os.path.join(HERE, "launch-to-charselect-pad.json"), encoding="utf-8"))
+    refs = gd.refs_load(os.path.join(HERE, world["refs"]))
+    gd.path_check(world, refs, "pad")
+    gd.path_check(m3a, refs, "pad")
+    fd = os.path.join(a.record, "frames")
+    frames = {}                                    # decoded once, before any clock runs
+    for _n, lo, hi in SEGMENTS:
+        for i in range(lo, hi + 1):
+            hits = glob.glob(os.path.join(fd, f"{i:05d}_*_grb.png"))
+            if len(hits) != 1:
+                sys.exit(f"frame {i:05d} not found once in {fd}")
+            frames[i] = gd.png_read(hits[0])
+    A, N = {"buttons": ["A"]}, {}
+    ok_all = [("pass-title", "ok"), ("connect", "ok"), ("load", "ok"), ("character", "ok"), ("load-world", "ok"),
+              ("settle", "ok")]
+    want = {
+        "happy": (world, {}, None, ok_all, [A, N], 1),
+        "a_lost": (world, {"ignore_a": 1}, None, ok_all, [A, N, A, N], 1),
+        "busy": (world, {"busy": True}, None, ok_all, [A, N], 2),
+        "click_connecting": (world, {"connect_after_click": True}, None, ok_all, [A, N], 1),
+        "click_lost": (world, {"ignore_click": 1}, None, ok_all, [A, N], 2),
+        "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 4),
+        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 4),
+        "late_loading": (world, {"start": "loading1"}, None,
+                         [("pass-title", "already there"), ("connect", "already there"), ("load", "ok"),
+                          ("character", "ok"), ("load-world", "ok"), ("settle", "ok")], [], 1),
+        "at_charselect": (world, {"start": "charselect"}, None,
+                          [("pass-title", "already there"), ("connect", "already there"), ("load", "already there"),
+                           ("character", "ok"), ("load-world", "ok"), ("settle", "ok")], [], 1),
+        "in_world": (world, {"start": "world"}, None,
+                     [("pass-title", "already there"), ("connect", "already there"), ("load", "already there"),
+                      ("character", "already there"), ("load-world", "already there"), ("settle", "ok")], [], 0),
+        "unknown_menu": (world, {"unknown_menu": True}, "did_not_arrive", None, [A, N], 0),
+        "m3a": (m3a, {}, None, [("pass-title", "ok"), ("connect", "ok"), ("load", "ok"), ("at-character", "ok")],
+                [A, N], 0),
+    }
+    bad = 0
+    for name, (path, kw, abort, steps, pad, clicks) in want.items():
+        r = case(path, refs, frames, **kw)
+        good = (r["abort"] == abort and (steps is None or r["steps"] == steps) and r["pad"] == pad
+                and r["clicks"] == clicks and not r["pad_out"]
+                and not any("B" in s.get("buttons", []) for s in r["pad"]))
+        bad += not good
+        print(json.dumps(dict(r, case=name, ok=good)), flush=True)
+    print(json.dumps({"cases": len(want), "failed": bad}))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

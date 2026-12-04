@@ -1,0 +1,71 @@
+{
+ "name": "launch-to-charselect-pad",
+ "about": "A capture path (notes §3.3): launch-to-world-pad's first steps, then it stops AT character select with nothing pressed there, after 3 s of frames (seen_*.png). The maintainer finishes by hand.",
+ "refs": "grb-launch-screens.json",
+ "steps": [
+  {
+   "id": "pass-title",
+   "expect": [
+    "title"
+   ],
+   "settle_s": 180,
+   "send": "wait:1000 pad:A:150",
+   "until": [
+    "connecting",
+    "loading",
+    "charsel",
+    "world"
+   ],
+   "timeout_s": 30,
+   "retries": 2
+  },
+  {
+   "id": "connect",
+   "expect": [
+    "connecting"
+   ],
+   "send": "wait:500",
+   "until": [
+    "loading",
+    "charsel",
+    "world"
+   ],
+   "timeout_s": 120
+  },
+  {
+   "id": "load",
+   "expect": [
+    "loading"
+   ],
+   "send": "wait:1000",
+   "until": [
+    "charsel",
+    "world"
+   ],
+   "timeout_s": 300,
+   "stable": 2
+  },
+  {
+   "id": "at-character",
+   "expect": [
+    "charsel"
+   ],
+   "send": "wait:3000",
+   "until": [
+    "charsel"
+   ],
+   "timeout_s": 10,
+   "stable": 3,
+   "note": "nothing pressed: character select stays as GRB shows it, for its frames"
+  }
+ ],
+ "groups": {
+  "charsel": [
+   "charselect",
+   "charselect_hover"
+  ]
+ },
+ "refines": {
+  "charselect_hover": "charselect"
+ }
+}
