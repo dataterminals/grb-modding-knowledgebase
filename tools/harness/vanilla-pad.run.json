@@ -24,12 +24,12 @@
    "args": [
     "probe"
    ],
-   "note": "Layer 2's pad tool: opens the ViGEm bus and checks its version, plugs nothing (exit 0; 3 no bus). With probe's GRB-closed guard and the Steam Input check (probe reads the logged-in account's localconfig.vdf, read-only), these are the run's preconditions; none is ever changed here."
+   "note": "Layer 2's pad tool: opens the ViGEm bus and checks its version, plugs nothing (exit 0; 3 no bus). That is all it checks. GRB closed and Steam Input off for GRB are layer 1's probe (the first pre-flight step; Steam Input from the logged-in account's localconfig.vdf, read-only), and the orchestrator also stops the run if Steam isn't running: started by the launch itself, Steam and GRB would sit in layer 1's process tree. None of these is ever changed here."
   }
  ],
  "launch": "steam",
  "until": "world",
- "watch_minutes": 20,
+ "watch_minutes": 30,
  "to_world": {
   "await": {
    "tool": "grb_drive.py",
@@ -38,7 +38,7 @@
     "--max-s",
     "300"
    ],
-   "note": "Read-only: watches Ubisoft Connect and GRB's windows from before the launch until GRB's main window is up (pid, hwnd). It leaves out windows already open when it starts, so the orchestrator starts it first and launches only after its 'waiting up to' line. Stops (exit 1): connect_screen (a sign-in, terms, an update: a person decides), connect_stuck, did_not_arrive. Live 3 times, exit 0 (38.5-69.5 s)."
+   "note": "Read-only: watches Ubisoft Connect and GRB's windows from before the launch until GRB's main window is up (pid, hwnd). It leaves out windows already open when it starts, so the orchestrator starts it first and launches only after its 'waiting up to' line. Stops (exit 1): connect_screen (a sign-in, terms, an update: a person decides), connect_stuck, did_not_arrive. Live 3 times, exit 0 (38.5-69.5 s). The orchestrator launches only after await-game's 'for GRB's main window' line, and only while await-game still runs."
   },
   "path": {
    "tool": "grb_drive.py",
@@ -50,10 +50,12 @@
     "pad",
     "--take-focus",
     "--wait-focus",
-    "60"
+    "60",
+    "--deadline-s",
+    "600"
    ],
    "bound": 660,
-   "note": "Title to world: pad A at the title, then at character select one left click on the character card, gated on character select and on GRB's window being under the point; up to 4 clicks 17 s apart while its busy spinners show (3abfccf; the 5 s wait and retries are not yet proven live). Its screen classifier is the authority for the world: layer 1's read volume can't tell character select (~1.6 GB) from the world without the HUD minimap. Stops (exit 1): unknown_screen, stop_screen, screen_changed, did_not_arrive, click_blocked, real_input. Live end to end once (M3b, 2026-12-04 08:22-08:24, exit 0)."
+   "note": "--deadline-s 600 under its 660 s bound (layer 2's advice): its own step budget, the default deadline, is 1083 s worst case (1143 s with the 60 s grace, grb_drive.py at 7ad4203), so without it a stuck load would be killed by the orchestrator instead of stopping itself with its JSON. M3b took about 110 s. Title to world: pad A at the title, then at character select one left click on the character card, gated on character select and on GRB's window being under the point; up to 4 clicks 17 s apart while its busy spinners show (3abfccf; the 5 s wait and retries are not yet proven live). Its screen classifier is the authority for the world: layer 1's read volume can't tell character select (~1.6 GB) from the world without the HUD minimap. Stops (exit 1): unknown_screen, stop_screen, screen_changed, did_not_arrive, click_blocked, real_input. Live end to end once (M3b, 2026-12-04 08:22-08:24, exit 0)."
   }
  },
  "in_world": {
@@ -65,10 +67,12 @@
     "prepare",
     "--input",
     "pad",
-    "--take-focus"
+    "--take-focus",
+    "--deadline-s",
+    "100"
    ],
    "bound": 120,
-   "note": "A known start before anything is measured: in the world, HUD on, light read (night flagged), the pad acting, camera behind, standing (a held sprint, checked on the minimap). ~25-60 s. If it stops (not_in_world, stance_unclear, did_not_arrive, real_input), nothing is driven or measured: quit, then the take-out; the run is unjudged."
+   "note": "A known start before anything is measured: in the world, HUD on, light read (night flagged), the pad acting, camera behind, standing (a held sprint, checked on the minimap). ~25-60 s. If it stops (not_in_world, stance_unclear, did_not_arrive, real_input), nothing is driven or measured: quit, then the take-out; the run is unjudged. --deadline-s 100 under its 120 s bound, so it stops itself, neutral and unplugged, with its JSON (kilt-motion took 69 s wall time in M4, most of it writing frames)."
   },
   "probe": {
    "tool": "grb_memprobe.py",
@@ -91,10 +95,12 @@
     "kilt-motion",
     "--input",
     "pad",
-    "--take-focus"
+    "--take-focus",
+    "--deadline-s",
+    "100"
    ],
    "bound": 120,
-   "note": "kilt-motion on the pad (stand, walk, stop, sprint, settle, turn, settle2; ~17 s), taking focus itself. Live after prepare twice (M4, exit 0, moved 3.41 and 8.21). A drive that aborts keeps the phases it reached; the probe, read-only, runs out its seconds."
+   "note": "kilt-motion on the pad (stand, walk, stop, sprint, settle, turn, settle2; ~17 s), taking focus itself. Live after prepare twice (M4, exit 0, moved 3.41 and 8.21). A drive that aborts keeps the phases it reached; the probe, read-only, runs out its seconds. --deadline-s 100 under its 120 s bound, so it stops itself, neutral and unplugged, with its JSON (kilt-motion took 69 s wall time in M4, most of it writing frames)."
   }
  },
  "end": {
@@ -133,7 +139,7 @@
     "hangs": "hangs-normally",
     "rides_up": "rides-up"
    },
-   "note": "Layer 2's camera metric: shown, never promoted. Its first vanilla baseline (2026-12-04 08:28, standing, daylight; layer 2's notes 4.4) is valid only for its own place and light, so the drive runs without --baseline."
+   "note": "Layer 2's camera metric: shown, never promoted. kilt-motion runs without --baseline, so its metric.verdict is null on purpose and the report says 'no cross-check (no --baseline given)'. Its first vanilla baseline (2026-12-04 08:28, standing, daylight; layer 2's notes 4.4) holds for its own place and light, and layer 2 found settle2 junk for the camera (it never came back behind her after the turn); a cross-check that disagreed would still change the verdict's wording, so it stays off."
   },
   "segments": {
    "from": "grb_drive.py",

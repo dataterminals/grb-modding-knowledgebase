@@ -10707,9 +10707,97 @@ it owns it". Built offline on `test-harness` from `177c553`; nothing launched.
 - **Only `UseSteamControllerConfig "0"` is taken as off.** Which other values mean what isn't
   documented by Steam, so the check fails closed on them.
 
+### A second reader's review of `09a80bd`, and the fixes (2026-12-04)
+A read-only reviewer had the code and the rules, not our conclusions. It found eight problems; each
+was confirmed by reading the code, and the path's budget by grb_drive's own formula. All are fixed,
+each with a selftest scenario:
+1. **The take-out could race a launch still in flight.**
+   - `await-game` could end during the 2 s settle, and the launch still went ahead.
+   - After a failed `await-game`, the stop file cut layer 1's launch verdict short. Its `stopped`
+     with no game alive then let the gate skip its settle.
+   - **Now:** the launch happens only while `await-game` runs. After a failure, layer 1 gets up to
+     180 s for its own verdict. A watch we stopped with no game alive makes the gate wait. A layer-2
+     outcome stays the outcome.
+2. **An error mid-route left the background launch watch running,** armed with `--kill-on-hang`,
+   for up to 20 min. **Now:** the error and Ctrl+C paths end it (stop file, then PID), sweep twice,
+   and the gate waits.
+3. **A `/T` kill of layer 1's watch could reach GRB:** with `--launch exe`, or a Steam that the
+   launch itself started. **Now:** `to_world` is Steam-only, Steam must be running at pre-flight,
+   and layer 1's watches are never killed with `/T` on any path.
+4. **The path's bound (660 s) was under its own budget:** 1,083 s of steps, a 1,143 s input
+   deadline. **Now:** the path gets `--deadline-s 600` under its 660 s bound, so it stops itself
+   with its JSON. That was layer 2's advice, of the reviewer's two options. `prepare` and
+   `kilt-motion` stop themselves at 100 s of their 120 s bounds. `load_spec` refuses a
+   `--deadline-s` at or over a step's bound. The launch watch runs 30 min.
+5. **Layer 1 could kill a healthy GRB waiting at character select as a `boot-timeout`.** The route
+   presses A before the title settles, so the phase stays `boot` up to ~1.6 GB, under the raised
+   2,560 MB. **Now:** `boot-timeout` only under `--select-min-mb`, and `boot` can go straight to
+   `select?`.
+6. **The path still ran after a hang whose kill failed.** **Now:** a hang or crash layer 1 saw stops
+   `await-game` and skips the path.
+7. **A Steam Input read that raised could take the take-out gate's probe down** (exit 4, so
+   test-still-in). **Now:** the probe catches any error there and reports `off: null`.
+8. **Minor:** our own stop of `await-game` showed as a layer-2 abort with no kind. And `load_spec`
+   didn't require `pins` and `steam_input` on a `to_world` spec. Both fixed.
+
+Its list of what checked out fine:
+- the verdict's tool lookups;
+- Ctrl+C on the other paths;
+- every alive path ending test-still-in;
+- `putin: false` writing nothing;
+- the Steam Input read;
+- the pins refusal.
+
+**Layer 2's own review of the wiring** (relayed by the hub): it matches their interface. Two nits
+were folded in:
+- the deadlines above;
+- `vanilla-pad`'s pre-flight note, which credited the pad probe with layer 1's checks (GRB closed,
+  Steam Input).
+
+**After the fixes** (rebased onto main `4834176`): the orchestrator's selftest is 446, three runs in
+a row. A fake ordering race in the selftest was steadied: the fake `await-game` now holds 1 s.
+Layer 1's `--no-windows` was 80 before the done run began, and is not rerun while a window is live:
+its `probe` check, which opens GRB's process, now skips itself when GRB is running. Layer 1's new
+stand-in (`click-select`, a click-through waiting at character select past `--boot-timeout`) needs a
+full window round.
+
+### The done run (2026-12-04, 09:21; the hub's report, and the run's `report.json`)
+- **`vanilla-pad` ran unattended from main `4834176`** (M5 without the follow-up), on the
+  maintainer's "Go, done run".
+  - It completed, with 12 of 12 steps at exit 0, and the install was untouched; end checks passed.
+  - Verdict `hangs-normally`: the standing median over `stand` and `settle2` is **0.9469**, n 49.
+    That's the first scripted vanilla baseline for STEP 1's rules.
+- **Layer 1's trail:**
+  - `boot` (+32.5 s); `menu?` at +98.3 s, which was character select (1,606.3 MB, settled straight
+    from `boot`); `loading` (+100.8 s); `world` by the HUD minimap (+122.7 s, 3,156.6 MB).
+  - The boot-timeout risk didn't bite: reads settled at character select, so `menu?` fired.
+  - With the follow-up's rule, the same reads give `select?`, since the boot → `select?` rule comes
+    before boot → `menu?`.
+- **`probe_not_ready`:** no ready file within 60 s; the drive started at +60.1 s. The standing
+  median still had 49 samples. Layer 3 is looking.
+- **The cross-check:** `grb_drive.py`'s `metric` was `{"verdict": null, "why": "no --baseline given:
+  …"}`, null on purpose. The report said "has no metric.verdict". It now says "no cross-check (…)",
+  from the tool's own `why`.
+  - `--baseline` stays off. Layer 2 found `settle2` junk for the camera (it never came back behind
+    her after the turn). The baseline holds for its own place and light, and a disagreeing
+    cross-check would still change the verdict's wording.
+
+### The follow-up's window rounds (2026-12-04, after the hub's all-clear)
+- **The first full layer 1 round (09:33) failed two checks:**
+  - **`select-world`, a real flaw.** The shortcut to the world also ran from `select?`. At the first
+    tick of the second load, the 20-s window was still mostly idle at character select, so the reads
+    read as eased while the total crossed the threshold. That gave a `world?` the `loading` phase's
+    own settle guard would have stopped. At real scale the threshold sits 954 MB above character
+    select, so it can't happen there; the stand-in's 10 MB gap exposed it. **Now:** the shortcut runs
+    only from `boot`, `menu?` and `menu`.
+  - **`boot-hang`,** the old test against the new rule: its 40–400 MB band held the reads. It now
+    runs with an empty band, like `load-hang`.
+- **Then:** the full round passed 116/116 twice (09:36, 09:37), `--no-windows` 80, and the
+  orchestrator 447.
+
 ### Not yet run live
-- The route as one command. Each step ran live on 2026-12-04, in two goes; the character step's 5 s
-  wait and retries (`3abfccf`) haven't.
+- The character step's 5 s wait and retries (`3abfccf`): the done run's character select took one
+  click. The follow-up's own rules (`a39035a` and after) haven't run live.
 
 ### Files
 - `tools/grb_harness.py`, `tools/grb_launch_watch.py`, `tools/harness/s1a-pad.run.json`,

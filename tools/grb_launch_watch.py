@@ -40,8 +40,8 @@ PHASES (furthest one reached is the outcome's headline)
   reads fall under --world-settle-mb per --settle-secs (25 MB per 20 s; S1a on 2026-12-03 read
   9-12 MB per 20 s standing in the world, against ~1700 MB per 20 s during the load; inferred
   from that one run). Under --world-min-mb only --settle-mb counts ("loading-settled?").
-  The same edge applies from "boot", "menu?", "menu" and "loading-settled?" with the engine
-  window up: a maintainer who clicks through the title and the menu before reads settle goes
+  The same edge applies from "boot", "menu?" and "menu" with the engine window up (from
+  "select?" and "loading-settled?", resumed reads go through "loading" first): a maintainer who clicks through the title and the menu before reads settle goes
   from "boot" straight to the world (S1, 2026-12-04: still "boot" at 3,248 MB, in the world).
   The JSON's world_signal says what made it "world?" or "world": minimap, settle, stream,
   load-timeout or boot-timeout (below), attached (a --pid past the world threshold) or ref;
@@ -53,9 +53,12 @@ HANG RULES (each one is a reason in the report; only --kill-on-hang acts on them
   frozen           the picture has not changed and nothing was read for N s (not while minimized)
   stall-on-ref     settled on a screen that matches a "loading" reference for N s
   boot-timeout     never settled N s after the process started, and the read total is still
-                   under --world-min-mb. Past it, an engine window that answers is taken as
-                   "world?" (world_signal boot-timeout) and never killed; a hung one is left to
-                   not-responding. (S1 on 2026-12-04 would have been killed in the world.)
+                   under --select-min-mb. Past it, a click-through is at character select
+                   (select?, when reads ease there) or in the world: past --world-min-mb, an
+                   engine window that answers is taken as "world?" (world_signal boot-timeout).
+                   Neither is ever killed; a hung window is left to not-responding. (S1 on
+                   2026-12-04 would have been killed in the world; the unattended route waits at
+                   character select, ~1.6 GB, with the phase still boot.)
   load-timeout     reads resumed after the menu (a save load) and never settled within N s, and
                    the read total is still under --world-min-mb. Past it, a window that answers
                    is taken as "world?" (world_signal load-timeout) and never killed; a hung one
@@ -809,7 +812,7 @@ def steam_account(steam):
                 v = int(winreg.QueryValueEx(k, "ActiveUser")[0] or 0)
             if v:
                 return v, "the running Steam client's active user"
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             pass
     try:
         with open(os.path.join(steam, "config", "loginusers.vdf"), encoding="utf-8", errors="replace") as f:
@@ -1533,7 +1536,10 @@ class Watch:
                     self.set_phase(t, "splash")
                 if has_engine and PHASE_RANK.get(self.phase, 0) < PHASE_RANK["boot"]:
                     self.set_phase(t, "boot", f"engine window after {age:.1f} s")
-                skipped = self.phase in ("boot", "menu?", "menu", "loading-settled?", "select?")
+                # not from select? or loading-settled?: reads resuming there go through "loading",
+                # whose settle guard keeps a 20-s window that is still mostly idle at the load's first
+                # tick from reading as eased (the window round of 2026-12-04 09:33 caught it)
+                skipped = self.phase in ("boot", "menu?", "menu")
                 if skipped and has_engine and read_total >= a.world_min_read and prog is not None \
                         and prog < a.world_settle_bytes:
                     # past the world threshold without a "loading" phase: the maintainer clicked through
@@ -1544,6 +1550,13 @@ class Watch:
                     self.set_phase(t, "world?", f"reads eased to {mb(prog)} MB per {a.settle_secs:g} s at "
                                                 f"{mb(read_total)} MB, past the world threshold, straight from "
                                                 f"{self.phase} (no menu settle and load seen: a fast click-through)")
+                elif self.phase == "boot" and has_engine and prog is not None and prog < a.world_settle_bytes \
+                        and a.select_min_read <= read_total < a.world_min_read:
+                    self.settle_read = read_total
+                    self.set_phase(t, "select?", f"reads {'settled' if prog < a.settle_bytes else 'eased'} at "
+                                                 f"{mb(read_total)} MB straight from boot (no menu settle seen: a "
+                                                 f"click-through), past --select-min-mb: character select, by "
+                                                 f"read volume")
                 elif self.phase == "boot" and read_total >= a.boot_min_read and prog is not None and prog < a.settle_bytes:
                     self.settle_read = read_total
                     self.set_phase(t, "menu?", f"reads settled at {mb(read_total)} MB")
@@ -1646,13 +1659,14 @@ class Watch:
                         and now - self.start - (self.phase_at.get(self.phase) or 0) >= a.stall:
                     reason = ("stall-on-ref", f"settled on a 'loading' screen for {a.stall:.0f} s at {mb(read_total)} MB")
                 elif PHASE_RANK.get(self.phase, 0) <= PHASE_RANK["boot"] and start_age > a.boot_timeout \
-                        and read_total < a.world_min_read:
-                    # past the world threshold a long "boot" is a click-through into the world: taken as
-                    # world? above, or, hung, left to not-responding (S1, 2026-12-04, would have been
-                    # killed in the world at 300 s)
+                        and read_total < a.select_min_read:
+                    # past --select-min-mb a long "boot" is a click-through: character select (select?)
+                    # or the world (world? above); hung, it is left to not-responding (S1, 2026-12-04,
+                    # would have been killed in the world at 300 s; the unattended route sits at character
+                    # select ~1.6 GB with the phase still boot)
                     reason = ("boot-timeout", f"not settled {start_age:.0f} s after the process "
                               f"{'was attached' if getattr(tp, 'late', False) else 'started'} "
-                              f"(read {mb(read_total)} MB, under the world threshold)")
+                              f"(read {mb(read_total)} MB, under --select-min-mb)")
                 elif self.phase == "loading" and now - self.loading_since > a.load_timeout \
                         and read_total < a.world_min_read:
                     # past the world threshold a long load is taken as the world above (or, hung,
@@ -2049,10 +2063,15 @@ def cmd_probe(a, out):
         say(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(mt))} {size:>10,} B  {scrub(f)}")
     grb = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["grb"]})
     atk = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["atk"]})
-    si = steam_input_state()
+    try:
+        si = steam_input_state()
+    except Exception as e:            # informational: the take-out gate's probe must never fail on it
+        si = {"app": str(STEAM_APPID), "off": None, "game": None, "xbox_global": None, "account_from": None,
+              "why": f"the Steam Input read failed ({type(e).__name__})"}
     say(f"steam input      for GRB: {'off' if si['off'] else 'ON' if si['off'] is False else 'unknown'} ({si['why']})")
+    steam_pids = sorted(p for p, _, e in procs if e.lower() == "steam.exe")
     out.update({"install": install, "build": {"ok": bool(bs and bs.encode().startswith(BUILD_PREFIX)), "found": bs},
-                "running": {"grb": grb, "atk": atk}, "pid": grb[0] if len(grb) == 1 else None,
+                "running": {"grb": grb, "atk": atk, "steam": steam_pids}, "pid": grb[0] if len(grb) == 1 else None,
                 "steam_input": si})
     return EXIT_OK                    # informational: a missing install is install null, build.ok false
 
@@ -2205,7 +2224,7 @@ def cli_selftest(a, out):
 # =========================================================================== the stand-in game (selftest)
 
 FAKE_SLOTS = ("menu", "world", "splash-hang", "not-responding", "frozen", "crash", "handoff", "stream",
-              "stream-heavy", "clickthrough", "clickthrough-heavy", "select")
+              "stream-heavy", "clickthrough", "clickthrough-heavy", "select", "clickselect")
 FAKE_MINIMAP = (0.8355, 0.7578, 0.130)      # grb_drive.MINIMAP: centre x, y (of w, h), the ring's radius (of h)
 
 
@@ -2413,6 +2432,10 @@ def fake_game(scenario, life=60.0):
             read_mb(40, 3.0)
             while time.time() < t_end:
                 read_mb(4, 1.0)                             # the world streams
+            return
+        if scenario == "clickselect":                   # A pressed before the title settled, then character select
+            read_mb(16, 1.0)                                # no settle since the boot: the phase is still boot
+            pump(life)                                      # waits there, reads settled
             return
         if scenario in ("clickthrough", "clickthrough-heavy"):   # no settle between the boot and the world
             read_mb(40, 1.5)
@@ -2916,6 +2939,23 @@ def selftest(no_windows=False):
             flat = json.dumps(got)
             ok(got["off"] is want and "424242" not in flat and fake_steam not in flat,
                f"steam_input_state: {what} (off {got['off']}); the JSON names no account id or path")
+        if guard_running("grb"):
+            # probe opens GRB's process and lists its windows: never during a live window
+            ok(True, "probe with a Steam Input read that raises: SKIPPED, GRB is running (a live window)")
+        else:
+            real_si = globals()["steam_input_state"]
+            try:
+                def _boom(*args, **kw):
+                    raise TypeError("a non-int ActiveUser")
+                globals()["steam_input_state"] = _boom
+                pout = {}
+                pcode = cmd_probe(_ns(install=None), pout)
+            finally:
+                globals()["steam_input_state"] = real_si
+            ok(pcode == EXIT_OK and (pout.get("steam_input") or {}).get("off") is None
+               and isinstance((pout.get("running") or {}).get("steam"), list),
+               "probe: a Steam Input read that raises leaves probe at exit 0 (off null), and running.steam lists "
+               "Steam's pids: the take-out gate's probe never fails on it")
         missing = steam_input_state(STEAM_APPID, steam=fake_steam, account=7)
         ok(missing["off"] is None and "could not be read" in missing["why"],
            "steam_input_state: an account with no localconfig.vdf -> can't tell")
@@ -2983,10 +3023,14 @@ def selftest(no_windows=False):
                 # S1, 2026-12-04: a click-through, the menu never settles, so no menu? and no loading
                 ("click-through", dict(game="clickthrough", until="world")),
                 ("click-heavy", dict(game="clickthrough-heavy", until="world", boot_timeout=8.0, kill_on_hang=True)),
-                ("boot-hang", dict(game="clickthrough-heavy", world_min_read=400 << 20, boot_timeout=8.0,
-                                   kill_on_hang=True)),
+                # select_min_read at world_min_read: no character-select band, so boot-timeout still applies
+                ("boot-hang", dict(game="clickthrough-heavy", world_min_read=400 << 20, select_min_read=400 << 20,
+                                   boot_timeout=8.0, kill_on_hang=True)),
                 # M3a, 2026-12-04: a settle at character select (~1.6 GB) is not the world
                 ("select-world", dict(game="select", until="world")),
+                # the second reader, 2026-12-04: the unattended route reaches character select still in boot
+                ("click-select", dict(game="clickselect", until="world", boot_timeout=6.0, kill_on_hang=True,
+                                      max_seconds=12.0)),
                 ("select-reads", dict(game="select", until="world", no_minimap=True))]
         results = {}
         threads = []
@@ -3073,6 +3117,11 @@ def selftest(no_windows=False):
            and (sr.get("last_sample", {}).get("read_mb") or 0) >= 60,
            f"select-reads: with --no-minimap, the settle under --world-min-mb is select?, not world?; the "
            f"second load makes it world? by stream ({show('select-reads')}; phases {pr})")
+        cs, csf = r["click-select"], jf["click-select"]
+        ok(cs["outcome"] == "timeout" and cs["furthest_phase"] == "select?" and "menu?" not in cs.get("phase_at_s", {})
+           and not cs.get("kill") and csf.get("alive") is True,
+           f"click-select: a click-through waiting at character select (boot -> select?, past --select-min-mb) "
+           f"outlives --boot-timeout and is never killed ({show('click-select')})")
         sb, sbf = r["select-band"], jf["select-band"]
         ok(sb["outcome"] == "timeout" and sb["furthest_phase"] == "select?" and not sb.get("kill")
            and sbf.get("alive") is True,
