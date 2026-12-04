@@ -1775,6 +1775,49 @@ integrator:
    `--take-focus`, and no cues.
 4. **The pin:** layer 2 at `3abfccf` or later, once merged.
 
+**A second reader's review before the merge (2026-12-04).** The hub had the guard and click code at the
+branch's tip read by a read-only reviewer. No blockers. It confirmed:
+- every attempt is re-gated;
+- Delete is unreachable;
+- no human event passes as ours;
+- an abort releases, neutralises and unplugs.
+
+Two should-fix findings, both fixed:
+1. **The click's window check wasn't the last thing before the down.** The order was: the move, 50 ms,
+   `WindowFromPoint`, then the gate (a grab and a classify, the slow part), then the down. The down
+   event carries no position. So a toast that appeared during the gate, or a nudge under the guard's
+   3-event threshold, could take or move the click.
+   - **Now:** inside the press, after the gate and right before the last `check()`, the pointer must
+     still be within 2 px of where its move landed, and GRB's window must be under it. Else
+     `click_blocked`, with nothing clicked or held.
+   - The 2 px allow for a game nudging its own cursor. They can't leave the ~430 px card.
+2. **The heartbeat couldn't catch a deaf mouse hook before the first click.** Its slack lets 1 sent and
+   0 seen pass.
+   - **Now:** before any click, the guard's count of our mouse events must pass where it stood before
+     the move, within 0.3 s. Else `guard_lost`.
+   - An older lone loss elsewhere in the run doesn't trip it.
+
+Two of the nits are taken too:
+- the heartbeat's slack stops at 3 events, however long the run;
+- `path_check` refuses bad step numbers (`settle_s`, `timeout_s`, `retries`, `stable`), which the run
+  used to read only after the pad was plugged.
+
+The rest are left as noted:
+- a retry 12 s after a landed click could click a busy character select again (GRB ignores a click
+  there, inferred from M3b);
+- the label-only character select gate under a dimming dialog (above);
+- another process sending our input mark would count as ours.
+
+> **Verified (offline):** selftest 37 passed, 1 skipped. New cases:
+> - 1 sent and 0 seen pass the heartbeat but stop the click;
+> - a pointer moved 6 px, or a window over the point, during the gate's look stops the down with
+>   nothing held, while 2 px passes;
+> - 996 seen of 1000 sent trips the capped slack;
+> - a string, a fractional `retries` and `stable` 0 are refused.
+>
+> The window checks themselves need a real desktop. They are reached through overridable
+> `_cursor()`/`_root_at()`, which the selftest stands in for.
+
 **Not covered yet:**
 - **Night.** `prepare` flags night, and `--need-day` stops on it. Setting the time of day would mean
   a bivouac menu path (deploy the bivouac, then change the time). That needs its own recording and

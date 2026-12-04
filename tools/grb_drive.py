@@ -154,9 +154,10 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
     W            tap (60 ms)            W:2000       hold 2 s
     LSHIFT+W:3000  chord, held 3 s      wait:500     pause
     mouse:dx,dy  relative move          lclick rclick  wheel:+1
-    click:fx,fy  move the pointer to a fraction of the client area (absolute), then left-click; right before
-                 the button goes down, the window under the point must be the target (else click_blocked)
-    point:fx,fy  move the pointer there, no button (a hover: GRB's character card shows its popup)
+    click:fx,fy  move the pointer to a fraction of the client area (absolute), then left-click. The guard must
+                 have seen that move (else guard_lost); right before the button goes down, after the screen
+                 gate, the pointer must still be there (2 px) and the target under it (else click_blocked)
+    point:fx,fy  move the pointer there, no button (a real mouse there shows GRB's card popup; ours doesn't)
     vk:ESC       a virtual-key-only tap (no scan code), for the A/B question
     #name        phase mark (frames.json labels each frame with the phase it fell in)
     pad:ls=0,32767:2000   (--input pad only) the left stick full forward for 2 s, then neutral;
@@ -263,6 +264,7 @@ PAD_REPEAT_MS = 16                   # a held pad segment resends its report thi
                                      # state stream (--pad-repeat-ms; 0 = one report per segment, as before)
 FRAME_BUDGET = 900 << 20             # bytes of frames held in memory before spilling to disk
 HEARTBEAT_SLACK = 100                # one unseen event in this many is a dropped event, not a deaf hook
+HEARTBEAT_SLACK_MAX = 3              # ...but never more than this many, however long the run
 HEARTBEAT_S = 0.5                    # our own events must come back through the guard's hooks within this
 QUIET_S = 0.5                        # no real input for this long (and this long after focus) before the first event
 IDLE_BEFORE_TAKE_S = 2.0             # don't pull GRB to the front if the keyboard/mouse was used this recently
@@ -1285,7 +1287,7 @@ class Keys:
             lost = []
             for dev, times, seen, on in (("keyboard", self._kb_times, g.ours_kb, True),
                                          ("mouse", self._ms_times, g.ours_ms, g.mouse)):
-                k = seen + max(1, len(times) // HEARTBEAT_SLACK)
+                k = seen + min(HEARTBEAT_SLACK_MAX, max(1, len(times) // HEARTBEAT_SLACK))
                 if on and k < len(times) and now - times[k] > HEARTBEAT_S:
                     lost.append(dev)
             if lost:
@@ -1338,7 +1340,7 @@ class Keys:
             inp.u.ki = KEYBDINPUT(0, sc, 0x0008 | flags, 0, MARK)
         return inp, "kb"
 
-    def _press(self, item, down, check=True):
+    def _press(self, item, down, check=True, spot=None):
         if down and self.gate is not None:
             self.gate({"buttons": [item[1]]})                         # a look at the screen before a press
         inp, dev = self._event(item, down)                            # built first: less time after the check
@@ -1347,6 +1349,8 @@ class Keys:
                 self.held.append(item)                                # recorded (and on disk) before it goes
                 _persist_held()                                       # out, and before the check, not between
             try:
+                if down and spot is not None:
+                    self._spot_ok(spot)                               # a click: after the gate's slow look
                 if down or check:
                     self.check()                                      # a down is never sent unchecked
             except BaseException:
@@ -1363,9 +1367,10 @@ class Keys:
         """One key event: a scan code (KEYEVENTF_SCANCODE), or with vk=True a virtual key only."""
         self._press(("key", name, bool(vk)), down, check)
 
-    def button(self, which, down, check=True):
-        """A mouse button ('l', 'r', 'm'), tracked like a key: a press is always let go of."""
-        self._press(("button", which, None), down, check)
+    def button(self, which, down, check=True, spot=None):
+        """A mouse button ('l', 'r', 'm'), tracked like a key: a press is always let go of. With `spot`
+        (a click's landed screen point), the down also needs the pointer still there and the target under it."""
+        self._press(("button", which, None), down, check, spot)
 
     def mouse(self, dx=0, dy=0, flags=0x0001, data=0):
         """A relative move or a wheel turn (nothing that stays down: buttons go through button())."""
@@ -1388,21 +1393,71 @@ class Keys:
                    0x0001 | 0x8000 | 0x4000)                                         # MOVE|ABSOLUTE|VIRTUALDESK
         return x, y
 
+    CLICK_HEARD_S = 0.3                                # how long the guard may take to report our pointer move
+    SPOT_SLACK_PX = 2       # a click's pointer may drift this far before the down (a game nudging its own cursor);
+    #                         more stops it: the guard lets a move of under MOVE_TRIP events pass, the click mustn't
+
+    def _cursor(self):
+        p = wt.POINT()
+        user32.GetCursorPos(ctypes.byref(p))
+        return p.x, p.y
+
+    def _root_at(self, pt):
+        under = user32.WindowFromPoint(wt.POINT(*pt))
+        return user32.GetAncestor(under, 2) if under else None                      # GA_ROOT
+
+    def _spot_ok(self, spot):
+        """Right before a click's button goes down (after the gate's look, which takes a while): the pointer
+        is still where its move landed, and the target's window is under it. A toast that appeared during
+        the look, or a nudge too small for the guard's move threshold, would otherwise take or move the click:
+        the down event carries no position and lands wherever the cursor is."""
+        cur = self._cursor()
+        if abs(cur[0] - spot[0]) > self.SPOT_SLACK_PX or abs(cur[1] - spot[1]) > self.SPOT_SLACK_PX:
+            raise Abort(EXIT_NEG, "the pointer moved off the click point before the button went down: nothing "
+                        "clicked", kind="click_blocked", at=list(spot), now=list(cur))
+        root = self._root_at(cur)                                    # where the down will land
+        if root != self.hwnd:
+            raise Abort(EXIT_NEG, "another window is under the click point: nothing clicked", kind="click_blocked",
+                        under=_brief(root))
+
+    def _mouse_heard(self, seen_before, wait_s=None):
+        """The guard's mouse hook saw the move just sent (its count of ours passed `seen_before`), else no
+        button goes down. check_guard's heartbeat lets one unseen event pass (a lone loss in a long burst),
+        so with 1 sent and 0 seen it can't yet tell a deaf hook; this can, since the move was just sent.
+        An older lone loss elsewhere in the run doesn't trip it."""
+        g = self.guard
+        if g is None or not g.mouse:
+            return
+        end = time.perf_counter() + (self.CLICK_HEARD_S if wait_s is None else wait_s)
+        while g.ours_ms <= seen_before:
+            if time.perf_counter() > end:
+                raise Abort(EXIT_NEG, "the guard's mouse hook didn't see our pointer move: a hand on the mouse "
+                            "would go unseen, so nothing is clicked", kind="guard_lost",
+                            sent=len(self._ms_times), seen=g.ours_ms)
+            time.sleep(0.01)
+
     def click_at(self, fx, fy):
         """point_at, then a left click through button(), so an abort between down and up still lets go of
-        the button. Right before the button goes down, the window under the point must be the target
-        (a topmost toast or another app's popup over it would otherwise take the click), and the
-        button-down goes past `gate` (the screen) like any press."""
+        the button. Before the click the guard must have seen the move (a deaf mouse hook stops the run).
+        The button-down goes past `gate` (the screen) like any press; after that look, right before the
+        down, the pointer must still be where it landed and the target's window under it (else
+        click_blocked, nothing clicked). The early window check spares the gate's look when it would fail."""
+        g = self.guard
+        seen0 = g.ours_ms if g is not None else 0
         pt = self.point_at(fx, fy)
         if pt is None:
             return
         self.sleep(50)
-        under = user32.WindowFromPoint(wt.POINT(*pt))
-        root = user32.GetAncestor(under, 2) if under else None                      # GA_ROOT
+        self._mouse_heard(seen0)
+        spot = self._cursor()                      # where the move landed (the absolute mapping may round a pixel)
+        if abs(spot[0] - pt[0]) > 2 or abs(spot[1] - pt[1]) > 2:
+            raise Abort(EXIT_NEG, "the pointer didn't land on the click point: nothing clicked", kind="click_blocked",
+                        at=list(pt), now=list(spot))
+        root = self._root_at(spot)
         if root != self.hwnd:
             raise Abort(EXIT_NEG, "another window is under the click point: nothing clicked", kind="click_blocked",
-                        under=_brief(root or under))
-        self.button("l", True)
+                        under=_brief(root))
+        self.button("l", True, spot=spot)
         time.sleep(0.06)
         self.button("l", False)
 
@@ -2408,6 +2463,14 @@ def path_check(path, refs, input="keys"):
         for s in st.get("expect", []) + st.get("until", []):
             if s not in known and s not in groups:
                 bad(f"step {st.get('id')}: state {s!r} has no reference")
+    # the numbers too: the run reads them after the pad is plugged, so a bad one must stop it here
+    for where, st in [("the path", path)] + [(f"step {s.get('id')}", s) for s in path["steps"]]:
+        for k, lo in (("settle_s", 0), ("timeout_s", 0), ("retries", 0), ("stable", 1)):
+            v = st.get(k)
+            whole = k in ("retries", "stable")
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < lo
+                                  or (whole and v != int(v))):
+                bad(f"{where}: {k} must be a {'whole ' if whole else ''}number >= {lo}, not {v!r}")
 
 
 SEEN_MAX = 40                                   # screens a path run saves as it meets them (seen_NN_<state>.png)
@@ -3881,7 +3944,7 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         def pad_moved(self):
             return False
     hb = []
-    for sent, seen in ((169, 168), (10, 5), (3, 1), (40, 40)):
+    for sent, seen in ((169, 168), (10, 5), (3, 1), (40, 40), (1000, 996)):
         kh = Keys(None, _HbGuard(seen))
         kh._ms_times = [time.perf_counter() - 2.0] * sent              # all sent 2 s ago, past HEARTBEAT_S
         try:
@@ -3890,8 +3953,58 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         except Abort as e:
             hb.append(e.kind)
     ok("guard heartbeat: a lone event lost in a long burst (169 sent, 168 seen back) isn't a deaf hook; a hook "
-       "that stopped seeing ours (5 of 10, 1 of 3) is",
-       hb == [None, "guard_lost", "guard_lost", None], cases=hb)
+       "that stopped seeing ours (5 of 10, 1 of 3) is, and the slack stops at 3 however long the run (996 of "
+       "1000)",
+       hb == [None, "guard_lost", "guard_lost", None, "guard_lost"], cases=hb)
+    # a deaf mouse hook before the first click: 1 sent and 0 seen pass the heartbeat (its slack), not the click
+    k1 = Keys(None, _HbGuard(0))
+    k1._ms_times = [time.perf_counter() - 2.0]
+    try:
+        k1.check_guard()
+        hb1 = None
+    except Abort as e:
+        hb1 = e.kind
+    heard = []
+    for seen in (0, 1):
+        kq = Keys(None, _HbGuard(seen))
+        kq._ms_times = [time.perf_counter()]
+        try:
+            kq._mouse_heard(0, wait_s=0.05)
+            heard.append(None)
+        except Abort as e:
+            heard.append(e.kind)
+    ok("click: a mouse hook that didn't see our pointer move (1 sent, 0 seen) stops the click before the down; "
+       "the heartbeat alone lets that pass", hb1 is None and heard == ["guard_lost", None], heartbeat=hb1,
+       heard=heard)
+
+    class _SpotKeys(Keys):                         # a click's spot, re-checked after the gate's look
+        def __init__(self, cur, root, during=None):
+            super().__init__(7, None, dry=True)
+            self.cur, self.root, self.during = cur, root, during or {}
+            self.gate = self._look
+
+        def _look(self, report):                   # what changes on the desktop while the gate looks
+            for k, v in self.during.items():
+                setattr(self, k, v)
+
+        def _cursor(self):
+            return self.cur
+
+        def _root_at(self, pt):
+            return self.root
+    spots = []
+    for cur, during in (((100, 50), None), ((102, 49), None), ((100, 50), {"cur": (106, 50)}),
+                        ((100, 50), {"root": 9})):
+        ks = _SpotKeys(cur, 7, during)
+        try:
+            ks.button("l", True, spot=(100, 50))
+            spots.append((None, len(ks.held)))
+            ks.button("l", False)
+        except Abort as e:
+            spots.append((e.kind, len(ks.held)))
+    ok("click: after the gate's look, a pointer moved over 2 px or a window that came over the point (a toast) "
+       "stops the down, nothing held; a still pointer clicks",
+       spots == [(None, 1), (None, 1), ("click_blocked", 0), ("click_blocked", 0)], cases=spots)
     kr = Keys(None, None, dry=False)               # a held segment resends its report (PAD_REPEAT_MS)
     kr.pad, kr.pad_repeat_ms = _Pad(), 16
     rgates = []
@@ -4467,7 +4580,10 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
                {"id": "p", "expect": ["title"], "send": "click:0.5,0.5", "until": ["world"]},
                {"id": "q", "expect": ["title"], "input": "keys", "send": "wait:10", "until": ["world"]},
                {"id": "u", "expect": ["unknown"], "input": "mouse", "send": "click:0.5,0.5", "until": ["world"]},
-               {"id": "v", "expect": ["unknown", "title"], "send": "pad:A:20", "until": ["world"]}):
+               {"id": "v", "expect": ["unknown", "title"], "send": "pad:A:20", "until": ["world"]},
+               {"id": "n1", "expect": ["title"], "send": "wait:10", "until": ["world"], "timeout_s": "30"},
+               {"id": "n2", "expect": ["title"], "send": "wait:10", "until": ["world"], "retries": 1.5},
+               {"id": "n3", "expect": ["title"], "send": "wait:10", "until": ["world"], "stable": 0}):
         try:
             path_check({"steps": [st]}, lrefs, "pad")
         except Abort as e:
@@ -4499,9 +4615,10 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         point_ok = False
     ok("launch paths: both shipped launch paths check against their shipped screens (character select and its "
        "hover popup included); a mouse step takes click: and point: but refuses keys, a pad step refuses clicks, "
-       "\"input\" takes only \"mouse\", no step that sends anything may expect unknown, and a full-size frame "
-       "matches a half-size set at whichever pixel phase the set was decimated at",
-       len(shipped) == 2 and mouse_refused == [True, True, True, True, True] and point_ok and phase_ok
+       "\"input\" takes only \"mouse\", no step that sends anything may expect unknown, a step's numbers are "
+       "checked (a string, a fractional retries, stable 0), and a full-size frame matches a half-size set at "
+       "whichever pixel phase the set was decimated at",
+       len(shipped) == 2 and mouse_refused == [True] * 8 and point_ok and phase_ok
        and {"title", "connecting", "loading", "charselect", "charselect_hover", "world"}
        <= set(lrefs.get("states", {})),
        shipped=shipped, refused=mouse_refused, point=point_ok, phase=phase_ok, phase0=[round(v, 3) for v in at0])

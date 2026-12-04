@@ -10528,3 +10528,16 @@ kneeling. Baseline: ROI from the waist to the feet, `stand` and `settle2`, saved
     reason. Now a `hangs` needs the kilt's top seen inside the ROI, else `indeterminate`.
   - Selftest 35 + 1 skip.
 - **NOT YET:** a real ride. Only the modded run can show one.
+
+**Then (offline): a second reader's review of the guard and the click, and the fixes** (notes §3.3).
+A read-only reviewer, briefed by the hub, found no blockers and confirmed the gates, the release path,
+and that Delete is unreachable.
+- **FIXED (should-fix):**
+  - The click's window check now runs after the screen gate, right before the down, together with a
+    check that the pointer is still within 2 px of where it landed. Before, a toast that appeared
+    during the gate's look could have taken the click.
+  - Before any click, the guard must have seen our own pointer move. The heartbeat's slack let a deaf
+    mouse hook (1 sent, 0 seen) pass before the first click.
+- **FIXED (nits):** the heartbeat's slack stops at 3 events. `path_check` refuses bad step numbers,
+  which the run used to read only after the pad was plugged.
+- **VERIFIED (offline):** selftest 37 + 1 skip, with the new cases.
