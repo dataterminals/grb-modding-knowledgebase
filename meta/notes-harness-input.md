@@ -26,6 +26,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Can a run get from the title to the world with nobody at the machine? | **Built, not run.** On the pad: A at the title, then nothing through the connecting dialog and loading, with the world recognised by its HUD minimap. Any other screen stops the run, neutral and unplugged. Replayed on S1a's own launch screenshots, 5 cases of 5 | **verified offline**; inferred live | §3.1 |
 | Can a run make sure the operator stands, in third person, camera behind, before driving? | **Built, not run.** `prepare` walks 0.9 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); inferred live | §1.14 |
+| Can we see every screen from the Steam launch to the world, and what gets past each? | **Built, not run.** `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); inferred live | §3.2 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
 | Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration*, since no vanilla motion burst landed (§5) | **inferred** for GRB | §4.2 |
@@ -49,6 +50,7 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G` | from GRB's title to the world on the virtual pad (§3.1): A at the title, nothing after. Saves each screen it meets (`seen_NN_<state>.png`); stops at neutral, unplugged, on any screen it doesn't know. **Not run live** | GRB's main window up and in front; ViGEmBus |
+| `record --run-dir D --granted G [--log-input] [--max-s 600]` | watches a launch done by hand, to build a path from (§3.2). It sends nothing and takes no focus. While GRB's or Ubisoft Connect's window is in front, it saves their windows' frames at ~3 Hz, half size, unchanged ones skipped; with another app in front, nothing. It stops at the world (HUD minimap held 3 s), the stop file `D/STOP`, or `--max-s`. `--log-input` adds what was pressed in those windows, scoped and redacted (§3.2). **Not run live** | nothing; the maintainer at the machine |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
 | `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
@@ -1060,6 +1062,132 @@ these by itself (`seen_*`). The maintainer launches, sees GRB's title come up, a
 5. **The first minute in the world:** any card or toast that needs a button.
 6. **Not needed now:** the pause menu, the Customize menus and the quit dialog. `quit` uses
    `WM_CLOSE` (verified, no dialog).
+
+### 3.2 Watching a launch by hand: `record` (offline, 2026-12-04)
+
+The maintainer asked to stop opening GRB and clicking into the world by hand before every run. A
+path that does it needs every screen between the Steam launch and the world, and the button that
+gets past each one. Only S1a's few screenshots exist. So `record` watches one launch by hand, end
+to end, and a path is built from it offline afterwards.
+
+```
+python tools/grb_drive.py record --run-dir D --granted G [--log-input] [--max-s 600] [--world-s 3] [--hz 3]
+                                 [--stop-file F] [--method auto|dxgi|bitblt] [--scale 1|2|4]
+```
+
+**What it does.**
+- **It only watches.** It sends no input, opens no window, takes no focus and never touches GRB's
+  process. It starts before the launch and needs no GRB to be running.
+- **About 3 times a second** it lists the visible top-level windows and the window in front.
+  - If a window of GRB (`GRB.exe`, `GRB_vulkan.exe`) or Ubisoft Connect (`upc.exe`,
+    `UbisoftConnect.exe`, `UplayWebCore.exe`) is in front, each of their windows is cropped from a
+    grab of its monitor and saved at half size. DXGI duplication is used per monitor, and BitBlt if
+    DXGI fails, at the start or mid-run.
+  - A window's frame is saved only when it differs from that window's last one.
+  - Minimised, cloaked and tiny windows (under 64 px either way) are skipped.
+- **With any other app in front, nothing is saved.** The index notes only that "other" came to the
+  front. Other apps' windows are never grabbed or named, whatever is in front.
+- **The crop is what is on screen.** Something drawn over GRB's window (a toast, the Steam overlay)
+  is in the crop.
+- **It stops by itself:**
+  - at the world: GRB's largest window shows the HUD minimap (§3.1's detector) for `--world-s` (3 s)
+    in a row;
+  - when the stop file appears (`D/STOP` by default; it refuses to start if one is there already);
+  - at `--max-s` (600 s);
+  - at 4000 frames;
+  - on Ctrl+C;
+  - after 10 ticks in a row with every grab failing.
+
+**What it writes, all under `D/record/`.**
+- **`frames/NNNNN_<t>s_<exe>.png`:** one file per saved frame, written as it is taken. No frame is
+  held in memory past its tick, under the usual 1.5 GB Job Object cap.
+- **`index.jsonl`:**
+  - a line for each saved frame: time, file, exe, window handle, title of that GRB or Connect
+    window, client rect, and whether it was the window in front;
+  - a line for each change of the app in front (`grb.exe`, `ubisoftconnect.exe` or `other`);
+  - a line for each failed grab;
+  - the `world` line.
+- **`input.jsonl`:** only with `--log-input`.
+- **`record.json`**, and the same in the JSON on stdout:
+  - how it stopped, the duration and the wall-clock anchor;
+  - ticks, and ticks with another app in front;
+  - frames, and frames skipped as unchanged;
+  - when the world was seen;
+  - each window met (exe, title, size, first time, frames);
+  - the input counts.
+- **Exit codes:**
+  - 0 at the world or the stop file;
+  - 1 for `did_not_arrive` (`--max-s` or 4000 frames), `halted` (Ctrl+C) and `capture_failed`;
+  - 4 `guard_failed` if the hooks for `--log-input` couldn't be installed (nothing recorded);
+  - 5 without `--granted`.
+
+**`--log-input`: what it keeps, exactly as the maintainer approved it (2026-12-04, through the hub).**
+- **Where it comes from:**
+  - the guard's own low-level keyboard and mouse hooks, used only to observe;
+  - XInput, polled about 60 times a second, for button edges only.
+- **Observe-only.** Every hook event is passed on to Windows unchanged (`CallNextHookEx`), and
+  nothing is blocked or delayed. With an observer, the guard trips on nothing and keeps no event of
+  its own (selftest).
+- **When:** only while `record` runs. The hooks are installed after the run directory is checked
+  and removed on every way out, Ctrl+C included.
+- **Only while GRB's or Connect's window is in front.** Each event carries the window in front at
+  its moment. It is kept only if that window belongs to GRB or Ubisoft Connect.
+- **Input in another app** leaves one line per tick, `input elsewhere`, with its time and nothing
+  else: no key, no button, no position.
+- **Keys.** Navigation keys are kept by name: Enter, Esc, Space, Tab, Backspace, the arrows, Home,
+  End, PageUp, PageDown, Insert, Delete, Shift, Ctrl, Alt (and left and right), the Windows and Menu
+  keys, CapsLock, Pause, PrintScreen, F1–F24.
+  - Any other key (a letter, a digit, punctuation, the numpad) is kept only as `char key`, with no
+    identity.
+  - The redaction happens inside the hook callback, so which character key it was is never stored,
+    not even in memory.
+  - Down and up are both kept.
+- **The mouse.** Clicks (left, right, middle, side) and the wheel (its signed delta) are kept.
+  - Their position is kept as a fraction of the window they fall in (`at: [x, y]`), and only if
+    that is a GRB or Connect window.
+  - Anywhere else it is `outside GRB's and Connect's windows`, with no coordinates.
+  - Mouse moves are never observed, so never kept.
+- **The pad.** Button edges are kept by name (A, B, X, Y, LB, RB, START, BACK, LS, RS and the
+  d-pad), down and up, with the XInput slot. Sticks and triggers are not read.
+- **The injected flag.** Each key, click and wheel event says whether Windows marked it as
+  injected by software (Steam Input, a remapper) rather than a device.
+- **Hooks that go deaf.** If the hook thread dies mid-run, `input.jsonl` says `hooks lost` once,
+  from that time. Frames go on.
+
+> **Verified (offline):** the selftest drives `record_loop` with a fake desktop (Steam, Discord,
+> Connect, a GRB splash, GRB) on a fake clock, and an input log fed with fake hook events and a fake
+> XInput. It checks:
+> - frames only of Connect's and GRB's windows, only while one of them is in front;
+> - no grab at all of Steam's or Discord's windows;
+> - an unchanged frame isn't saved twice;
+> - the four stops (world after the HUD is held, `--max-s`, the stop file, every grab failing);
+> - Enter kept by name and a letter as `char key`;
+> - one `input elsewhere` line, with nothing else from that app;
+> - a click's position inside Connect's window, and none for a click outside it;
+> - wheel delta 120;
+> - pad A down then up;
+> - `hooks lost` once;
+> - an observing guard, called with made-up events, passes them on, observes the key and the
+>   click but not the move, and keeps nothing itself.
+>
+> 28 passed, 1 skipped.
+>
+> A read-only look at this desktop (window list, one monitor grab, no pixels kept) listed 12 visible
+> windows in 3.7 ms. The DXGI grab of a 1796×1031 monitor took 342 ms the first time, then about
+> 8 ms.
+
+> **Inferred, until the live window:**
+> - that GRB's splash, Connect's sign-in and the title each get their own window, or come and go in
+>   GRB's main one;
+> - that DXGI keeps working through GRB's mode switches (BitBlt takes over if not, and
+>   `fallbacks` says so);
+> - that 3 Hz catches every screen the maintainer pauses on for ~2 s.
+
+**After the recording (offline).** Read `index.jsonl` and `input.jsonl` side by side. For each
+screen: its frames, how long it stayed, and what was pressed to leave it. Then:
+- add reference screens with `ref add`;
+- extend `tools/paths/title-to-world-pad.json` back to the Steam launch, or write a sibling path;
+- replay it on the recorded frames, as `replay_s1a.py` does for S1a.
 
 ## 4. The hem metric (v2)
 

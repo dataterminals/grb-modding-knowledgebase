@@ -9893,6 +9893,40 @@ input out of focus. Four findings held up, and are fixed (notes §1.14, §3.1):
 - **VERIFIED (selftest):** each fix has a case. 27 passed and 1 skipped; replay 5/5.
 - **Still open, live:** whether GRB pauses when our pad unplugs between `prepare` and `kilt-motion`.
 
+**2026-12-04 (offline): `record`, to watch one launch by hand.** The maintainer asked not to have to
+open GRB and click into the world by hand any more. A path from the Steam launch needs every screen
+on the way and the button that passes each, and only S1a's few screenshots exist. So `record`
+watches one launch done by hand (notes §3.2):
+- **It only watches.** It sends nothing and takes no focus.
+- **Frames.** At ~3 Hz it crops GRB's and Ubisoft Connect's windows from a monitor grab, half size,
+  skipping unchanged frames. With another app in front, it saves nothing.
+- **Stops.** At the world (the HUD minimap held 3 s), at a stop file, or at `--max-s`.
+- **`--log-input`** was approved by the maintainer, through the hub, exactly as scoped:
+  - the guard's hooks, observe-only;
+  - XInput button edges, with no sticks or triggers;
+  - only while `record` runs, and only while GRB's or Connect's window is in front;
+  - navigation keys by name, every other key as `char key`;
+  - clicks and wheel with their position as a fraction of the window, inside those windows only;
+  - no mouse moves;
+  - the injected flag.
+
+  The redaction happens in the hook callback. With an observer the guard keeps no event of its own,
+  so no key identity is stored, even in memory.
+- **VERIFIED (selftest, a fake desktop on a fake clock, fake hook events, a fake XInput):**
+  - the windows grabbed, and the ones never grabbed;
+  - nothing saved with another app in front;
+  - the four stops;
+  - the redaction and the scoping;
+  - pad edges;
+  - an observing guard keeping nothing.
+
+  28 passed, 1 skipped. A read-only look at this desktop: DXGI grabs a 1796×1031 monitor in ~8 ms
+  after a 342 ms first grab.
+- **INFERRED until the live window:**
+  - how the splash, Connect and GRB's main window come and go;
+  - that DXGI survives GRB's mode switches (BitBlt takes over if not);
+  - that 3 Hz catches every screen held ~2 s.
+
 ## Entry — 2026-12-03 (ninth) — STEP 1 (S1a) launched for the first time: GRB loads the gravity-reversed kilt, and the hem hangs normally
 
 **Question.** STEP 1 asks whether a modified cloth takes effect at all. S1a tests it with the kilt.

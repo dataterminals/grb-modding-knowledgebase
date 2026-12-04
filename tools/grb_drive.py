@@ -27,6 +27,7 @@ and presses keys, nothing else.
         --save-baseline base.json                    # calibrate on vanilla
     python tools/grb_drive.py hem --frames DIR --baseline base.json      # verdict for a run
     python tools/grb_drive.py release               # let go of keys a killed run left held down
+    python tools/grb_drive.py record --run-dir D --granted G [--log-input] [--max-s 600]   # a launch, by hand
 
 The harness contract v1 (meta/test-harness.md section 10.1, branch test-harness): stdout carries
 ONE JSON object, printed last, with tool, cmd, contract, ok, error, pid, run_dir and granted;
@@ -99,6 +100,20 @@ Named scripts for `run`:
                  (STANCE_OP) and the shift threshold need one live calibration (notes §1.14).
     quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
                  the process to exit. No focus or keys needed (--confirm-key adds one press).
+
+RECORD. `record` watches while the maintainer launches GRB and clicks through by hand, to build a
+path from: it sends nothing, takes no focus and opens no window. About 3 times a second, if a window
+of GRB or Ubisoft Connect is in front, it crops each of their windows from a whole-monitor grab (DXGI
+duplication per monitor, BitBlt where that fails) and saves it half size under D/record/frames,
+unless it is the same as that window's last frame. With any other app in front it saves nothing. It
+stops by itself once GRB shows its HUD minimap for --world-s (3 s), at --max-s (600), when the stop
+file (D/STOP) appears, or on Ctrl+C. D/record/index.jsonl lists the frames and each change of the
+app in front. --log-input adds D/record/input.jsonl, from the guard's hooks used only to observe,
+and XInput button edges. An event is kept only if GRB's or Connect's window was in front when it
+happened. Keys: navigation keys by name, any other key only as "char key". Clicks and wheel are
+kept with their position as a fraction of the window under them, inside GRB's or Connect's windows
+only; mouse moves are never kept. Input in another app leaves one "input elsewhere" line per tick,
+saying nothing more. Notes §3.2.
 
 INPUT. Keys go out through SendInput as set-1 scan codes (KEYEVENTF_SCANCODE,
 plus EXTENDEDKEY for the E0 keys), the codes GRB's own DefaultBindings.map uses
@@ -894,8 +909,10 @@ class Guard:
     MOVE_TRIP, MOVE_WINDOW_S = 3, 0.25
     MAX_KEEP = 50
 
-    def __init__(self, mouse=True, foreign=True):
+    def __init__(self, mouse=True, foreign=True, observer=None):
         self.mouse, self.foreign = mouse, foreign
+        self.observer = observer              # record --log-input: InputLog.observe gets each event, and
+                                              # the guard then only observes (no trips, nothing kept)
         self.real, self.ours, self.other = [], 0, 0
         self.ours_kb = self.ours_ms = 0
         self.seen_real = self.jitter = self.stale_ups = self.rehooks = 0
@@ -957,6 +974,13 @@ class Guard:
         if n >= 0:
             k = ctypes.cast(lp, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
             up = wp in (0x0101, 0x0105)                               # WM_KEYUP, WM_SYSKEYUP
+            if self.observer is not None:
+                try:
+                    self.observer("key", vk=k.vkCode, up=up, injected=bool(k.flags & 0x10),
+                                  ours=k.dwExtraInfo == MARK)
+                except Exception:  # noqa: BLE001 - an observer never breaks the hook
+                    pass
+                return user32.CallNextHookEx(None, n, wp, lp)         # observing only: no trips, no key kept
             if k.flags & 0x10:                                        # LLKHF_INJECTED
                 if k.dwExtraInfo == MARK:
                     self.ours += 1
@@ -980,6 +1004,14 @@ class Guard:
         if n >= 0:
             m = ctypes.cast(lp, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
             move = wp == 0x0200                                       # WM_MOUSEMOVE
+            if self.observer is not None and not move:                # moves are never observed
+                try:
+                    self.observer("mouse", msg=int(wp), pt=(m.pt.x, m.pt.y), data=m.mouseData,
+                                  injected=bool(m.flags & 0x01), ours=m.dwExtraInfo == MARK)
+                except Exception:  # noqa: BLE001
+                    pass
+            if self.observer is not None:
+                return user32.CallNextHookEx(None, n, wp, lp)
             if m.flags & 0x01:                                        # LLMHF_INJECTED
                 if m.dwExtraInfo == MARK:
                     self.ours += 1
@@ -3905,6 +3937,123 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        and all(p["unplugged"] for p in prep)
        and all(p["guard_stopped"] for p in prep), runs=prep, same_way=same)
 
+    # record: a fake desktop (Steam, Discord, Ubisoft Connect, GRB's splash and window), a fake clock, and
+    # input fed to InputLog the way the guard's hooks feed it
+    class _Desk:
+        EXE = {11: "steam.exe", 12: "discord.exe", 21: "ubisoftconnect.exe", 31: "grb.exe", 32: "grb.exe"}
+        RECT = {11: [0, 0, 800, 600], 12: [900, 0, 400, 300], 21: [100, 100, 640, 400], 31: [600, 400, 233, 155],
+                32: [0, 0, 320, 240]}
+
+        def __init__(self, script, stop_at=None, stop_file=None, fail=False):
+            self.script, self.i, self.n, self.grabbed = script, -1, 0, []
+            self.stop_at, self.stop_file, self.fail = stop_at, stop_file, fail
+
+        def tick(self):
+            self.i, self.n = min(self.i + 1, len(self.script) - 1), self.n + 1
+            if self.n == self.stop_at:
+                open(self.stop_file, "w").close()
+
+        def windows(self):
+            return [{"hwnd": h, "exe": self.EXE[h], "client": self.RECT[h]} for h in self.script[self.i][1]]
+
+        def foreground(self):
+            return self.script[self.i][0]
+
+        def exe_of(self, h):
+            return self.EXE.get(h, "")
+
+        def title(self, h):
+            return f"window {h}"
+
+        def grab(self, w):
+            if self.fail:
+                raise OSError("no capture")
+            self.grabbed.append(w["hwnd"])
+            return self.script[self.i][2].get(w["hwnd"]) or Frame(64, 64, bytes([w["hwnd"], 90, 40, 255]) * 4096)
+    flat = Frame(320, 240, bytes([60, 60, 60, 255]) * (320 * 240))
+    rscript = ([(11, [11, 12, 21], {})] * 2 + [(21, [12, 21], {})] * 2 + [(31, [21, 31], {})]
+               + [(32, [21, 32], {32: title_f})] * 2 + [(12, [12, 32], {32: world_f})]
+               + [(32, [32], {32: world_f})] * 6)
+    fc = {"t": 0.0}
+    fclock = (lambda: fc["t"])
+
+    def fsleep(dt):
+        fc["t"] += dt
+    cur = {"fg": 32}
+    il = InputLog(fg=lambda: cur["fg"], clock=fclock)
+    for fg, kind, kw in ((32, "key", {"vk": 0x41}), (21, "key", {"vk": 0x0D}), (12, "key", {"vk": 0x50}),
+                         (12, "key", {"vk": 0x53}), (21, "mouse", {"msg": 0x0201, "pt": (420, 300)}),
+                         (21, "mouse", {"msg": 0x0201, "pt": (5000, 5000)}),
+                         (21, "mouse", {"msg": 0x0200, "pt": (1, 1)}),
+                         (21, "mouse", {"msg": 0x020A, "data": 120 << 16, "pt": (420, 300)})):
+        cur["fg"] = fg
+        il.observe(kind, **kw)
+    pad_seq = [0, 0x1000, 0]
+
+    def fake_xi(i, ref):
+        if i:
+            return 1167                                    # ERROR_DEVICE_NOT_CONNECTED
+        ref._obj.Gamepad.wButtons = pad_seq.pop(0) if pad_seq else 0
+        return 0
+    il._xi, cur["fg"] = fake_xi, 32
+    for _ in range(3):
+        il.poll_pads()
+    held_keys = sorted({e["key"] for e in il.events if e["what"] == "key"})
+    seen_g = []                                    # an observing guard: called straight, with made-up events
+    og = Guard(mouse=True, observer=lambda kind, **kw: seen_g.append(kind))
+    kst, mst = KBDLLHOOKSTRUCT(), MSLLHOOKSTRUCT()
+    kst.vkCode = 0x41
+    og._kb(0, 0x0100, ctypes.addressof(kst))
+    og._ms(0, 0x0200, ctypes.addressof(mst))       # a move: never observed
+    og._ms(0, 0x0201, ctypes.addressof(mst))
+    guard_quiet = seen_g == ["key", "mouse"] and not (og.real or og.seen_real or og._downs or og._moves)
+    rec_runs = []
+    with tempfile.TemporaryDirectory() as td:
+        d1 = _Desk(rscript)
+        r1 = record_loop(d1, os.path.join(td, "r1"), hz=10, world_s=0.25, scale=1, inputs=il,
+                         clock=fclock, sleep=fsleep, hooks_ok=lambda: fc["t"] < 0.5)
+        files = sorted(os.listdir(os.path.join(td, "r1", "frames")))
+        idx = [json.loads(x) for x in open(os.path.join(td, "r1", "index.jsonl"), encoding="utf-8")]
+        inl = [json.loads(x) for x in open(os.path.join(td, "r1", "input.jsonl"), encoding="utf-8")]
+        fc["t"] = 0.0
+        r2 = record_loop(_Desk([(32, [32], {32: title_f})]), os.path.join(td, "r2"), hz=10, max_s=0.5, scale=1,
+                         clock=fclock, sleep=fsleep)
+        fc["t"] = 0.0
+        sf = os.path.join(td, "STOP")
+        r3 = record_loop(_Desk([(21, [21], {21: flat})], stop_at=3, stop_file=sf), os.path.join(td, "r3"), hz=10,
+                         stop_file=sf, scale=1, clock=fclock, sleep=fsleep)
+        fc["t"] = 0.0
+        r4 = record_loop(_Desk([(21, [21], {})], fail=True), os.path.join(td, "r4"), hz=10, scale=1,
+                         clock=fclock, sleep=fsleep)
+        rec_runs = [r1["stopped"], r2["stopped"], r3["stopped"], r4["stopped"]]
+    fronts = [e["app"] for e in idx if e["what"] == "front"]
+    kept = [(e["what"], e.get("key") or e.get("button"), e.get("app"), e.get("at"), e.get("where"), e.get("delta"))
+            for e in inl if e["what"] not in ("input elsewhere",) and not e["what"].startswith("hooks")]
+    ok("record: frames of GRB's and Connect's windows only, and only while one of them is in front (Steam or "
+       "Discord in front: nothing); a window's unchanged frame isn't saved again; stops at the world (HUD held), "
+       "at --max-s, at the stop file, or when every grab fails; the input log names Enter but keeps letters as "
+       "'char key', marks input in another app without saying what, keeps a click's position only inside "
+       "GRB's or Connect's windows, never keeps a mouse move, and logs pad button edges; the guard, when "
+       "observing, keeps nothing itself",
+       rec_runs == ["world", "max_s", "stop_file", "capture_failed"] and guard_quiet
+       and files == ["00000_00000.2s_ubisoftconnect.png", "00001_00000.4s_grb.png", "00002_00000.5s_grb.png",
+                     "00003_00000.8s_grb.png"]
+       and fronts == ["other", "ubisoftconnect.exe", "grb.exe", "other", "grb.exe"]
+       and r1["world_at_s"] == 0.8 and not {11, 12} & set(d1.grabbed)
+       and held_keys == ["Enter", "char key"]
+       and kept == [("key", "char key", "grb.exe", None, None, None),
+                    ("key", "Enter", "ubisoftconnect.exe", None, None, None),
+                    ("click", "left", "ubisoftconnect.exe", [0.5, 0.5], None, None),
+                    ("click", "left", "ubisoftconnect.exe", None, "outside GRB's and Connect's windows", None),
+                    ("wheel", None, "ubisoftconnect.exe", [0.5, 0.5], None, 120),
+                    ("pad", "A", "grb.exe", None, None, None), ("pad", "A", "grb.exe", None, None, None)]
+       and [e["up"] for e in inl if e["what"] == "pad"] == [False, True]
+       and sum(1 for e in inl if e["what"] == "input elsewhere") == 1
+       and sum(1 for e in inl if e["what"].startswith("hooks lost")) == 1
+       and r1["input"]["kept"] == {"key": 2, "click": 2, "wheel": 1, "pad": 2},
+       runs=rec_runs, guard_quiet=guard_quiet, files=files, fronts=fronts, kept=kept,
+       summary={k: r1[k] for k in ("frames", "same_frames", "world_at_s", "ticks")})
+
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
             self.i, self.fail_at = 0, fail_at
@@ -4158,6 +4307,379 @@ def _fbox(s):
     if len(v) != 4:
         raise argparse.ArgumentTypeError("want fx,fy,fw,fh (fractions of the client area)")
     return v
+
+
+# --------------------------------------------------------------------------- record (a launch, by hand)
+
+RECORD_EXES = GRB_EXES + ("upc.exe", "ubisoftconnect.exe", "uplaywebcore.exe")   # GRB, and Ubisoft Connect
+RECORD_HZ, RECORD_MAX_S, RECORD_WORLD_S = 3.0, 600.0, 3.0
+RECORD_MIN_PX = 64                  # a window smaller than this either way (a tray stub, a tooltip) is skipped
+RECORD_MAX_FRAMES = 4000            # a ceiling on files, whatever --max-s says
+RECORD_CAPTURE_FAILS = 10           # ticks in a row with every grab failing: stop
+
+# What the input log may name. Every other key (letters, digits, punctuation, the numpad) is "char key".
+NAV_KEYS = {0x08: "Backspace", 0x09: "Tab", 0x0D: "Enter", 0x10: "Shift", 0x11: "Ctrl", 0x12: "Alt",
+            0x13: "Pause", 0x14: "CapsLock", 0x1B: "Esc", 0x20: "Space", 0x21: "PageUp", 0x22: "PageDown",
+            0x23: "End", 0x24: "Home", 0x25: "Left", 0x26: "Up", 0x27: "Right", 0x28: "Down",
+            0x2C: "PrintScreen", 0x2D: "Insert", 0x2E: "Delete", 0x5B: "LWin", 0x5C: "RWin", 0x5D: "Menu",
+            0xA0: "LShift", 0xA1: "RShift", 0xA2: "LCtrl", 0xA3: "RCtrl", 0xA4: "LAlt", 0xA5: "RAlt",
+            **{0x70 + i: f"F{i + 1}" for i in range(24)}}
+MOUSE_BUTTONS = {0x0201: ("left", False), 0x0202: ("left", True), 0x0204: ("right", False), 0x0205: ("right", True),
+                 0x0207: ("middle", False), 0x0208: ("middle", True), 0x020B: ("x", False), 0x020C: ("x", True)}
+PAD_BITS = {0x0001: "UP", 0x0002: "DOWN", 0x0004: "LEFT", 0x0008: "RIGHT", 0x0010: "START", 0x0020: "BACK",
+            0x0040: "LS", 0x0080: "RS", 0x0100: "LB", 0x0200: "RB", 0x1000: "A", 0x2000: "B", 0x4000: "X",
+            0x8000: "Y"}
+
+
+def key_name(vk):
+    """All the input log may keep of a key: its name if it is a navigation key, else "char key"."""
+    return NAV_KEYS.get(vk, "char key")
+
+
+class InputLog:
+    """What the maintainer presses while `record --log-input` runs, scoped (notes §3.2).
+
+    Fed by the guard's own hooks through Guard(observer=InputLog.observe), which only observe: the
+    hooks always pass every event on. Redaction happens here, in the hook callback: a key is kept as
+    key_name(vk), so which character key was pressed never leaves the callback; mouse moves never
+    reach it. XInput is polled for button edges (no sticks, no triggers). Every event carries the
+    foreground window of its moment; record_loop() keeps it only when that window belongs to GRB or
+    Ubisoft Connect, and a click's position only when it falls inside one of their windows."""
+
+    def __init__(self, xinput=None, fg=None, clock=time.perf_counter, poll_s=0.016):
+        import collections
+        self.events = collections.deque()
+        self._xi, self._fg, self._clock, self.poll_s = xinput, fg or foreground, clock, poll_s
+        self._stop = threading.Event()
+        self._t = None
+        self.pads, self._skip = {}, {}
+
+    def observe(self, kind, vk=0, up=False, msg=0, pt=None, data=0, injected=False, ours=False):
+        """Called on the hook thread: small and quick. No key identity survives this function."""
+        t, fg = self._clock(), self._fg()
+        if kind == "key":
+            self.events.append({"t": t, "what": "key", "key": key_name(vk), "up": bool(up),
+                                "injected": bool(injected), "fg": fg})
+        elif kind == "mouse" and msg in MOUSE_BUTTONS:
+            b, u = MOUSE_BUTTONS[msg]
+            self.events.append({"t": t, "what": "click", "button": b, "up": u, "pt": pt,
+                                "injected": bool(injected), "fg": fg})
+        elif kind == "mouse" and msg in (0x020A, 0x020E):                 # WM_MOUSEWHEEL, WM_MOUSEHWHEEL
+            self.events.append({"t": t, "what": "wheel", "axis": "h" if msg == 0x020E else "v",
+                                "delta": ctypes.c_short((data >> 16) & 0xFFFF).value, "pt": pt,
+                                "injected": bool(injected), "fg": fg})
+
+    def poll_pads(self):
+        """One XInput pass: an event per button that changed. A slot's first reading is its baseline."""
+        if not self._xi:
+            return
+        now = self._clock()
+        for i in range(4):
+            if self._skip.get(i, 0.0) > now:
+                continue
+            st = XINPUT_STATE()
+            if self._xi(i, ctypes.byref(st)):                             # not connected: look again in 2 s
+                self._skip[i] = now + 2.0
+                self.pads.pop(i, None)
+                continue
+            b, prev = st.Gamepad.wButtons, self.pads.get(i)
+            self.pads[i] = b
+            if prev is None or b == prev:
+                continue
+            fg = self._fg()
+            for bit, name in PAD_BITS.items():
+                if (b ^ prev) & bit:
+                    self.events.append({"t": now, "what": "pad", "button": name, "up": not b & bit, "slot": i,
+                                        "fg": fg})
+
+    def _run(self):
+        while not self._stop.wait(self.poll_s):
+            self.poll_pads()
+
+    def start(self):
+        if self._xi:
+            self._t = threading.Thread(target=self._run, daemon=True)
+            self._t.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._t:
+            self._t.join(1.0)
+
+    def drain(self):
+        out = []
+        while self.events:
+            out.append(self.events.popleft())
+        return out
+
+
+class LiveDesk:
+    """The real desktop, for record: visible top-level windows, the foreground window, and a crop of a
+    window's client area from a whole-monitor grab (DXGI duplication per monitor, BitBlt if that fails).
+    It creates no window, takes no focus and sends nothing."""
+
+    def __init__(self, method="auto"):
+        self.method = method
+        self._exe, self._grab, self._frame = {}, {}, {}
+        self.fallbacks = {}
+        self._dwm = None
+
+    def exe_of(self, hwnd):
+        if not hwnd:
+            return ""
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value not in self._exe:
+            img = proc_image(pid.value)
+            self._exe[pid.value] = os.path.basename(img).lower() if img else ""
+        return self._exe[pid.value]
+
+    def _cloaked(self, hwnd):
+        if self._dwm is None:
+            try:
+                f = ctypes.WinDLL("dwmapi").DwmGetWindowAttribute
+                f.restype, f.argtypes = HRESULT, [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+                self._dwm = f
+            except (OSError, AttributeError):
+                self._dwm = False
+        if not self._dwm:
+            return False
+        v = ctypes.c_int(0)
+        return self._dwm(hwnd, 14, ctypes.byref(v), 4) >= 0 and v.value != 0      # DWMWA_CLOAKED
+
+    def windows(self):
+        """Every visible, uncloaked, unminimised top-level window: hwnd, exe and client rect (no titles)."""
+        out = []
+        for h in top_windows():
+            if user32.IsIconic(h) or self._cloaked(h):
+                continue
+            c = client_rect_screen(h)
+            if c[2] >= RECORD_MIN_PX and c[3] >= RECORD_MIN_PX:
+                out.append({"hwnd": h, "exe": self.exe_of(h), "client": c})
+        return out
+
+    def title(self, hwnd):
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, buf, 256)
+        return buf.value
+
+    def foreground(self):
+        return foreground()
+
+    def tick(self):
+        self._frame = {}
+
+    def _open(self, key):
+        l, t, r, b = key
+        rect = (l, t, r - l, b - t)
+        if self.method == "bitblt":
+            g = GdiGrabber(rect)
+        else:
+            try:
+                g = DxgiGrabber(rect)
+            except OSError as e:
+                if self.method == "dxgi":
+                    raise
+                self.fallbacks[str(list(key))] = f"dxgi: {e}"
+                g = GdiGrabber(rect)
+        self._grab[key] = g
+        return g
+
+    def grab(self, win):
+        """The window's client area as seen on screen (what covers it included), or None when too
+        little of it is on its monitor. One grab per monitor per tick."""
+        mi = MONITORINFOEXW()
+        mi.cbSize = ctypes.sizeof(mi)
+        user32.GetMonitorInfoW(user32.MonitorFromWindow(win["hwnd"], 2), ctypes.byref(mi))
+        key = tuple(_rect(mi.rcMonitor))
+        f = self._frame.get(key)
+        if f is None:
+            g = self._grab.get(key) or self._open(key)
+            try:
+                f = g.grab()
+            except OSError as e:
+                if g.name != "dxgi" or self.method == "dxgi":
+                    raise
+                g.close()                                                 # DXGI gave up mid-run: BitBlt from now
+                self.fallbacks[str(list(key))] = f"dxgi mid-run: {e}"
+                g = self._grab[key] = GdiGrabber((key[0], key[1], key[2] - key[0], key[3] - key[1]))
+                f = g.grab()
+            self._frame[key] = f
+        x, y, w, h = win["client"]
+        x0, y0, x1, y1 = max(x, key[0]), max(y, key[1]), min(x + w, key[2]), min(y + h, key[3])
+        if x1 - x0 < RECORD_MIN_PX or y1 - y0 < RECORD_MIN_PX:
+            return None
+        return f.crop(x0 - key[0], y0 - key[1], x1 - x0, y1 - y0)
+
+    def close(self):
+        for g in self._grab.values():
+            g.close()
+        self._grab = {}
+
+
+def record_loop(desk, out_dir, hz=RECORD_HZ, max_s=RECORD_MAX_S, world_s=RECORD_WORLD_S, stop_file=None,
+                scale=2, inputs=None, exes=RECORD_EXES, clock=time.perf_counter, sleep=time.sleep,
+                max_frames=RECORD_MAX_FRAMES, hooks_ok=None):
+    """Watch the desktop until GRB's world shows, and keep what a menu path needs: frames of GRB's and
+    Ubisoft Connect's windows, and (with `inputs`) what the maintainer pressed, both scoped.
+
+    Every 1/hz s: if a window of GRB or Connect is in front, each of their windows is cropped from the
+    screen and saved (half size by default) as frames/NNNNN_<t>s_<exe>.png, unless it is the same as
+    that window's last frame; with another app in front, nothing is saved at all. Stops when GRB's
+    largest window shows the HUD minimap for world_s in a row ("world"), when stop_file appears, at
+    max_s, at max_frames, on Ctrl+C, or when every grab fails RECORD_CAPTURE_FAILS ticks in a row.
+    index.jsonl has a line per saved frame and per change of the app in front; input.jsonl the kept
+    input. Returns the summary."""
+    exes = tuple(e.lower() for e in exes)
+    fdir = os.path.join(out_dir, "frames")
+    os.makedirs(fdir, exist_ok=True)
+    idx = open(os.path.join(out_dir, "index.jsonl"), "w", encoding="utf-8")
+    inp = open(os.path.join(out_dir, "input.jsonl"), "w", encoding="utf-8") if inputs is not None else None
+    t0, e0 = clock(), time.time()
+    last, wins_seen, front = {}, {}, None
+    n = same = ticks = other_ticks = fails = 0
+    world_since = world_at = None
+    kept = {"key": 0, "click": 0, "wheel": 0, "pad": 0}
+    elsewhere = 0
+    hooks_lost_at = None
+    stopped = None
+
+    def line(fh, obj):
+        fh.write(json.dumps(obj) + "\n")
+
+    def at_s():
+        return round(clock() - t0, 3)
+
+    def scope_inputs(allowed):
+        nonlocal elsewhere
+        noted = False
+        for ev in inputs.drain():
+            app = desk.exe_of(ev["fg"])
+            t = round(ev["t"] - t0, 3)
+            if app not in exes:
+                if not noted:                     # input in another app: that there was some, nothing more
+                    line(inp, {"t": t, "what": "input elsewhere"})
+                    noted = True
+                    elsewhere += 1
+                continue
+            rec = {"t": t, "what": ev["what"], "app": app}
+            if ev["what"] == "key":
+                rec.update(key=ev["key"], up=ev["up"], injected=ev["injected"])
+            elif ev["what"] == "pad":
+                rec.update(button=ev["button"], up=ev["up"], slot=ev["slot"])
+            else:
+                rec.update({k: ev[k] for k in ("button", "up", "axis", "delta") if k in ev}, injected=ev["injected"])
+                x, y = ev["pt"] or (None, None)
+
+                def inside(w):
+                    cx, cy, cw, ch = w["client"]
+                    return x is not None and cx <= x < cx + cw and cy <= y < cy + ch
+                hit = next((w for w in allowed if inside(w)), None)
+                if hit:
+                    c = hit["client"]
+                    rec.update(window=hit["exe"], at=[round((x - c[0]) / c[2], 4), round((y - c[1]) / c[3], 4)])
+                else:
+                    rec["where"] = "outside GRB's and Connect's windows"
+            kept[ev["what"]] += 1
+            line(inp, rec)
+
+    try:
+        while True:
+            now = clock() - t0
+            if stop_file and os.path.exists(stop_file):
+                stopped = "stop_file"
+                break
+            if now >= max_s:
+                stopped = "max_s"
+                break
+            if n >= max_frames:
+                stopped = "max_frames"
+                break
+            ticks += 1
+            desk.tick()
+            allowed = [w for w in desk.windows() if w["exe"] in exes]
+            fg = desk.foreground()
+            app = desk.exe_of(fg)
+            in_front = app if app in exes else "other"
+            if in_front != front:
+                line(idx, {"t": round(now, 3), "what": "front", "app": in_front})
+                front = in_front
+            if in_front == "other":
+                other_ticks += 1
+                world_since = None
+            else:
+                grb = max((w for w in allowed if w["exe"] in GRB_EXES), key=lambda w: w["client"][2] * w["client"][3],
+                          default=None)
+                tried = ok = 0
+                for w in allowed:
+                    tried += 1
+                    try:
+                        f = desk.grab(w)
+                    except OSError as e:
+                        line(idx, {"t": round(now, 3), "what": "grab failed", "exe": w["exe"], "error": str(e)})
+                        continue
+                    ok += 1
+                    if f is None:
+                        continue
+                    f = f.downscale(scale) if scale > 1 else f
+                    key = (f.w, f.h, f.sig())
+                    h = w["hwnd"]
+                    if h not in wins_seen:
+                        wins_seen[h] = {"exe": w["exe"], "title": desk.title(h), "size": w["client"][2:],
+                                        "first_t": round(now, 3), "frames": 0}
+                    if last.get(h) == key:
+                        same += 1
+                    else:
+                        last[h] = key
+                        name = f"{n:05d}_{now:07.1f}s_{w['exe'].rsplit('.', 1)[0]}.png"
+                        png_write(os.path.join(fdir, name), f)
+                        n += 1
+                        wins_seen[h]["frames"] += 1
+                        line(idx, {"t": round(now, 3), "what": "frame", "file": name, "exe": w["exe"], "hwnd": h,
+                                   "title": wins_seen[h]["title"], "client": w["client"], "front": h == fg})
+                    if grb is not None and h == grb["hwnd"]:
+                        if minimap(f)["seen"]:
+                            world_since = now if world_since is None else world_since
+                        else:
+                            world_since = None
+                fails = fails + 1 if tried and not ok else 0
+                if fails >= RECORD_CAPTURE_FAILS:
+                    stopped = "capture_failed"
+                    break
+                if grb is None:
+                    world_since = None
+                if world_since is not None and now - world_since >= world_s:
+                    world_at = round(world_since, 3)
+                    line(idx, {"t": round(now, 3), "what": "world", "since": world_at})
+                    stopped = "world"
+                    break
+            if inputs is not None:
+                scope_inputs(allowed)
+                if hooks_ok is not None and not hooks_ok() and hooks_lost_at is None:
+                    hooks_lost_at = round(now, 3)
+                    line(inp, {"t": hooks_lost_at, "what": "hooks lost: no input logged from here"})
+            idx.flush()
+            if inp:
+                inp.flush()
+            wait = t0 + ticks / hz - clock()
+            if wait > 0:
+                sleep(wait)
+    except KeyboardInterrupt:
+        stopped = "interrupted"
+    finally:
+        if inputs is not None and not inp.closed:
+            scope_inputs([])                      # the last presses: scoped by app, no positions
+        idx.close()
+        if inp:
+            inp.close()
+    summary = {"stopped": stopped, "duration_s": at_s(), "anchor_epoch": round(e0, 6), "ticks": ticks,
+               "ticks_other_in_front": other_ticks, "frames": n, "same_frames": same, "world_at_s": world_at,
+               "windows": list(wins_seen.values()), "dir": out_dir, "scale": scale, "hz": hz,
+               "input": None if inputs is None else {"kept": kept, "elsewhere_ticks": elsewhere,
+                                                     "hooks_lost_at_s": hooks_lost_at}}
+    with open(os.path.join(out_dir, "record.json"), "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=1)
+    return summary
 
 
 def emit(obj, code=EXIT_OK, cmd=None):
@@ -4897,6 +5419,50 @@ def cmd_release(a):
                  "abort_kind": "unreleased" if left else None}, EXIT_NEG if left else EXIT_OK, "release")
 
 
+def cmd_record(a):
+    _granted(a, "record (it watches GRB's and Ubisoft Connect's windows"
+             + (", and logs what is pressed in them)" if a.log_input else ")"))
+    if not 0.2 <= a.hz <= 10:
+        raise Abort(EXIT_USAGE, "--hz must be between 0.2 and 10", kind="usage")
+    rd = _run_dir(a)
+    out = os.path.join(rd, "record")
+    if os.path.exists(os.path.join(out, "index.jsonl")):
+        raise Abort(EXIT_USAGE, f"{out} already holds a recording: give a new --run-dir", kind="usage")
+    stop_file = os.path.abspath(a.stop_file or os.path.join(rd, "STOP"))
+    if os.path.exists(stop_file):
+        raise Abort(EXIT_USAGE, f"the stop file {stop_file} exists already: remove it first", kind="usage")
+    desk = LiveDesk(a.method)
+    guard = ilog = None
+    try:
+        if a.log_input:
+            ilog = InputLog(xinput=_xinput())
+            guard = Guard(mouse=True, observer=ilog.observe)
+            if not guard.start():
+                raise Abort(EXIT_INTERNAL, "could not install the hooks for --log-input; nothing recorded",
+                            kind="guard_failed")
+            ilog.start()
+        log(f"recording GRB's and Ubisoft Connect's windows at {a.hz:g} Hz into {out} until the world shows "
+            f"(at most {a.max_s:g} s; to stop early, create {stop_file})"
+            + ("; logging input in those windows, scoped" if ilog else ""))
+        res = record_loop(desk, out, a.hz, a.max_s, a.world_s, stop_file, a.scale, ilog,
+                          hooks_ok=(lambda: guard.alive) if guard else None)
+    finally:
+        try:
+            if ilog:
+                ilog.stop()
+        finally:
+            try:
+                if guard:
+                    guard.stop()
+            finally:
+                desk.close()
+    res.update(fallbacks=desk.fallbacks, stop_file=stop_file, input_logged=bool(ilog))
+    kind = {"world": None, "stop_file": None, "max_s": "did_not_arrive", "max_frames": "did_not_arrive",
+            "interrupted": "halted", "capture_failed": "capture_failed"}.get(res["stopped"], "internal")
+    err = None if kind is None else f"recording stopped ({res['stopped']}) before GRB's world showed"
+    return emit(dict(res, error=err, abort_kind=kind), EXIT_OK if kind is None else EXIT_NEG, "record")
+
+
 def cmd_selftest(a):
     checks = selftest(a.no_input, a.keep, a.force_window, a.no_window)
     failed = [c["name"] for c in checks if c["ok"] is False]
@@ -5011,6 +5577,21 @@ def build_parser():
     p = sub.add_parser("release", parents=[shared],
                        help="let go of keys a killed run left held down (needs --granted, unless --dry-run)")
     p.add_argument("--dry-run", action="store_true", help="list them, send nothing")
+    p = sub.add_parser("record", parents=[shared],
+                       help="watch a launch by hand: frames of GRB's and Ubisoft Connect's windows until the world "
+                            "(needs --granted; sends nothing, takes no focus)")
+    p.add_argument("--method", default="auto", choices=("auto", "dxgi", "bitblt"),
+                   help="auto: DXGI duplication per monitor, BitBlt where that fails")
+    p.add_argument("--scale", type=int, default=None, choices=(1, 2, 4), help="downsample saved frames (default 2)")
+    p.add_argument("--hz", type=float, default=RECORD_HZ, help=f"grabs a second (default {RECORD_HZ:g})")
+    p.add_argument("--max-s", type=float, default=RECORD_MAX_S, help=f"stop after this long (default {RECORD_MAX_S:g})")
+    p.add_argument("--world-s", type=float, default=RECORD_WORLD_S,
+                   help=f"stop once GRB shows its HUD minimap this long (default {RECORD_WORLD_S:g})")
+    p.add_argument("--stop-file", help="stop when this file appears (default: D/STOP)")
+    p.add_argument("--log-input", action="store_true",
+                   help="also log what is pressed while GRB or Ubisoft Connect is in front: navigation keys by "
+                        "name, any other key as 'char key', clicks and wheel with positions, pad button edges; "
+                        "nothing from other apps (notes §3.2)")
     return ap
 
 
@@ -5031,7 +5612,8 @@ def main(argv=None):
     if hasattr(a, "scale") and a.scale is None:
         # kilt-motion at full size holds ~950 MB of frames and spends ~26 s writing PNGs (151 ms a frame at
         # 1584x861 on SylDesk); at 2 it is ~240 MB and ~4 s, well inside the orchestrator's 60 s bound.
-        a.scale = 2 if a.cmd == "run" and getattr(a, "script", None) in ("kilt-motion", "prepare") else 1
+        half = a.cmd == "record" or (a.cmd == "run" and getattr(a, "script", None) in ("kilt-motion", "prepare"))
+        a.scale = 2 if half else 1
     global FRAME_BUDGET
     FRAME_BUDGET = max(0, a.frame_budget_mb) << 20
     capped = memory_cap(a.mem_mb)
@@ -5048,7 +5630,7 @@ def main(argv=None):
         if a.cmd == "ref" and a.action in ("add", "drop") and not a.name:
             raise Abort(EXIT_USAGE, "ref add/drop needs a state name", kind="usage")
         return {"find": cmd_find, "capture": cmd_capture, "send": cmd_send, "ref": cmd_ref, "where": cmd_where,
-                "run": cmd_run, "hem": cmd_hem, "release": cmd_release}[a.cmd](a)
+                "run": cmd_run, "hem": cmd_hem, "release": cmd_release, "record": cmd_record}[a.cmd](a)
     except Abort as e:
         return emit(dict(error=e.reason, abort_kind=e.kind, **e.extra), e.code, a.cmd)
     except MemoryError:
