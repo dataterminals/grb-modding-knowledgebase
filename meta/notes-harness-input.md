@@ -2030,6 +2030,16 @@ background, not yet verified covered). `wgc` is the fallback once it has run liv
 - `prepare --observe-only`;
 - selftests for each: a fake guard swallowing and aborting mid-blip, the give-back order, swallow mode
   timing out.
+- **The hub's requirement: prove swallow mode can never stick.** Three selftests, each ending with input
+  flowing again:
+  - the process killed (`TerminateProcess`) mid-swallow: Windows drops a dead thread's hooks, shown,
+    not assumed;
+  - the hook thread stalled past the 3 s deadline;
+  - an exception raised inside the blip.
+
+  They need a real desktop: a child process holds the hooks, and a harmless key (F24, which no app
+  binds) goes to a test window of the tool's own. So they belong to the selftest's window round, run
+  in a granted window. The second reader reviews exactly this.
 
 Elsewhere: the integrator's spec without a drive (`background-pad.run.json`), and layer 3's read of a
 background GRB.
