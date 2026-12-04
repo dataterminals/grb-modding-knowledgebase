@@ -1690,14 +1690,16 @@ def asset_scan(proc, refs, args, report, vt=None, stop_when_found=False):
 # =========================================================================== what pins a cloth (slots)
 
 def _inst_header(proc, o):
-    """A cloth instance's first 0x100 bytes, decoded: vtable, (1, V), five {ptr, count} slots, +0xBC."""
-    b = proc.read(o, 0x100)
+    """A cloth instance's first 0x190 bytes, decoded: vtable, (1, V), five {ptr, count} slots, the +0xBC
+    scalar, and the gravity vector the instance holds at +0x180 (verified live on vanilla and S1)."""
+    b = proc.read(o, 0x190)
     if b is None:
         return None
     one, V = struct.unpack_from("<II", b, 0x08)
     return {"vt": struct.unpack_from("<Q", b, 0)[0], "one": one, "V": V,
             "slots": [struct.unpack_from("<QI", b, 0x10 + 16 * k) for k in range(5)],
-            "bc": struct.unpack_from("<f", b, 0xBC)[0]}
+            "bc": struct.unpack_from("<f", b, 0xBC)[0], "grav": struct.unpack_from("<3f", b, 0x180),
+            "grav_sign": b[0x18B]}
 
 
 def _inst_ok(h, vt=None):
@@ -1910,7 +1912,9 @@ def slots_report(o, h, s, ref):
     """One instance's summary; per-particle arrays go to the run file."""
     V, nv = s["V"], max(1, s["valid"])
     mean03 = [x / nv for x in s["sum03"]]
-    e = {"object": hexaddr(o), "V": V, "bc": round(h["bc"], 5), "samples": s["valid"], "bad": s["bad"],
+    e = {"object": hexaddr(o), "V": V, "bc": round(h["bc"], 5),
+         "gravity_obj180": [round(x, 4) if math.isfinite(x) else None for x in h["grav"]],
+         "gravity_sign_byte": f"{h['grav_sign']:02x}", "samples": s["valid"], "bad": s["bad"],
          "reseated": s["reseated"], "slot0_to_slot3_m": {"per_particle_max": _qs(s["max03"]),
                                                          "per_particle_mean": _qs(mean03)},
          "slot0_to_slot1_m": {"per_particle_max": _qs(s["max01"]), "samples": s["n01"]} if s["n01"] else None,
@@ -2697,6 +2701,7 @@ def selftest():
             se, _ = slots_report(info["instance_addr"], h, ss, synthetic_pervertex()[0])
             check("slots: w lanes reported (the pinned ring's -1), height bands rise to the hem, kind 0 correlates",
                   set(k.split(":")[1] for k in (se["w_nonzero"] or {})) == {"-1"}
+                  and len(se["gravity_obj180"]) == 3 and len(se["gravity_sign_byte"]) == 2
                   and se["by_height"][0]["max03_max"] < 1e-4 and se["by_height"][-1]["max03_mean"] > 0.05
                   and (se["by_kind"]["0"]["spearman_vs_max03"] or 0) > 0.5,
                   {"w": se["w_nonzero"], "kind0": se["by_kind"]["0"], "bands": [b["max03_mean"] for b in se["by_height"]]})

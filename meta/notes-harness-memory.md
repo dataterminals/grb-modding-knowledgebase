@@ -908,6 +908,45 @@ and `S1F` is `D:\GRB_Backups\2026-11-30_lane2a\S1_gravity\DataPC_patch_01\1_-_Cl
 (≥ 0.85 m) rather than by phase name. In that run, settle2 sat in a held lower stance (waist
 0.61 m).
 
+**S1a-pad with the full read** (the maintainer's next run, put-in of S1):
+
+```
+--mem-mb 1024 kilt --seconds 60 --hz 10 --slots --no-early-stop --locate-timeout 75
+  --asset-cloth D:\GRB_Backups\2026-11-30_lane2a\source\DataPC.forge\1733659031182_-_Cloth_FTP_Kilt.data
+  --asset-cloth D:\GRB_Backups\2026-11-30_lane2a\S1_gravity\DataPC_patch_01\1_-_Cloth_FTP_Kilt.data
+```
+
+This is one `args` list. Use `ready_timeout` 90 and `bound` 240.
+- **Asset references: female only.** The scan stops once every reference has a framed copy. A male
+  reference never resident would keep it running to `--asset-timeout`.
+- **Without R2,** drop `--no-early-stop --locate-timeout 75` and keep `ready_timeout` 60. The
+  locate then usually ends in 15–40 s.
+
+Reads:
+- the verdict (`stats`);
+- `asset.packages`: the female LODs against vanilla read 4 bytes each (the sign bytes, `41`);
+  against S1 they read `identical`;
+- `slots[female0]`: `gravity_obj180` should read +10 again, with `gravity_sign_byte` `41`;
+  `by_height` is R1 under S1;
+- the other `slots[]` entries are R2.
+
+The `slots` block now reports each instance's `gravity_obj180` and `gravity_sign_byte`, read from
+the header it re-reads every tick anyway.
+
+**Run time:**
+- locate: up to 75 s (15–40 s with the early stop);
+- sampling: 60 s;
+- asset: 10–45 s, capped at 60 s;
+- JSON: about 1 s.
+
+Worst case about 200 s, so the bound is 240 s. The ready file still comes right after the first
+valid hem sample: after the locate, before the slots and asset work.
+
+**Correction, on the vanilla-pad run's p10 of 0.653.** The slot-3 pick doesn't explain it: on
+the pinned kilt, slot 3 sits within about 1.5 cm of slot 0, about 0.03 in ratio. The 0.65 is the
+held lower stance. It began about 1.5 s into settle and lasted the remaining 47 s of the 60 s
+sampling, so about 79% of the rows sit at 0.65.
+
 ## What's left
 
 - [x] **Step 6:** relaunch check. Done on the second launch (see above).

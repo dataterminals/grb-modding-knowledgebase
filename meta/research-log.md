@@ -9678,6 +9678,12 @@ Selftest 52/52. The specs:
 
 Probe args, timeouts and what counts are in `meta/notes-harness-memory.md`.
 
+**S1a-pad args (same day):** `kilt --slots --no-early-stop --locate-timeout 75` with two female
+`--asset-cloth` references, vanilla and S1. `ready_timeout` 90, `bound` 240. The `slots` block now
+also reports each instance's `obj+0x180` gravity. **Correction:** the vanilla-pad run's p10 of
+0.653 is the held lower stance (about 79% of the rows), not the slot-3 pick, which is worth at
+most about 0.03.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
