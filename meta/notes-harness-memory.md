@@ -384,7 +384,7 @@ sign bytes at fixed offsets from it: `c1` means vanilla data was loaded, `41` me
 More generally, the probe can diff the whole resident package against a reference `.data`. That
 works for any cloth mod, not just S1.
 
-### The `asset` command (built offline, 2026-12-03; not yet run on the game)
+### The `asset` command (built offline 2026-12-03; run live on vanilla and on S1, below)
 
 ```
 python tools/grb_memprobe.py asset --pid P --run-dir <run>\layer3            # the staged vanilla kilt
@@ -486,12 +486,59 @@ folder.
 > - **Package `41`, instance `41`, hem still hangs:** gravity is applied, but held by constraints
 >   or overridden later in the step.
 
+### Second run: S1, the decisive read (2026-12-04)
+
+This run was on SylDesk: `GRB.exe`, pid 56328, with S1 put in (STEP 1 run again through the
+harness). The maintainer was in the world in the kilt, female operator. The orchestrator's kilt
+probe ran first and read a standing ratio median of 0.955: the hem hung.
+
+Then came one read-only `asset --instance` pass, against the vanilla and the S1 kilt cloths
+together, under a 768 MB cap. It took 45 s. Before the window, both staged S1 copies
+(`DataPC_patch_01` and `Bootstrap_Split_patch_01`) were checked offline: they are byte-identical
+per LOD, and each differs from vanilla in its 4 sign bytes only.
+The run file is `live-2026-12-04\S1-asset\layer3\memprobe_asset.json`.
+
+> **Verified (live): the game loaded our S1 copy, and the instance took its gravity.**
+>
+> | | female LOD0 | female LOD1 |
+> | --- | --- | --- |
+> | Package sign bytes | `41` ×4, z = +10 | `41` ×4, z = +10 |
+> | Bytes read | 139,529 / 139,529 | 57,138 / 57,138 |
+> | Differ from vanilla | 4 (§4357 +13, §4398 +11, twice each, `c1` → `41`) | 4, the same |
+> | Differ from S1 | 0 | 0 |
+> | Instance | `0x2144D8AF030` (V 262; `obj+0xBC` 1.0082) | `0x214A0BA5440` (V 120; 1.0161) |
+> | `obj+0x180` | (0, 0, **+10**), `41` at `obj+0x18B` | (0, 0, **+10**), `41` |
+>
+> - The male LODs are not resident (female operator).
+> - The two instances are the ones the orchestrator's kilt probe found.
+> - The build gate passed (CL 7793716).
+> - Compared with the vanilla dump, the configured constants around the gravity vector are
+>   unchanged: 0.5, 0.6, the per-LOD 1.0082 / 1.0161, 1000, 0.01, 5, 32, 10, 8, 12, 14, 24, 1.1
+>   and π. Gravity's Z flipped from −10 to +10. The other dwords that differ are pointers, or
+>   words that differ between LODs in vanilla too (runtime state or padding).
+>
+> **The reading: the third case.** The authored gravity reaches the cloth instance, and the hem
+> still hangs (ratio 0.955, in the vanilla standing range).
+>
+> **Inferred, not verified:**
+> - That the solver steps with `obj+0x180`. If it does, the hem's position isn't driven by this
+>   gravity: something holds it, such as the cloth's MaxDistance/skinning constraints, or a later
+>   stage of the step.
+> - If it doesn't, the solver's gravity lives somewhere this dump didn't reach.
+
+> **Tool note:** with two references for the same cloth (vanilla and S1), `summary` counts each
+> copy once per reference (`gravity_sign_bytes` read `{"41": 16}` for 8 fields). The per-copy
+> entries are exact. Pair them by index with `references`.
+
 > **Settled by the vanilla run (above):**
 > - The raw package is still resident on a fresh launch.
 > - The instance holds a gravity vector inline at `obj+0x180`.
 >
+> **Settled by the S1 run (above):** the game loads our copy, and the instance takes its gravity
+> (+10). The hem still hangs.
+>
 > **Still open:**
-> - Whether the solver steps with `obj+0x180`. The S1 launch decides.
+> - Whether the solver steps with `obj+0x180`. If it does, what holds the hem.
 
 ## What's left
 
@@ -505,6 +552,8 @@ folder.
       instances list (`cloth_instances` in the JSON) already shows every simulated cloth's V and
       buffers.
 - [ ] The Vulkan exe (`GRB_vulkan.exe`) has no RVA. L2 and L3 still apply there.
-- [ ] **Which data loaded** (see the section above). The vanilla run is done: the package is
-      resident, 0 bytes differ, and the instance holds (0, 0, −10) at `obj+0x180`. Still to do:
-      `asset --instance` in the next S1 launch, reading the package's sign bytes and `obj+0x18B`.
+- [x] **Which data loaded** (see the section above). Vanilla: the package is resident, 0 bytes
+      differ, and the instance holds (0, 0, −10). S1 (2026-12-04): the package is our copy and the
+      instance holds (0, 0, +10), yet the hem hangs. That's the third case.
+- [ ] What holds the hem under +10 gravity: constraints (MaxDistance, skinning), or a solver
+      gravity elsewhere. Needs a test of its own; it is not a probe question.

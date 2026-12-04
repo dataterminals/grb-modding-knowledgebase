@@ -9560,6 +9560,26 @@ cap and took 51 s.
   - package `41`, instance `c1`: S1's gravity is ignored;
   - package `41`, instance `41`: gravity is applied, but held by constraints.
 
+**S1 window (live, 2026-12-04): the third case.** The orchestrator ran STEP 1 (S1a) again with S1
+put in (SylDesk, pid 56328, female operator in the kilt). Its kilt probe read a standing ratio
+median of 0.955: the hem hung. Then one read-only `asset --instance` pass, against the vanilla and
+the S1 cloths together (768 MB cap, 45 s).
+- **VERIFIED:** our S1 copy is what the game loaded:
+  - female LOD0 (139,529 B) and LOD1 (57,138 B) each differ from vanilla in 4 bytes, exactly the
+    gravity sign bytes (`c1` → `41`), and from S1 in 0;
+  - all 8 sign bytes read `41`;
+  - the male LODs are not resident.
+- **VERIFIED:** both kilt instances took the authored gravity: `obj+0x180` = (0, 0, +10), with `41`
+  at `obj+0x18B`. These are the instances the kilt probe found.
+  - The configured constants around it are unchanged from vanilla.
+  - The other differing dwords are pointers or runtime/padding words.
+- **INFERRED:** if the solver steps with `obj+0x180`, upward gravity doesn't lift the hem.
+  Something else holds it: the MaxDistance/skinning constraints, or a later stage. If it doesn't
+  step with `obj+0x180`, the solver's gravity is elsewhere.
+- **Consequence for STEP 1:** "the game ignores our cloth file" is ruled out. The file loads, and
+  its gravity reaches the instance. The next question is what pins the hem, and that's for a
+  cloth test, not the probe.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
