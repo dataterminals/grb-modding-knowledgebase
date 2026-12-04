@@ -2285,6 +2285,40 @@ failed, 0 skipped.**
 
 Next: W3, W4 and W6, with GRB, in the background.
 
+**The blip checks (live, 2026-12-04, 12:34–12:38, SylDesk, vanilla; on `d865acf`).** The maintainer said
+"Run the blip checks"; the hub launched GRB (pid 45348) through layer 1's watch. Run dir
+`D:\GRB_Backups\harness-runs\20261204-123435_blips`, with a read-only foreground log (20 ms) beside it.
+
+| Check | Result |
+| --- | --- |
+| launch (D3) | `await-game --background` gave the front back to the maintainer's window for Connect's window (0.19 s) and for GRB's splash. **Then GRB's main window held the front for 53 s** (until the maintainer clicked into their window) |
+| **W3** | **Passed:** blip 1 at the title held the front 1.0 s; pad A passed the title (connecting followed) |
+| **W4** | **Failed, a finding:** 20 blips at character select, each 1.7–2.8 s, ~4 s apart, ~80 s in all. **The busy spinner never cleared:** the click frames show it still turning at click 20, and the card's popup never showed, so nothing was pressed and the step ran out of ready tries (`did_not_arrive`) |
+| W6 | **Not done:** the maintainer's one Shift tap (on the beep cue) fell inside those 53 s, not inside a blip |
+
+> **Verified (live):**
+> - a blip with pad A passes the title;
+> - with only short blips of focus, character select doesn't finish loading. With GRB in front
+>   continuously (11:13) the spinner was gone within ~25 s; here it was still turning after ~80 s of 2 s
+>   blips.
+
+> **Inferred:** character select's loading needs GRB focused, continuously or for longer than a blip. It
+> doesn't progress, or starts over, while GRB is in the background.
+
+**A flaw in the focus keepers (layer 2's).**
+- `await-game --background` gives the front back once per new window handle. GRB's main window is
+  evidently its splash window, resized, so its second grab wasn't given back.
+- The run's keeper then started with GRB already in front, had no window of the maintainer's to return
+  to, and treated that as their choice. So blips waited, and anything typed in those 53 s went to GRB.
+  Only one Shift tap went there, at the title, and nothing came of it.
+- **The fix:** the launch keeper gives back on every self-raise, with the run keeper's choice rules, and
+  the run inherits the maintainer's last window. Not built yet.
+
+**Open, with the hub and the maintainer:** how character select is crossed in the background route.
+- **A:** one announced foreground hold there (≤ ~30 s, the maintainer hands off).
+- **B:** a probe of what holds the loading.
+- **C:** the background route stops before character select.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

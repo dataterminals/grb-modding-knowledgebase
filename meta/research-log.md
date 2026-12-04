@@ -10972,3 +10972,8 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
 - **Then (live, 12:32): the never-stick window.** The full selftest window round on `d865acf`: 56/56.
   Input flowed again after the swallowing process was killed, while its hook was hung, and after an
   exception inside a blip. Swallow mode can't stick.
+- **Then (live, 12:34–12:38): the blip checks.** W3 passed: a 1.0 s blip with pad A passed the title.
+  W4 found that character select's busy spinner never clears with only 2 s blips of focus (20 blips,
+  ~80 s; with GRB in front it cleared within ~25 s), so the background route can't cross character
+  select as built. A keeper flaw: GRB's main window (its splash resized) held the front for 53 s after
+  the launch. W6 not done. Open: how to cross character select (notes §3.4).
