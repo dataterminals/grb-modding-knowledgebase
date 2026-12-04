@@ -2482,7 +2482,28 @@ instead of `"press_on": ["charselect_hover"]`.
     - a foreign injected move isn't a warp.
   - **Mutations:** switching off the exception, the window, the zero-move test or the cap each fails the
     check.
-- **Not yet:** a second reader's review, and any live run. It loosens the guard, so it needs both first.
+- **The second reader** (a read-only review subagent, given the code): "nothing serious". Their reading of
+  the worst case: across a run, a real hand can have at most 20 mouse events go uncounted (~20 ms of motion
+  at 1000 Hz, ~160 ms at 125 Hz), then the run trips. Their suggestions, all taken:
+  - **The real cursor too.** "Moves nothing" was judged by the hook's last point alone, which can be stale
+    after events the hook missed, or pinned by a game. Now the cursor (`GetCursorPos`) must also be at the
+    point. For hardware input the hook runs before the cursor moves. The process is per-monitor-v2 DPI
+    aware (`set_dpi_aware`), so both are physical pixels.
+  - **The evidence.** Probe B's trip record kept only the third of at least three moves, and
+    `from_ours_px` is the distance from our point, not from the previous event. So it doesn't prove all
+    three moved nothing. Trip records now carry `from_last_px`, how far the event moved the cursor, and a
+    `MOVE_TRIP` carries all its moves (`moves`), so the next live trip answers that.
+  - **Every command reports.** Every command's output, not only `run`'s, now carries `ignored_warps`
+    (`emit`, from every guard of the process).
+  - **Background mode.** Between blips the exception is off (`warp_ok`): after a blip we put the pointer
+    back with a marked move, and the maintainer's own zero-moves there would otherwise use up the cap.
+    It's on only inside a blip.
+  - **Left as is.** An ignored warp still reaches GRB, and doesn't count as the maintainer's input for the
+    quiet gap (`blip()` also checks `idle_s()`); the cap bounds both.
+- **Re-tested:** selftest 47 passed, 1 skipped, with two more cases (the cursor elsewhere; switched off)
+  and the blip and `_keeper_arm` switching it. Seven mutations each fail the check: the exception, the
+  window, the cursor check, the zero-move test, `warp_ok`, the blip's switch-off, the cap.
+- **Not yet:** any live run. It waits for the maintainer's go.
 
 ## 4. The hem metric (v2)
 

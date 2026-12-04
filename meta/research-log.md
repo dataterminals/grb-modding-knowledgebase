@@ -11009,3 +11009,8 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   exactly at our own last marked point, and comes within 5 s of our last marked mouse event. The 21st in
   a run trips. Everything else trips as before. Why 5 s: probe B's trip came ~3.5 s after our last move,
   and the guard counts three moves within 0.25 s before it trips (notes §3.4).
+- **Then (offline): the second reader on the zero-move exception: "nothing serious".** Their suggestions
+  are taken. The real cursor must also be at the point (`GetCursorPos`). Trip records carry how far each
+  event moved the cursor, and a `MOVE_TRIP` carries all its moves, since probe B's record can't show that
+  all three moved nothing. Every command reports `ignored_warps`. Between blips in background mode the
+  exception is off. Seven mutations each fail the check (notes §3.4).

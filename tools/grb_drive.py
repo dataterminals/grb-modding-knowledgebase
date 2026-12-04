@@ -302,13 +302,24 @@ def _key_trip(kind, wp, k):
             "extra": int(k.dwExtraInfo or 0)}
 
 
-def _mouse_trip(kind, wp, m, last_ours=None):
+def _mouse_trip(kind, wp, m, last_ours=None, last_pt=None):
     """A guard trip's record of a mouse event: what, where, how it was sent (flags: 0x01 injected), the
-    sender's mark, and how far it was from where our own last marked mouse event was (px; None before any)."""
+    sender's mark, how far it was from where our own last marked mouse event was, and from the last point
+    the hook saw before it, i.e. how far it moved the cursor (px; None before any)."""
     x, y = int(m.pt.x), int(m.pt.y)
     d = None if last_ours is None else round(math.hypot(x - last_ours[0], y - last_ours[1]), 1)
+    dl = None if last_pt is None else round(math.hypot(x - last_pt[0], y - last_pt[1]), 1)
     return {"kind": kind, "msg": int(wp), "pt": [x, y], "flags": int(m.flags), "extra": int(m.dwExtraInfo or 0),
-            "from_ours_px": d}
+            "from_ours_px": d, "from_last_px": dl}
+
+
+def _cursor_pos():
+    """Where the cursor is (GetCursorPos). In a low-level mouse hook, for hardware input, that is still where
+    it was before the event: the zero-move exception's own check that the event moves nothing."""
+    p = wt.POINT()
+    if not user32.GetCursorPos(ctypes.byref(p)):
+        return None
+    return int(p.x), int(p.y)
 
 
 class Abort(Exception):
@@ -888,6 +899,8 @@ def _keeper_arm(keys, hwnd, start=True):
     """A background run's focus keeper (script_path): over GRB's window, giving the front back to the
     maintainer's window (_keeper_mine), on its own thread unless start is False (the selftest)."""
     keys.background, keys.keep_from = True, {hwnd}
+    if keys.guard is not None:
+        keys.guard.warp_ok = False                # the zero-move exception: inside blips only (Keys.blip)
     keys._fg_mine = _keeper_mine(hwnd)
     keys.note("keeper_start", front=_brief(foreground()), mine=_brief(keys._fg_mine))
     if start:
@@ -1164,6 +1177,9 @@ def _xinput():
     return None
 
 
+_GUARDS = []                                  # every Guard of this process: emit() reports their ignored warps
+
+
 class Guard:
     """Low-level keyboard + mouse hooks that notice input that isn't ours while we drive.
 
@@ -1206,6 +1222,9 @@ class Guard:
         self.last_ours_t = 0.0                # and when (perf_counter)
         self._last_pt = None                  # the last point the mouse hook saw, any event it let through
         self.warps, self.warps_ignored = [], 0   # the zero-move exception: what it let pass, and how many
+        self.warp_ok = True                   # off between blips in background mode (_keeper_arm, Keys.blip)
+        self._move_recs = []                  # the recent real moves (pt, how far each moved): a MOVE_TRIP's record
+        _GUARDS.append(self)
         self.swallow_until = 0.0              # perf_counter: until then real input is held back (a blip, D1)
         self.swallowed = 0
         self.last_click = None                # (t, x, y) of the last real button down: did it land on GRB?
@@ -1337,21 +1356,26 @@ class Guard:
                 else:
                     self.other += 1
                     if (self.foreign and not move) or sw:
-                        self._trip(_mouse_trip("mouse-injected", wp, m, self.last_ours_pt))
+                        self._trip(_mouse_trip("mouse-injected", wp, m, self.last_ours_pt, self._last_pt))
             elif move and self._warp(m):
                 pass                                                  # moved nothing, at our point: not a hand
             elif move:
                 now = self.last_real = time.perf_counter()
                 self._moves = [t for t in self._moves[-16:] if now - t < self.MOVE_WINDOW_S] + [now]
+                ev = _mouse_trip("mouse", wp, m, self.last_ours_pt, self._last_pt)
+                self._move_recs = [r for r in self._move_recs[-16:] if now - r[0] < self.MOVE_WINDOW_S] + \
+                    [(now, ev["pt"], ev["from_last_px"])]
                 if sw or len(self._moves) >= self.MOVE_TRIP:          # in a blip, a single move is a hand
-                    self._trip(_mouse_trip("mouse", wp, m, self.last_ours_pt))
+                    ev["moves"] = [{"pt": r[1], "from_last_px": r[2], "ms_before": round((now - r[0]) * 1000)}
+                                   for r in self._move_recs[-self.MOVE_TRIP:]]   # all of them, not just the last
+                    self._trip(ev)
                 else:
                     self.jitter += 1
             else:
                 self.last_real = time.perf_counter()
                 if int(wp) in (0x0201, 0x0204, 0x0207, 0x020B):     # a button down: maybe a window brought forward
                     self.last_click = (self.last_real, int(m.pt.x), int(m.pt.y))
-                self._trip(_mouse_trip("mouse", wp, m, self.last_ours_pt))
+                self._trip(_mouse_trip("mouse", wp, m, self.last_ours_pt, self._last_pt))
             if hold:
                 self.swallowed += 1
                 return 1                                              # held back: it reaches no window
@@ -1362,16 +1386,18 @@ class Guard:
         """The zero-move exception (WARP_WINDOW_S, WARP_CAP): True when this unmarked, not-injected move is
         let pass as ignored_warp, or, past the cap, tripped here (kind mouse-warp-cap); False when it is
         counted as a move as before. Only for a move whose point is the last point the hook saw AND our own
-        last marked mouse point, within WARP_WINDOW_S of our last marked mouse event."""
+        last marked mouse point, within WARP_WINDOW_S of our last marked mouse event, with the cursor really
+        there (GetCursorPos: the hook's last point can be stale after events it missed, or a pinned cursor),
+        and only while warp_ok (off between blips in background mode)."""
         pt = (int(m.pt.x), int(m.pt.y))
-        if self._last_pt != pt or self.last_ours_pt is None or tuple(self.last_ours_pt) != pt:
+        if not self.warp_ok or self._last_pt != pt or self.last_ours_pt is None or tuple(self.last_ours_pt) != pt:
             return False
         since = time.perf_counter() - self.last_ours_t
-        if since > self.WARP_WINDOW_S:
+        if since > self.WARP_WINDOW_S or _cursor_pos() != pt:
             return False
         self.warps_ignored += 1
         if self.warps_ignored > self.WARP_CAP:
-            self._trip(_mouse_trip("mouse-warp-cap", 0x0200, m, self.last_ours_pt))
+            self._trip(_mouse_trip("mouse-warp-cap", 0x0200, m, self.last_ours_pt, self._last_pt))
             return True
         if len(self.warps) < self.MAX_KEEP:
             self.warps.append({"what": "ignored_warp", "pt": list(pt), "since_ours_ms": round(since * 1000),
@@ -1424,7 +1450,7 @@ class Guard:
     def forgive(self):
         self.real, self.seen_real = [], 0
         self._downs.clear()
-        self._moves = []
+        self._moves, self._move_recs = [], []
         self._pad_base = {}
 
     def swallow(self, max_s=None):
@@ -1989,6 +2015,7 @@ class Keys:
                         t0 = time.perf_counter()
                         g.forgive()
                         g.swallow(max_s)                                # 3. (D1)
+                        g.warp_ok = True                                # the zero-move exception: blips only
                         self._blip_prev = prev
                         self.in_blip = True
                         break
@@ -2019,6 +2046,7 @@ class Keys:
             self._give_back(prev)                     # checked (refused: GRB minimised, halt); outside the lock
             with self._keep_lock:
                 g.unswallow()                                           # 9.
+                g.warp_ok = False                     # between blips: their zero-moves at the pointer we put back
                 g.forgive()
                 self._blip_prev = None
                 self.in_blip = False
@@ -4621,7 +4649,10 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
 
         def _pr():
             seen_in.update(fg=foreground(), in_blip=bk.in_blip, swallowing=bk.guard.swallowing())
+            blip_warp.append(bk.guard.warp_ok)
+        blip_warp = []
         bk.blip(_pr)
+        blip_warp.append(bk.guard.warp_ok)
         happy = (seen_in == {"fg": 222, "in_blip": True, "swallowing": True} and fg_now["w"] == 111
                  and not bk.in_blip and not bk.guard.swallowing())
 
@@ -4700,6 +4731,7 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         rk = _BlipKeys()                                         # the run starting with GRB in front,
         fg_now["w"] = 222
         _keeper_arm(rk, 222, start=False)                        # through script_path's own wiring
+        arm_warp = rk.guard.warp_ok                              # the zero-move exception off between blips
         tw += (rk._fg_mine,)                                     # their topmost window, from the start
         rk._keep_focus()
         tw += (fg_now["w"], rk._chosen)                          # sent back at once, not taken for a choice
@@ -5841,6 +5873,8 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         trips = [_mouse_trip("mouse", 0x0200, ms, (499, 257)),
                  _key_trip("key-injected", 0x0100, KBDLLHOOKSTRUCT(176, 0, 0x10, 0, 0))]
     warp = None
+    saved_cp = _cursor_pos
+    globals()["_cursor_pos"] = lambda: (499, 257)  # the real cursor: where our point is, unless a case moves it
     if IS_WIN:                                     # the zero-move exception, fed made-up events (never started)
         def _ev(g, wp, x, y, flags=0, extra=0):
             e = MSLLHOOKSTRUCT()
@@ -5881,16 +5915,34 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         held7 = _ev(w7, 0x0200, 499, 257)
         w8 = _wg()                                 # a foreign injected move at our point: as before (no trip
         _ev(w8, 0x0200, 499, 257, 0x01, 0)         # outside a blip), and not counted as a warp
-        warp = [_res(w) for w in (w1, w2, w3, w4, w5, w6, w7, w8)] + [held7, w1.warps[:1]]
+        globals()["_cursor_pos"] = lambda: (600, 300)
+        w9 = _wg()                                 # the hook's point says "no move", the cursor is elsewhere:
+        for _ in range(3):                         # a stale point or a pinned cursor, counted as before
+            _ev(w9, 0x0200, 499, 257)
+        globals()["_cursor_pos"] = lambda: (499, 257)
+        w10 = _wg()                                # switched off (background mode, between blips)
+        w10.warp_ok = False
+        for _ in range(3):
+            _ev(w10, 0x0200, 499, 257)
+        warp = [_res(w) for w in (w1, w2, w3, w4, w5, w6, w7, w8, w9, w10)] + [held7, w1.warps[:1],
+                [(mv["pt"], mv["from_last_px"]) for mv in (w2.real[0].get("moves", []) if w2.real else [])],
+                arm_warp, blip_warp]
+        _GUARDS[:] = [g for g in _GUARDS if g not in (w1, w2, w3, w4, w5, w6, w7, w8, w9, w10)]   # not emit's
+    globals()["_cursor_pos"] = saved_cp
     ok("the zero-move exception: zero-moves at our point within 5 s are ignored (kept as ignored_warp); a 1 px "
-       "move, a zero-move elsewhere or 6 s late counts as before (3 in 0.25 s trip); a button, the wheel and a "
-       "key always trip; the 21st warp trips (mouse-warp-cap); in a blip a warp is held back, not tripped; a "
-       "foreign injected move is not a warp",
+       "move, a zero-move elsewhere or 6 s late counts as before (3 in 0.25 s trip, the trip keeping all 3 moves "
+       "and how far each moved); a button, the wheel and a key always trip; the 21st warp trips (mouse-warp-cap); "
+       "in a blip a warp is held back, not tripped; a foreign injected move is not a warp; with the real cursor "
+       "elsewhere, or switched off (background mode between blips: off after _keeper_arm and after a blip, on "
+       "inside it), zero-moves count as before",
        warp is None or (warp[0] == (0, 3, []) and warp[1] == (1, 0, ["mouse"]) and warp[2] == (1, 0, ["mouse"])
                         and warp[3] == (1, 0, ["mouse"]) and warp[4][0] == 3 and warp[4][1] == 0
                         and warp[4][2] == ["mouse", "mouse", "key"]
                         and warp[5] == (1, 21, ["mouse-warp-cap"]) and warp[6] == (0, 1, []) and warp[7] == (0, 0, [])
-                        and warp[8] == 1 and warp[9][0]["what"] == "ignored_warp" and warp[9][0]["pt"] == [499, 257]),
+                        and warp[8] == (1, 0, ["mouse"]) and warp[9] == (1, 0, ["mouse"])
+                        and warp[10] == 1 and warp[11][0]["what"] == "ignored_warp" and warp[11][0]["pt"] == [499, 257]
+                        and warp[12] == [([500, 257], 1.0), ([499, 257], 1.0), ([500, 257], 1.0)]
+                        and warp[13] is False and warp[14] == [True, False]),
        cases=warp)
 
     ok("abort details: a burst's real_input keeps the guard's events (device, position, time) for run.json, and "
@@ -6725,6 +6777,9 @@ def emit(obj, code=EXIT_OK, cmd=None):
     out = {"tool": "grb_drive", "cmd": cmd, "contract": 1, "ok": code == EXIT_OK, "error": None,
            "pid": CTX["pid"], "run_dir": CTX["run_dir"], "granted": CTX["granted"]}
     out.update(obj)
+    warps = [w for g in _GUARDS for w in g.warps]
+    if warps or any(g.warps_ignored for g in _GUARDS):   # the zero-move exception: what it let pass (notes §3.4)
+        out["ignored_warps"] = {"n": sum(g.warps_ignored for g in _GUARDS), "first": warps[:10]}
     out["ok"] = code == EXIT_OK
     out["exit"] = code
     sys.stdout.write(json.dumps(out, indent=1, default=str) + "\n")
@@ -7434,8 +7489,6 @@ def script_path(a, t, rd, steps, out):
         keys.release_all(final=True)
         if guard:
             guard.stop()
-            if guard.warps_ignored:                # the zero-move exception: what it let pass (notes §3.4)
-                out["ignored_warps"] = {"n": guard.warps_ignored, "first": guard.warps[:10]}
         if pad:
             pad.close()                            # neutral, then unplug (the driver unplugs on a kill too)
             out["pad_unplugged"] = pad.serial is None
