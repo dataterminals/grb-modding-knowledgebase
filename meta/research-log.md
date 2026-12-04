@@ -11047,19 +11047,26 @@ beyond the staging folders on `D:`.
   - the one problem for each of the four new specs is the missing `hooks.putin`;
   - `s1a-pad`, `s1a-bg`, `vanilla-pad` and `vanilla-bg` still have no problems.
 
-### OPEN — the put-in
+### The put-in (open, then decided)
 - **Neither runbook has a put-in a hook can run.** `test-harness.md` §3.5's rule is that the put-in is
   a hook only when it is file copies.
   - Lane 4 puts in by three ATK GUI steps: unpack the DB container, repack it, repack the forge.
   - Lane 2B needs a fresh ATK unpack once, then an ATK repack per step. R2 also needs the mesh file
     made in the GUI, and the prefetch call is still open.
-- **Nothing pre-repacked is staged,** and neither backup exists yet: 2B's `live_backup\`, lane 4's
-  `backup\`.
-- **Layer 4 doesn't close the gap.** It writes to staging only, and its `compare` needs an expected
-  forge, which only an ATK repack would supply.
-- **Proposed to the hub, undecided:** lane 2A's S1 pattern. The maintainer repacks each step once in
-  ATK and doesn't launch. The result is saved as `<step>_repacked\`, and a README block that copies it
-  in is pinned as the put-in.
+- **Nothing pre-repacked is staged.** When this was written, neither backup existed either. Later
+  the same day the hub reported lane 2B's `live_backup\DataPC_Resources_patch_01.forge`. Re-hashed
+  here, it is `8C295AFD…` (176,390,144 B), at the path the take-out and the checks already use.
+  Lane 4's `backup\` doesn't exist yet.
+- **Layer 4 as it stood didn't close the gap.** It repacks forges into staging only, and its `compare`
+  needs an expected forge.
+- **Decided by the hub, 2026-12-04: lane 2A's S1 pattern.**
+  - Each step is repacked once, without a launch, and saved as `<step>_repacked\` (the forge plus the
+    unpack-folder files, with their hashes).
+  - A README "copy in" block puts them in, and the hooks pin it.
+  - Layer 4, with the maintainer's yes, is building headless `unpack-data` / `repack-data` and a
+    per-step wrapper. These produce lane 4's and 2B's Hill and R1 folders into `D:\GRB_Backups`.
+  - R2's mesh stays an import in ATK's GUI.
+  - The README blocks follow once the folders exist.
 
 ### INFERRED, not checked
 - `kilt-motion`'s third-person distance shows LOD0, so R2's frames show the placeholder.

@@ -1379,14 +1379,20 @@ is file copies.
   - a fresh ATK unpack of the Resources patch, once;
   - an ATK repack per step;
   - for R2, the mesh `.data` made in ATK's GUI, and the prefetch call is still open.
-- Nothing pre-repacked is staged, and neither backup exists yet (2B's `live_backup\`, lane 4's
-  `backup\`). The start checks hash both, so a run refuses before anything goes in.
-- **Proposed to the hub, not decided:** lane 2A's S1 pattern.
-  1. The maintainer repacks each step once in ATK and does not launch.
-  2. The repacked forge and the unpack-folder files are saved as `<step>_repacked\`, with their
-     hashes.
-  3. A README block copies them in, and the hooks pin that block. Its hashes become the launch
+- Nothing pre-repacked is staged yet. The start checks hash both backups, so a run refuses before
+  anything goes in.
+  - Lane 2B's `live_backup\DataPC_Resources_patch_01.forge` exists since 2026-12-04 (176,390,144 B,
+    `8C295AFD…`, re-hashed here), where the take-out and the checks already point.
+  - Lane 4's `backup\` does not exist yet.
+- **Decided by the hub (2026-12-04): lane 2A's S1 pattern.**
+  1. Each step is repacked once, without a launch, and saved as `<step>_repacked\`: the forge plus
+     the unpack-folder files, with their hashes.
+  2. A README "copy in" block puts them in, and the hooks pin it. Its hashes become the launch
      checks.
+  3. Who repacks: layer 4, headless, with the maintainer's yes. It is building `unpack-data` /
+     `repack-data` and a per-step wrapper that write lane 4's and 2B's Hill and R1 `<step>_repacked\`
+     folders into `D:\GRB_Backups`. R2's mesh stays an import in ATK's GUI.
+  4. The README blocks are written once those folders exist.
 - **Until then,** `plan` reports one problem for each of the four specs: there is no `hooks.putin`.
 
 **The background route** (§11.2) can replace the pad route once it is merged and live.
