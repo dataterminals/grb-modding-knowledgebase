@@ -15,7 +15,8 @@ is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 which the integrator owns.
 
 > **Status (2026-12-03):** working on vanilla, verified across two launches.
-> - The selftest passes 34/34.
+> - The selftest passes 43/43, including the `asset` command (see
+>   [Which cloth data did the game load?](#which-cloth-data-did-the-game-load-s1-and-beyond)).
 > - **First launch** (SylDesk, the maintainer in game). The probe found the kilt's particle buffer,
 >   read it while the character stood, walked and crouched, and built three locators.
 > - **Second launch**, a fresh process the same day. The locator held:
@@ -383,12 +384,273 @@ sign bytes at fixed offsets from it: `c1` means vanilla data was loaded, `41` me
 More generally, the probe can diff the whole resident package against a reference `.data`. That
 works for any cloth mod, not just S1.
 
-> **Inferred / not yet checked:**
-> - That the raw package is still resident on a fresh launch. Only launch 1 ran the anchors pass.
-> - Where the *solver's* own gravity lives, if anywhere: in the cloth-instance object or one
->   pointer from it. The raw package is the loaded asset, not the solver state. If S1 reads `41`
->   and the hem still hangs, the solver's copy separates "ignored" from "applied but held by
->   constraints".
+### The `asset` command (built offline 2026-12-03; run live on vanilla and on S1, below)
+
+```
+python tools/grb_memprobe.py asset --pid P --run-dir <run>\layer3            # the staged vanilla kilt
+python tools/grb_memprobe.py asset --pid P --cloth <S1 cloth .data> --lod all   # any reference cloth
+python tools/grb_memprobe.py asset --pid P --instance --run-dir <run>\layer3   # + the instance dump
+```
+
+What it does, in one pass over resident private read-write memory (`--wide` adds mapped and
+read-only memory):
+
+1. **Find.** For each cloth LOD of the reference, search for its body name (section 513, with
+   its NUL), for example `Sim_FTP_Pants_Tactical_Kilt_LOD0_0x193A6217691_0`.
+2. **Diff.** Around each name hit, read the package's full length, resident pages only. Compare
+   it with the reference byte by byte, then list every differing byte range by section, for
+   example `body0 §4357 +13`, with the reference and memory bytes.
+3. **Gravity.** Read every gravity field: §4357 at +2 and §4398 at +0, two of each per LOD. Report
+   each field's value, its sign byte, and the reference's. `c1` means (0, 0, −10), vanilla;
+   `41` means (0, 0, +10), S1.
+4. **Framing.** A copy counts as a package only when every count, body length and 8-byte section
+   header matches the reference (`framed`). A bare name string, or a freed fragment after one, is
+   listed but kept out of `summary.gravity_sign_bytes`.
+
+With `--instance`, it also finds the cloth-instance objects through the verified vtable, keeping
+those whose V matches a reference. For each one it dumps the first 0x200 bytes, and 0x100 bytes at
+every private-memory pointer among them (one level deep), into the run file. It lists the
+gravity-like float triples it finds: two lanes near 0, one between 5 and 50 in magnitude. That
+dump is a starting point for finding where the solver keeps its own gravity.
+
+Output follows contract v1:
+- `references`, `packages[].copies[]` (`framed`, `identical`, `diff_bytes`, `diff_ranges`,
+  `gravity`), `summary` and `instances`;
+- exit 0 when a framed copy is found;
+- exit 1 when none is, and the error says whether the name was there at all.
+
+> **Verified (offline):**
+> - The selftest passes **43/43**. A child process holds a synthetic package twice: once as the
+>   reference and once with gravity flipped.
+>   - The reference copy reads identical.
+>   - The flipped copy reads exactly 4 differing bytes: `body0 §4357 +13` and `body0 §4398 +11`,
+>     twice each, every one `c1` → `41`.
+>   - A bare name hit reads unframed.
+>   - A name the child never held gives nothing.
+>   - The instance dump finds (0, 0, −10) one pointer from the object.
+> - On the real kilt cloths (vanilla and S1, from the lane 2A backups), the reference packages
+>   walk cleanly:
+>   - their sizes match (139,529, 57,138, 132,590 and 77,739 B);
+>   - the sign-byte offsets from the body name match the table above, for all four LODs;
+>   - S1 vs vanilla is the same 4 bytes per LOD.
+>
+> **Run on GRB:** once, on vanilla (next section). The S1 run still needs its own window.
+
+### First run: vanilla, a fresh launch (2026-12-03)
+
+The run was on SylDesk: `GRB.exe`, pid 49816, the vanilla install (S1 removed), with the
+maintainer in the world wearing the kilt, female operator. It was one read-only
+`asset --instance` run under a 768 MB cap, in a window granted through the hub. It took 51 s, of
+which the search was 48 s: 4.8 GB read of 10.1 GB private read-write memory, non-resident pages
+skipped.
+The run file is `live-2026-12-03\V1-asset\layer3\memprobe_asset.json` in the session notes
+folder.
+
+> **Verified (live):** on a fresh launch the decompressed cloth package is still resident as raw
+> bytes, one framed copy per LOD that is in use.
+>
+> | LOD | Package at | Bytes read | Differ from vanilla | Gravity sign bytes |
+> | --- | --- | ---: | ---: | --- |
+> | female LOD0 | `0x2D2277B2200` | 139,529 / 139,529 | 0 | `c1` ×4 |
+> | female LOD1 | `0x2D1D75055D0` | 57,138 / 57,138 | 0 | `c1` ×4 |
+> | male LOD0, LOD1 | not resident (the operator is female) | | | |
+>
+> - The reference was the base-forge vanilla kilt. Offline, it is byte-identical to the vanilla
+>   copies in `DataPC_patch_01` and `Bootstrap_Split_patch_01` for all four LODs, so a 0-byte
+>   diff can't hide which forge was read.
+> - The build gate passed again: ChangeList 7793716, with the vtable at GRB.exe+0x4B28850.
+
+> **Verified (live): the cloth-instance object holds its own gravity, inline at `+0x180`.** Two
+> kilt instances were dumped:
+>
+> | Instance | Object | Gravity at `obj+0x180` | `obj+0xBC` |
+> | --- | --- | --- | --- |
+> | female LOD0 (V = 262) | `0x2D183011D30` | (0, 0, −10), `c1` at `obj+0x18B` | 1.0082 |
+> | female LOD1 (V = 120) | `0x2D2289C45A0` | (0, 0, −10), `c1` at `obj+0x18B` | 1.0161 |
+>
+> - `obj+0xBC` is each LOD's own §4357 value at payload +26: 1.0082 for LOD0, 1.0161 for LOD1.
+>   So the object carries per-LOD values from its cloth data.
+> - Other §4357 constants sit nearby: 0.5, 0.01, 1000, 1.1 and π.
+> - The gravity copy is in the object, at a different address from the raw package. None of the
+>   11 pointers followed (6 + 5) held a gravity-like triple.
+>
+> **Inferred, not verified:**
+> - That `obj+0x180` is the gravity the solver steps with. In vanilla, every gravity the asset
+>   holds is −10, so this run can't tell a copy of §4357/§4398 from an engine default of −10.
+>
+> **The next S1 launch separates the readings.** Run `asset --instance`, then read two bytes:
+> the package's sign bytes, and the instance's `obj+0x18B`.
+> - **Package `c1`:** our copy wasn't loaded.
+> - **Package `41`, instance `c1`:** the authored gravity is ignored; the instance takes −10 from
+>   elsewhere.
+> - **Package `41`, instance `41`, hem still hangs:** gravity is applied, but held by constraints
+>   or overridden later in the step.
+
+### Second run: S1, the decisive read (2026-12-04)
+
+This run was on SylDesk: `GRB.exe`, pid 56328, with S1 put in (STEP 1 run again through the
+harness). The maintainer was in the world in the kilt, female operator. The orchestrator's kilt
+probe ran first and read a standing ratio median of 0.955: the hem hung.
+
+Then came one read-only `asset --instance` pass, against the vanilla and the S1 kilt cloths
+together, under a 768 MB cap. It took 45 s. Before the window, both staged S1 copies
+(`DataPC_patch_01` and `Bootstrap_Split_patch_01`) were checked offline: they are byte-identical
+per LOD, and each differs from vanilla in its 4 sign bytes only.
+The run file is `live-2026-12-04\S1-asset\layer3\memprobe_asset.json`.
+
+> **Verified (live): the game loaded our S1 copy, and the instance took its gravity.**
+>
+> | | female LOD0 | female LOD1 |
+> | --- | --- | --- |
+> | Package sign bytes | `41` ×4, z = +10 | `41` ×4, z = +10 |
+> | Bytes read | 139,529 / 139,529 | 57,138 / 57,138 |
+> | Differ from vanilla | 4 (§4357 +13, §4398 +11, twice each, `c1` → `41`) | 4, the same |
+> | Differ from S1 | 0 | 0 |
+> | Instance | `0x2144D8AF030` (V 262; `obj+0xBC` 1.0082) | `0x214A0BA5440` (V 120; 1.0161) |
+> | `obj+0x180` | (0, 0, **+10**), `41` at `obj+0x18B` | (0, 0, **+10**), `41` |
+>
+> - The male LODs are not resident (female operator).
+> - The two instances are the ones the orchestrator's kilt probe found.
+> - The build gate passed (CL 7793716).
+> - Compared with the vanilla dump, the configured constants around the gravity vector are
+>   unchanged: 0.5, 0.6, the per-LOD 1.0082 / 1.0161, 1000, 0.01, 5, 32, 10, 8, 12, 14, 24, 1.1
+>   and π. Gravity's Z flipped from −10 to +10. The other dwords that differ are pointers, or
+>   words that differ between LODs in vanilla too (runtime state or padding).
+>
+> **The reading: the third case.** The authored gravity reaches the cloth instance, and the hem
+> still hangs (ratio 0.955, in the vanilla standing range).
+>
+> **Inferred, not verified:**
+> - That the solver steps with `obj+0x180`. If it does, the hem's position isn't driven by this
+>   gravity: something holds it, such as the cloth's MaxDistance/skinning constraints, or a later
+>   stage of the step.
+> - If it doesn't, the solver's gravity lives somewhere this dump didn't reach.
+
+> **Tool note:** with two references for the same cloth (vanilla and S1), `summary` counts each
+> copy once per reference (`gravity_sign_bytes` read `{"41": 16}` for 8 fields). The per-copy
+> entries are exact. Pair them by index with `references`.
+
+> **Settled by the vanilla run (above):**
+> - The raw package is still resident on a fresh launch.
+> - The instance holds a gravity vector inline at `obj+0x180`.
+>
+> **Settled by the S1 run (above):** the game loads our copy, and the instance takes its gravity
+> (+10). The hem still hangs.
+>
+> **Still open:**
+> - Whether the solver steps with `obj+0x180`. If it does, what holds the hem.
+
+## What holds the hem? (offline, 2026-12-04)
+
+S1 showed that gravity +10 reaches the kilt's cloth instance, and the hem still hangs. This section
+is offline only. It draws on:
+- the vanilla and S1 run files already captured;
+- the kilt cloth files from the lane 2A backups;
+- ATK's own `Read` methods (decompiled with `ilspycmd -t`).
+
+Nothing new was read from the game.
+
+### The live evidence: the female LOD0 particles track a target, whatever gravity does
+
+The `--instance` dumps of both windows hold 0x100 bytes (16 particles) at each of the instance's
+five buffer slots. The 16 particles span rest Z 0.50–0.99 m; particles 0 and 1 belong to the hem
+set.
+
+> **Verified (both run files):**
+> - **Slot 1** equals slot 0 to under 1 mm: most likely the previous frame's positions.
+> - **Slot 3** (V entries) sits 0.7–14 mm from slot 0. The gap grows toward the hem and is
+>   mostly horizontal.
+> - **Slots 2 and 4** hold positions 0.7–1.2 m away: another frame, not decoded.
+> - **Between vanilla (gravity −10) and S1 (+10), the slot 0 − slot 3 offset vectors are the same
+>   to 0.2–1.6 mm per particle, and their Z to under 0.6 mm.** The particles themselves moved
+>   2–5 cm between the two captures, because the poses differ.
+>   - Particle 0, rest Z 0.500, is a hem particle. Its offset Z is −1.6 mm in both launches.
+> - **The hem doesn't move either.** In the same stance (vanilla A1: waist 1.0551 m, hem
+>   0.4963 m; S1: waist 1.0548 m, hem 0.4941 m), the S1 hem is 2 mm *lower*.
+>   - Across all standing captures the hem sits at 0.49–0.50 m, however high the waist is.
+>
+> **Inferred:**
+> - Slot 3 is the skinned (animated) target of each particle.
+> - The female LOD0 kilt follows that target within about 1.5 cm, so gravity of either sign has no
+>   visible say.
+> - The residual offset, growing toward the legs, looks like collision against the body
+>   primitives (`UseCollisionAgainstPrimitive` = 1).
+
+### The cloth file: per-vertex data in the body, decoded
+
+Each body's §4529 `ClothPerVertexDataDefinition` is ATK's `bool[6] UsePerVertexProperties`. The
+data sits in §4531: one 272-byte channel per enabled kind, in kind order, identical to the
+preset's §4445 copies. §4532 holds one `{i32 blocks, SIMDF8}` per kind. ATK's `SIMDF8` is
+`(Scale, Offset, MagicValue)`: value = byte × Scale + Offset, and MagicValue is 254.5 × Scale +
+Offset.
+
+> **Verified (bytes):**
+>
+> | Cloth | Kinds on | Kind 0 (waist → hem) | Kind 2 (waist → hem) | §4357 +26 (copy 1, copy 2) |
+> | --- | --- | --- | --- | --- |
+> | female LOD0 (simulated up close) | 0, 2 | **0 for all 262**, Scale 2^20 (degenerate) | 1.0 → 0.02 | 1.0082, 0.02 |
+> | female LOD1 | 0, 2 | 0 → 0.99 | 1.0 → 0.02 | 1.0161, 0.02 |
+> | male LOD0 | 0 | 0.99 → 0 | not present | 0.01, 0.01 |
+> | male LOD1 | 0 | 1.0 → 0 | not present | 0.01, 0.01 |
+>
+> - §4357 +26 is the scalar that kind 2 paints: copy 1 holds kind 2's maximum, copy 2 its Offset.
+>   The live instance holds copy 1's value at `obj+0xBC`.
+> - §4356 `ClothDefinition` (ATK's field order): BackStop, MaxDistance and Blend constraints are
+>   all on, as are wind and collision against primitives.
+> - ATK's §4357 field order only fits GRB's bytes through about +34: gravity +2, Damping +14 =
+>   0.5, SkinWidth +30 = 0.01. Past that, the values make no sense under ATK's order, so GRB's
+>   layout diverges there.
+> - The 6·V bytes just before each package (before its `i32` length) hold only 0 and 255. The KB
+>   calls them the bare paint arrays (docs/11). Their positional match to the particles is weak,
+>   as docs/11 notes.
+>
+> **Inferred:** the six kinds follow ATK's `MotionSoftBodyLOD` paint order: MaxDistance,
+> BackStop, GravityScale, Damping, SkinWidth, Friction. That would make kind 0 **MaxDistance**
+> and kind 2 **GravityScale**.
+> - The female LOD0 kilt would then have MaxDistance 0 on every particle, pinned to its skinned
+>   pose. That is the live behaviour.
+> - Its hem would also carry a gravity scale of 0.02.
+> - Female LOD1 would have the classic shape (pinned waist, free hem).
+> - The male cloths have no per-vertex gravity scale. If §4357 +26 is the scalar GravityScale,
+>   theirs is 0.01.
+
+### The candidates, ranked
+
+| # | Candidate | Evidence | Status |
+| --- | --- | --- | --- |
+| 1 | **MaxDistance 0 everywhere** (per-vertex kind 0, female LOD0) | Live: gravity-invariant tracking of slot 3. File: kind 0 = 0 on all 262 particles, in this LOD only. | **Leading**. "Pinned" is verified; that kind 0 is MaxDistance is inferred. |
+| 2 | **Per-vertex gravity scale** (kind 2, female: 0.02 at the hem) | Shaped like a scale, but particle 0 carries 0.67 and still didn't respond. | Can't be the only cause. Matters once 1 is freed. |
+| 3 | **Inverse mass** (w lanes) | w = 0 in the rest pose and in slots 0/1/3, both launches. If w were inverse mass, 0 would mean kinematic. The male rest file's w = −1 says it's a flag there. | Open. A memory read settles what w means. |
+| 4 | **Solver gravity elsewhere** (`obj+0x180` a copy) | Can't be seen on a pinned cloth. | Moot until a cloth is free. |
+| 5 | **Damping** (§4357 +14 = 0.5) | Damping slows motion; it doesn't hold a hem against 20 m/s² for 40 s. | Unlikely. |
+
+July's "MaxDistance → 255" null (research log, 2026-07-03) edited the **bare** pre-package
+arrays. The in-body per-vertex data (§4531 and the preset's §4445, quantizers in §4532/§4444)
+has **never been edited**.
+
+### What a read could settle, and what needs a cloth edit
+
+Memory reads (read-only, a vanilla window, the maintainer moving):
+- **R1: full-buffer tracking.** Read slots 0, 1 and 3 of the female LOD0 instance (262
+  particles, about 13 KB per sample) at 10–20 Hz while the character walks, turns and stops. Take
+  each particle's maximum |slot 0 − slot 3|.
+  - **Pinned:** everything stays within about 1.5 cm, with no lag or overshoot on stopping.
+  - **Free:** a hem free to swing shows several centimetres, then settles.
+  - Needs a small `slots` mode in `grb_memprobe.py`.
+- **R2: every cloth instance.** The same read for all ten simulated cloths of a launch, plus
+  their w lanes. A cloth that visibly swings is the positive control. If its w ≠ 0, w is
+  inverse mass.
+- **R3: a male operator in the vanilla kilt.** Male LOD0's kind 0 runs 0.99 → 0 with height.
+  Correlate each particle's |slot 0 − slot 3| with its kind 0 value. That maps kind 0 to freedom
+  read-only, the cleanest test of "kind 0 = MaxDistance" without editing anything.
+
+A cloth edit (lane 2A, a launch through the hub):
+- **T1: the decisive one.** Female kilt, gravity +10, with **kind 0 freed** (§4531 channel 0 and
+  §4445 #0 → 255, quantizer §4532/§4444 entry 0 → Scale 1/255, Offset 0) **and kind 2 set to
+  1.0**, in both patch forges like S1.
+  - Prediction if both inferences hold: the hem rides up (ratio well below 1).
+  - Freeing only kind 0 would leave the hem with 2% of gravity, if kind 2 is GravityScale.
+  - `asset --instance` confirms the load, and `kilt` reads the hem.
 
 ## What's left
 
@@ -402,7 +664,9 @@ works for any cloth mod, not just S1.
       instances list (`cloth_instances` in the JSON) already shows every simulated cloth's V and
       buffers.
 - [ ] The Vulkan exe (`GRB_vulkan.exe`) has no RVA. L2 and L3 still apply there.
-- [ ] **Which data loaded** (see the section above). Build a probe command that diffs the resident
-      cloth package against a reference `.data`. Run it once on vanilla, to check the package is
-      resident on a fresh launch and to look for the solver's gravity, then in the next S1
-      launch.
+- [x] **Which data loaded** (see the section above). Vanilla: the package is resident, 0 bytes
+      differ, and the instance holds (0, 0, −10). S1 (2026-12-04): the package is our copy and the
+      instance holds (0, 0, +10), yet the hem hangs. That's the third case.
+- [ ] What holds the hem under +10 gravity. The offline analysis is done (see above). The female
+      LOD0 kilt is pinned to its target, and the leading cause is per-vertex kind 0 = 0
+      (MaxDistance, inferred). Next: R1–R3 (memory reads), then T1 (a cloth edit).
