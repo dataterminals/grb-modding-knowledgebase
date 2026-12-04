@@ -25,7 +25,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Can a run get from the title to the world with nobody at the machine? | **Built, not run.** On the pad: A at the title, then nothing through the connecting dialog and loading, with the world recognised by its HUD minimap. Any other screen stops the run, neutral and unplugged. Replayed on S1a's own launch screenshots, 7 cases of 7, late starts (on the dialog, in loading, in the world) included | **verified offline**; inferred live | §3.1 |
-| Can a run make sure the operator stands, in third person, camera behind, before driving? | **Partly, live.** In the world, HUD, light, the pad acting and the camera behind were all established live (2026-12-04). **The stance was not:** neither B nor R3 changed it, and whether she was crouched is open (§1.15). As built: `prepare` walks 2 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); the stance **not established** live | §1.14, §1.15 |
+| Can a run make sure the operator stands, in third person, camera behind, before driving? | **Partly, live.** In the world, HUD, light, the pad acting and the camera behind were all established live (2026-12-04). **The stance was not:** neither B nor R3 changed it. She was crouched, though, and a sprint stood her up for good, a candidate "stand up" for `prepare` (§1.15). As built: `prepare` walks 2 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); the stance **not established** live | §1.14, §1.15 |
 | Can we see every screen from the Steam launch to the world, and what gets past each? | **Ran once, live** (2026-12-04): 264 frames of Connect, the splash and GRB, and the presses in them; it saw the world at +130 s but was stopped by its STOP file, since another app came to the front before the 3 s hold. `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); the capture and the world reading **verified live** | §3.2, §1.15 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
@@ -854,8 +854,9 @@ the pad at its end, and nothing was written to the install or the saves.
 | 05:12 | `kilt-motion --input pad` (the sprint hold) | Exit 0, `moved` 8.31. **She sprinted**: sprint ÷ walk 1.69 on the minimap (§1.12's speedometer) |
 
 > **Verified (live):**
-> - **With Steam Input on, no pad button reached GRB:** B in the world, then START twice. Sticks
->   did, every time. That covers D1–D3's LS too, which didn't sprint (§1.12).
+> - **With Steam Input on, no pad button reached GRB:** B in the world, then START twice. That
+>   covers D1–D3's LS too, which didn't sprint (§1.12): every button we have sent (B, START ×2, LS)
+>   was eaten, while sticks passed every time.
 > - **With Steam Input off for GRB, and GRB restarted, buttons arrive.** START opened the Loadout
 >   menu and B closed it. The setting is Steam > GRB > Properties > Controller. Globally, Steam
 >   Input is on for Xbox pads (`SteamController_XBoxSupport=1`, the hub's read of
@@ -870,13 +871,25 @@ the pad at its end, and nothing was written to the install or the saves.
 >   Both scripts now stand 3 s first.
 > - **GRB did not pause on any unplug:** each next run found the HUD.
 
+> - **A sprint stands her up, and she stays standing at rest** (run 1's own frames, checked offline
+>   after the window).
+>   - Frame 80, the stop after the crouched walk: she kneels.
+>   - Frames 120 (0.6 s after the sprint ends), 147 (the end of the 3.5 s settle) and 179 (after the
+>     camera swing, the run's end): she stands upright, with the kilt hanging full length.
+>
+>   So the kneel at every earlier stop was the crouch: the same stop after a sprint is upright.
+
 > **Not established:**
 > - **Which button changes the stance.** In the world, neither B (twice) nor R3 changed it, and R3
 >   did nothing visible at all. GRB's bindings aren't readable on disk (`DefaultBindings.map` is a
 >   device map), so it waits for the maintainer to read Settings > Controls > Controller.
-> - **Whether she was crouched at all.** She walks upright and kneels at every stop. If GRB kneels a
->   standing operator at rest in vegetation, `prepare`'s toggle-and-watch needs rethinking, not a
->   different button.
+> - **A sprint as `prepare`'s "stand up".** It is viable on this evidence: the held LS works, and
+>   it left her standing. That is one sample, from a crouch, on open ground.
+>   - Inferred: from prone and from standing it also ends standing.
+>   - Inferred: a ~1 s LS hold is enough. Run 1 held it 2.4 s.
+>   - A sprint moves her several metres, so it needs open ground ahead.
+>   - It can be confirmed in the frames by the minimap's speed (sprint ÷ walk), with no crouch button
+>     needed.
 > - **Why START 1 was lost at 05:05** while START 2 worked. At 05:07, the first button after the
 >   plug (B 1) worked, so it isn't a rule.
 

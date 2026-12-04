@@ -10345,8 +10345,13 @@ didn't crouch.
 - **NOT ESTABLISHED: the stance.**
   - B (twice) and R3 each changed nothing in the world; R3 did nothing visible at all.
   - GRB's live bindings aren't on disk in readable form: `DefaultBindings.map` is a device map.
-  - She also walks upright and kneels at every stop, so whether she was crouched at all is open.
+  - She also walks upright and kneels at every stop, so whether she was crouched at all was open.
     Next: the maintainer reads crouch in GRB's controller settings.
+  - **Answered after the window, offline, from the sprint run's own frames.** She kneels at the stop
+    after the crouched walk (frame 80). She stands, and stays standing, after the sprint: through
+    the 3.5 s settle, the camera swing and the run's end (frames 120, 147, 179). So she was crouched,
+    and a sprint stands her up. That makes a short sprint a viable "stand up" for `prepare`, with no
+    crouch button needed. It rests on one sample, from a crouch; inferred for prone and standing.
 - **`record` ran once live.** It took 264 frames (Connect, the splash, GRB's main window) and the
   presses in them, redacted. It saw the world at +130.1 s, but another app came to the front 0.9 s
   before its 3 s hold, so it was stopped by its STOP file. Open: a hold that survives a switch to
