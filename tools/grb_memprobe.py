@@ -96,6 +96,9 @@ largest |slot0 - slot1|, plus every non-zero w lane. With a reference cloth (--c
 default the staged vanilla kilt) it matches each instance to a cloth LOD (V, then the
 scalar at +0xBC) and reports, per rest-height band and per per-vertex kind (sections
 4529/4531/4532: value = byte * Scale + Offset), how far the particles stray from slot 3.
+A tick whose median particle sits over 0.10 m from both slot 1 and the last good tick is a
+torn read of slot 0 (glitch_ticks) and is dropped; the per-particle maximum reported is the
+two-tick-confirmed one (W5's background read had single ticks up to 1.6 m off).
 --instances-from <memprobe_kilt.json> reuses the instances a kilt run on the same pid
 found (its cloth_instances), so sampling starts within a second instead of after a
 ~45 s search; --ready-file is written once a sample is valid, as for kilt.
@@ -1853,8 +1856,28 @@ def slots_state(insts):
         V = h["V"]
         st[o] = {"V": V, "valid": 0, "bad": 0, "reseated": 0, "slot0": h["slots"][0][0], "vt": h["vt"],
                  "max03": [0.0] * V, "sum03": [0.0] * V, "max01": [0.0] * V, "n01": 0, "w": {},
-                 "crc0": None, "crc3": None, "chg0": 0, "chg3": 0}
+                 "crc0": None, "crc3": None, "chg0": 0, "chg3": 0,
+                 "cmax03": [0.0] * V, "prev03": None, "prevP0": None, "glitch": 0}
     return st
+
+
+GLITCH_STEP_M = 0.10      # median particle, metres; see _glitch_tick
+
+
+def _glitch_tick(d01, dpv):
+    """True for a torn read of slot 0. Window W5's background glitch ticks (2026-12-04) moved the median
+    particle about 0.27 m away from BOTH slot 1 (the previous solver frame, within 1 mm of slot 0 in every
+    dump) and slot 3, while clean ticks never moved any particle 15.5 mm from slot 1 nor 32 mm from slot 3
+    in 600 ticks. So: the median particle more than GLITCH_STEP_M from slot 1 AND from the last good tick.
+    Real fast motion still agrees with slot 1; a bad slot 1 alone leaves slot 0 agreeing with the last good
+    tick; a cloth far from its slot-3 target (a freed hem, T1) is never judged here. Without slot 1, the
+    last good tick alone decides, at 2.5 x the step (a tick is 0.1 s at 10 Hz, several solver frames)."""
+    if dpv is None:
+        return False                               # nothing to compare yet: the two-tick max covers it
+    mpv = sorted(dpv)[len(dpv) // 2]
+    if d01 is None:
+        return mpv > 2.5 * GLITCH_STEP_M
+    return sorted(d01)[len(d01) // 2] > GLITCH_STEP_M and mpv > GLITCH_STEP_M
 
 
 def slots_tick(proc, insts, st):
@@ -1891,17 +1914,28 @@ def slots_tick(proc, insts, st):
         P1 = struct.unpack(f"<{4 * V}f", b1) if b1 is not None else None
         if P1 is not None and not all(map(math.isfinite, P1)):
             P1 = None
-        mx, sm, m1 = s["max03"], s["sum03"], s["max01"]
+        dist = lambda A, B, k: math.sqrt((A[k] - B[k]) ** 2 + (A[k + 1] - B[k + 1]) ** 2 + (A[k + 2] - B[k + 2]) ** 2)
+        d03 = [dist(P0, P3, 4 * i) for i in range(V)]
+        d01 = [dist(P0, P1, 4 * i) for i in range(V)] if P1 is not None else None
+        pv = s["prevP0"]
+        dpv = [dist(P0, pv, 4 * i) for i in range(V)] if pv is not None else None
+        if _glitch_tick(d01, dpv):
+            s["glitch"] += 1                       # a torn read of slot 0: dropped, and it breaks the
+            s["prev03"] = None                     # two-tick chain so the next tick can't pair with it
+            continue
+        mx, sm, m1, cm, prev = s["max03"], s["sum03"], s["max01"], s["cmax03"], s["prev03"]
         for i in range(V):
-            k = 4 * i
-            d = math.sqrt((P0[k] - P3[k]) ** 2 + (P0[k + 1] - P3[k + 1]) ** 2 + (P0[k + 2] - P3[k + 2]) ** 2)
+            d = d03[i]
             sm[i] += d
             if d > mx[i]:
                 mx[i] = d
-            if P1 is not None:
-                d1 = math.sqrt((P0[k] - P1[k]) ** 2 + (P0[k + 1] - P1[k + 1]) ** 2 + (P0[k + 2] - P1[k + 2]) ** 2)
-                if d1 > m1[i]:
-                    m1[i] = d1
+            if prev is not None:                   # confirmed: what two consecutive ticks both reached
+                c = d if d < prev[i] else prev[i]
+                if c > cm[i]:
+                    cm[i] = c
+            if d01 is not None and d01[i] > m1[i]:
+                m1[i] = d01[i]
+        s["prev03"], s["prevP0"] = d03, P0
         if P1 is not None:
             s["n01"] += 1
         for name, arr in (("slot0", P0), ("slot3", P3)):
@@ -1917,14 +1951,18 @@ def slots_tick(proc, insts, st):
 
 
 def slots_report(o, h, s, ref):
-    """One instance's summary; per-particle arrays go to the run file."""
+    """One instance's summary; per-particle arrays go to the run file. per_particle_max (and by_height,
+    by_kind, the file's max03) is the two-tick-confirmed maximum: what two consecutive good ticks both
+    reached, so no single torn read can raise it. per_particle_max_raw keeps the plain maximum."""
     V, nv = s["V"], max(1, s["valid"])
     mean03 = [x / nv for x in s["sum03"]]
     e = {"object": hexaddr(o), "V": V, "bc": round(h["bc"], 5),
          "gravity_obj180": [round(x, 4) if math.isfinite(x) else None for x in h["grav"]],
          "gravity_sign_byte": f"{h['grav_sign']:02x}", "samples": s["valid"], "bad": s["bad"],
          "changed_ticks": {"slot0": s["chg0"], "slot3": s["chg3"], "of": max(0, s["valid"] - 1)},
-         "reseated": s["reseated"], "slot0_to_slot3_m": {"per_particle_max": _qs(s["max03"]),
+         "glitch_ticks": s["glitch"],
+         "reseated": s["reseated"], "slot0_to_slot3_m": {"per_particle_max": _qs(s["cmax03"]),
+                                                         "per_particle_max_raw": _qs(s["max03"]),
                                                          "per_particle_mean": _qs(mean03)},
          "slot0_to_slot1_m": {"per_particle_max": _qs(s["max01"]), "samples": s["n01"]} if s["n01"] else None,
          "w_nonzero": s["w"] or None, "matched": ref["key"] if ref else None}
@@ -1935,15 +1973,16 @@ def slots_report(o, h, s, ref):
         for i in range(V):
             groups.setdefault(min(4, int((zt - z[i]) / (zt - zb + 1e-9) * 5)), []).append(i)
         e["by_height"] = [{"band": b, "z": [round(min(z[i] for i in idx), 3), round(max(z[i] for i in idx), 3)],
-                           "n": len(idx), "max03_mean": round(sum(s["max03"][i] for i in idx) / len(idx), 5),
-                           "max03_max": round(max(s["max03"][i] for i in idx), 5)}
+                           "n": len(idx), "max03_mean": round(sum(s["cmax03"][i] for i in idx) / len(idx), 5),
+                           "max03_max": round(max(s["cmax03"][i] for i in idx), 5)}
                           for b, idx in sorted(groups.items())]
         e["by_kind"] = {}
         for k, vals in sorted(ref["kinds"].items()):
             e["by_kind"][str(k)] = {"range": [round(min(vals), 4), round(max(vals), 4)],
                                     "spearman_vs_max03": (lambda r: None if r is None else round(r, 3))(
-                                        _spearman(vals, s["max03"]))}
-    parts = {"object": hexaddr(o), "V": V, "max03": [round(x, 5) for x in s["max03"]],
+                                        _spearman(vals, s["cmax03"]))}
+    parts = {"object": hexaddr(o), "V": V, "max03": [round(x, 5) for x in s["cmax03"]],
+             "max03_raw": [round(x, 5) for x in s["max03"]],
              "mean03": [round(x, 5) for x in mean03], "max01": [round(x, 5) for x in s["max01"]]}
     return e, parts
 
@@ -2716,6 +2755,82 @@ def selftest():
                   and se["by_height"][0]["max03_max"] < 1e-4 and se["by_height"][-1]["max03_mean"] > 0.05
                   and (se["by_kind"]["0"]["spearman_vs_max03"] or 0) > 0.5,
                   {"w": se["w_nonzero"], "kind0": se["by_kind"]["0"], "bands": [b["max03_mean"] for b in se["by_height"]]})
+            check("slots: a garbage slot 1 (the child's SoA buffer) never gates a tick", ss["glitch"] == 0,
+                  {"glitch": ss["glitch"], "valid": ss["valid"]})
+
+            # injected glitches: a scripted process, tick by tick (no game, no child)
+            class _Scripted:
+                def __init__(self, V, frames, slot1=True):
+                    self.frames, self.k = frames, 0
+                    self.A0, self.A1, self.A3, self.O = 0x10000, 0x20000, 0x30000, 0x40000
+                    hdr = bytearray(0x190)
+                    struct.pack_into("<QII", hdr, 0, 0x7FF600001000, 1, V)
+                    for kk, a in ((0, self.A0), (1, self.A1 if slot1 else 0), (3, self.A3)):
+                        struct.pack_into("<QI", hdr, 0x10 + 16 * kk, a, V)
+                    struct.pack_into("<3f", hdr, 0x180, 0.0, 0.0, -10.0)
+                    self.hdr = bytes(hdr)
+
+                def read(self, a, n):
+                    if a == self.O:
+                        return self.hdr[:n]
+                    f = self.frames[self.k]
+                    b = {self.A0: f[0], self.A1: f[1], self.A3: f[2]}.get(a)
+                    return None if b is None else b[:n]
+
+            NV = 20
+            base = [(0.1 * math.cos(i), 0.1 * math.sin(i), 1.0 - 0.025 * i, 0.0) for i in range(NV)]
+            pk = lambda pts: b"".join(struct.pack("<4f", *q) for q in pts)
+            mv = lambda pts, idx, dx: [(q[0] + dx, q[1], q[2], q[3]) if i in idx else q for i, q in enumerate(pts)]
+            ALL, HEM, MID = set(range(NV)), set(range(15, 20)), set(range(5, 9))
+            B = pk(base)
+            frames = []
+            for t in range(12):
+                if 3 <= t <= 5:                       # a real, sustained hem displacement (slot 1 agrees)
+                    p0 = pk(mv(base, HEM, 0.3)); frames.append((p0, p0, B))
+                elif t == 6:                          # a torn read: the whole of slot 0 1.5 m off
+                    frames.append((pk(mv(base, ALL, 1.5)), B, B))
+                elif t == 9:                          # a partial tear: 4 particles 1.5 m off, median unmoved
+                    frames.append((pk(mv(base, MID, 1.5)), B, B))
+                elif t >= 10:                         # T1-like: the whole cloth 0.6 m from its target, moving
+                    p0 = pk(mv(base, ALL, 0.6)); frames.append((p0, p0, B))
+                else:
+                    frames.append((B, B, B))
+            sp = _Scripted(NV, frames)
+            hs = _inst_header(sp, sp.O)
+            sts = slots_state([(sp.O, hs)])
+            for t in range(len(frames)):
+                sp.k = t
+                slots_tick(sp, [(sp.O, hs)], sts)
+            g = sts[sp.O]
+            near = lambda a, b: abs(a - b) < 1e-4
+            check("slots glitch gate: a whole-buffer torn read is dropped; a T1-like far-from-target cloth is kept",
+                  g["glitch"] == 1 and g["valid"] == 11 and all(near(g["cmax03"][i], 0.6) for i in range(NV))
+                  and max(g["max03"][i] for i in range(NV) if i not in MID) < 0.61,
+                  {"glitch": g["glitch"], "valid": g["valid"], "cmax": [round(x, 3) for x in g["cmax03"]]})
+            check("slots two-tick max: a partial tear raises only the raw max (1.5 m), never the confirmed one",
+                  all(near(g["max03"][i], 1.5) for i in MID) and max(g["cmax03"]) < 0.61
+                  and all(near(g["cmax03"][i], 0.6) for i in MID),
+                  {"raw_mid": [round(g["max03"][i], 3) for i in sorted(MID)],
+                   "confirmed_mid": [round(g["cmax03"][i], 3) for i in sorted(MID)]})
+            se2, _ = slots_report(sp.O, hs, g, {"key": "scripted", "V": NV, "rest_z": [q[2] for q in base],
+                                                 "kinds": {}, "p26": None, "source": "scripted"})
+            check("slots report: per_particle_max is the confirmed one, the raw stays, glitch_ticks counted",
+                  near(se2["slot0_to_slot3_m"]["per_particle_max"]["max"], 0.6)
+                  and near(se2["slot0_to_slot3_m"]["per_particle_max_raw"]["max"], 1.5)
+                  and se2["glitch_ticks"] == 1, se2["slot0_to_slot3_m"])
+            # without slot 1, the last good tick decides at 0.25 m
+            fr2 = [(B, None, B), (B, None, B), (pk(mv(base, ALL, 1.5)), None, B), (B, None, B),
+                   (pk(mv(base, ALL, 0.2)), None, B), (pk(mv(base, ALL, 0.2)), None, B)]
+            sp2 = _Scripted(NV, fr2, slot1=False)
+            hs2 = _inst_header(sp2, sp2.O)
+            st2 = slots_state([(sp2.O, hs2)])
+            for t in range(len(fr2)):
+                sp2.k = t
+                slots_tick(sp2, [(sp2.O, hs2)], st2)
+            g2 = st2[sp2.O]
+            check("slots glitch gate without slot 1: a 1.5 m jump is dropped, a 0.2 m move is kept",
+                  g2["glitch"] == 1 and g2["valid"] == 5 and all(near(x, 0.2) for x in g2["cmax03"]),
+                  {"glitch": g2["glitch"], "valid": g2["valid"], "cmax": round(max(g2["cmax03"]), 3)})
             check("asset: a name the process never held gives no copies",
                   rep["summary"]["name_hits"] == 0 and rep["summary"]["packages_resident"] == 0, rep["summary"])
             bare = [c for c in cps.values() if not c["framed"]]

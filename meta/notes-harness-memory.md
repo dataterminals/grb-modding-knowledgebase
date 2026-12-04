@@ -661,6 +661,35 @@ target) change. A paused game loop would freeze both; a resting sim freezes only
 > **Consequence for the tool:** the per-particle maximum is fragile against single glitch ticks.
 > A percentile over time would be the sturdier statistic.
 
+**Glitch-proof statistics (offline, the same day).** What W5's background read shows about the
+glitches:
+- **Slot 0 was the torn read.** Per particle, the largest slot-0 → slot-1 and slot-0 → slot-3
+  distances match at every quantile: 0.270 vs 0.279 m median, 1.588 vs 1.588 m max. Both
+  comparisons share only slot 0.
+- **It hit the whole buffer.** 103 of 262 particles exceeded 0.5 m at their maximum, so the median
+  particle was about 0.27 m off on a glitch tick.
+- **It was brief.** The per-particle means stayed at 4.8 mm.
+- **Clean reads stay small.** In the front half, no particle moved more than 15.5 mm from slot 1,
+  nor 32 mm from slot 3, in 600 ticks.
+
+A gate on the slot-3 distance would be wrong, because a freed hem (T1) is legitimately far from
+its target. So `slots` (and `kilt --slots`) now does two things:
+1. **Drops torn reads** (`glitch_ticks`). The test is the median particle more than 0.10 m from
+   **both** slot 1 and the last good tick. Real fast motion still agrees with slot 1, and a bad
+   slot 1 alone leaves slot 0 agreeing with the last good tick. Without slot 1, the last good
+   tick alone decides, at 0.25 m.
+2. **Reports the two-tick-confirmed maximum** as `per_particle_max` (and in `by_height`, `by_kind`
+   and the file's `max03`): what two consecutive good ticks both reached. `per_particle_max_raw`
+   keeps the plain maximum for diagnosis.
+
+Selftest 57/57. A scripted process injects:
+- a whole-buffer tear, which is dropped;
+- a partial tear (4 of 20 particles 1.5 m off), which reaches only the raw max;
+- a T1-like cloth 0.6 m from its target for two ticks, which is kept at 0.6 m;
+- the slot-1-less fallback.
+
+The child's garbage slot 1 never trips the gate.
+
 ## What holds the hem? (offline, 2026-12-04)
 
 S1 showed that gravity +10 reaches the kilt's cloth instance, and the hem still hangs. This section
