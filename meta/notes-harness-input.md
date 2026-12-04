@@ -1580,6 +1580,42 @@ that GRB follows the pointer.
 > - The window-under-point check needs a real desktop, so it rests on code reading and the live
 >   window.
 
+**M3a, live (2026-12-04, 06:41–06:46, SylDesk, vanilla install, Steam Input off for GRB).** The
+maintainer said "im ready" with GRB closed. The hub launched it through layer 1's watch
+(`--launch steam`, no kill), the route the unattended run will use. Run dir
+`D:\GRB_Backups\harness-runs\20261204-064152_m3a`.
+
+| Step | Result |
+| --- | --- |
+| `await-game` | **exit 0, ready after 69.5 s, with no input.** Connect's 714×454 window showed for ~2 s: a blank frame, one unknown frame, gone (no splash this time, well under the 30 s rule). GRB's 466×310 splash was seen and not handed over. Then the main window, 1584×861, pid 40720 |
+| `launch-to-charselect-pad.json` | **Pad A passed the title** (title, then connecting). The path waited through the connecting dialog, the title coming back and loading. Then character select came up and **read as unknown**, so the path sat in its `load` step. After ~2.5 min the maintainer, seeing it stuck, touched the machine: the guard tripped (`real_input`), the pad was unplugged, **no click ever went out** |
+
+> **Verified (live):**
+> - `await-game` hands over GRB's main window from a real launch, read-only, past Connect and the
+>   splash.
+> - **Pad A passes GRB's title** (the record had used a click and Space).
+> - The guard hands control back the moment a person touches anything.
+
+> **Found, and fixed offline:**
+> - **Character select read as unknown because of the decimation phase.**
+>   - A read-only capture after the stop scores 0.97, 0.84 and 0.80 on the three label regions, under
+>     the 0.85 line.
+>   - The same frame, decimated one pixel to the right, scores 0.995, 0.955 and 0.945. The record's
+>     crop and the live frame pick different pixels when every second one is kept, and word-sized text
+>     is all edges.
+>   - **Now:** `thumb()` reads a full-size frame as if decimated at any pixel phase, without copying
+>     it, and `classify()` takes each sample state's best over the n×n phases.
+>   - The live character select now reads `charselect` (0.945), at ~0.2 s a classify.
+> - **The long unknown saved one frame.** `seen_*` saved only on a change of state name, so 2.5 min
+>   of "unknown" (black, then character select) kept only the black frame, and the pad-mode capture
+>   M3a was for was lost.
+>   - **Now:** a state that stays unknown keeps a frame every 10 s as well (`SEEN_UNKNOWN_S`).
+> - **The guard's details were dropped.** `cmd_run` kept only an abort's reason.
+>   - **Now:** its details (for `real_input`, the guard's first events) go into the JSON and
+>     `run.json` as `abort_detail`.
+
+Not proven yet: character select in pad mode, and the hover check. The next M3a window covers both.
+
 **Not covered yet:**
 - **Night.** `prepare` flags night, and `--need-day` stops on it. Setting the time of day would mean
   a bivouac menu path (deploy the bivouac, then change the time). That needs its own recording and

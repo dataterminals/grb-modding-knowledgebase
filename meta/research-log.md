@@ -10436,3 +10436,25 @@ and no stop that leaves anything held.
   - selftest 32 passed, 1 skipped; S1a's replay 7/7.
 - **INFERRED, until M3a:** that GRB follows our pointer after the pad was used, and shows the popup.
   M3a's `hover-check` proves it without a click.
+
+**Then (live, 06:41–06:46): M3a** (notes §3.3). GRB was closed. The hub launched it through layer
+1's watch; `await-game` and `launch-to-charselect-pad.json` ran. Run dir
+`D:\GRB_Backups\harness-runs\20261204-064152_m3a`.
+- **VERIFIED (live):**
+  - `await-game` handed over GRB's main window (pid 40720) after 69.5 s with no input: Connect for
+    ~2 s, GRB's splash not handed over.
+  - **Pad A passes GRB's title.**
+  - The path waited through the connecting dialog, the title coming back, and loading.
+- **FOUND:** character select read as unknown. The three label regions scored 0.97, 0.84 and 0.80,
+  under the 0.85 line. Decimated one pixel to the right, the same frame scores 0.995, 0.955 and
+  0.945: the record's crop and the live frame keep different pixels when every second one is taken.
+  After ~2.5 min on "unknown" the maintainer touched the machine, and the guard tripped and handed
+  back. No click ever went out.
+- **FIXED (offline):**
+  - `classify()` takes each state's best over every decimation phase (`thumb()` reads the full frame
+    at a phase, without copying it). The live character select reads `charselect`.
+  - Every other recorded frame was checked with it, and nothing new passes: S1a, the record, today's
+    prepare, probe and sprint frames, D1–D3.
+  - A long unknown keeps a frame every 10 s, where before one state name hid 2.5 min of screens.
+  - An abort's details (the guard's events) reach `run.json`.
+- **NOT PROVEN YET:** character select in pad mode, and the hover check. They wait for the next M3a.

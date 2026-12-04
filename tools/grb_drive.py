@@ -1977,11 +1977,13 @@ def open_grabber(method, target):
 
 # --------------------------------------------------------------------------- state check
 
-def thumb(f, box=(0.0, 0.0, 1.0, 1.0), grid=(32, 18)):
-    """Luminance thumbnail of a fractional box: each cell the mean of 3x3 samples."""
+def thumb(f, box=(0.0, 0.0, 1.0, 1.0), grid=(32, 18), n=1, ox=0, oy=0):
+    """Luminance thumbnail of a fractional box: each cell the mean of 3x3 samples. With n > 1 it reads f
+    as Frame.downscale(n) would show it at pixel phase (ox, oy): the same samples, without the copy."""
+    vw, vh = f.w // n, f.h // n                             # the decimated frame's size
     fx, fy, fw, fh = box
-    x0, y0 = int(fx * f.w), int(fy * f.h)
-    W, H = max(1, int(fw * f.w)), max(1, int(fh * f.h))
+    x0, y0 = int(fx * vw), int(fy * vh)
+    W, H = max(1, int(fw * vw)), max(1, int(fh * vh))
     gw, gh = grid
     d, fw_ = f.data, f.w
     out = []
@@ -1989,9 +1991,9 @@ def thumb(f, box=(0.0, 0.0, 1.0, 1.0), grid=(32, 18)):
         for i in range(gw):
             s = 0
             for sy in (0.2, 0.5, 0.8):
-                y = min(f.h - 1, y0 + int((j + sy) * H / gh))
+                y = min(vh - 1, y0 + int((j + sy) * H / gh)) * n + oy
                 for sx in (0.2, 0.5, 0.8):
-                    x = min(f.w - 1, x0 + int((i + sx) * W / gw))
+                    x = min(vw - 1, x0 + int((i + sx) * W / gw)) * n + ox
                     k = (y * fw_ + x) * 4
                     s += d[k + 2] * 2 + d[k + 1] * 5 + d[k]
             out.append(round(s / 72))
@@ -2037,6 +2039,12 @@ def to_ref_scale(f, refs):
     if fs and fs[0] and f.w >= 1.8 * fs[0]:
         return f.downscale(int(round(f.w / fs[0])))
     return f
+
+
+def ref_factor(f, refs):
+    """How many times wider than its reference set this frame is (1 when it isn't about 2x or more)."""
+    fs = refs.get("frame_size")
+    return int(round(f.w / fs[0])) if fs and fs[0] and f.w >= 1.8 * fs[0] else 1
 
 
 def ref_add(refs, name, f, regions, grid, corr_min, mad_max):
@@ -2299,8 +2307,9 @@ def classify(f, refs, refines=None):
     picked when no reference screen passes: a dialog drawn over the world, HUD still showing, is the
     dialog (the two scores aren't on one scale, so they are never ranked against each other)."""
     scores = {}
-    g = to_ref_scale(f, refs)                            # the sample states compare at the set's own scale
-    for name, st in refs.get("states", {}).items():
+    n = ref_factor(f, refs)                              # sample states compare at the set's own scale, at
+    phases = [(ox, oy) for oy in range(n) for ox in range(n)]   # every pixel phase: a crop one pixel off the
+    for name, st in refs.get("states", {}).items():             # set's decimates other pixels (live 2026-12-04)
         if st.get("detector") == "minimap":
             m = minimap(f, tuple(st.get("geo", MINIMAP)), st.get("ring_min", MINIMAP_RING),
                         st.get("arrow_min", MINIMAP_ARROW))
@@ -2308,12 +2317,13 @@ def classify(f, refs, refines=None):
                             "pass": m["seen"], "detector": True}
             continue
         best = None
-        live = [thumb(g, tuple(r), tuple(st["grid"])) for r in st["regions"]]
-        for sample in st["samples"]:
-            cs = [compare(a, b) for a, b in zip(live, sample)]
-            corr, mad = min(c for c, _ in cs), max(m for _, m in cs)
-            if best is None or corr - mad > best[0] - best[1]:
-                best = (corr, mad)
+        for ox, oy in phases:
+            live = [thumb(f, tuple(r), tuple(st["grid"]), n, ox, oy) for r in st["regions"]]
+            for sample in st["samples"]:
+                cs = [compare(a, b) for a, b in zip(live, sample)]
+                corr, mad = min(c for c, _ in cs), max(m for _, m in cs)
+                if best is None or corr - mad > best[0] - best[1]:
+                    best = (corr, mad)
         if best:
             scores[name] = {"corr": round(best[0], 3), "mad": round(best[1], 3),
                             "pass": best[0] >= st["corr_min"] and best[1] <= st["mad_max"]}
@@ -2393,6 +2403,8 @@ def path_check(path, refs, input="keys"):
 
 
 SEEN_MAX = 40                                   # screens a path run saves as it meets them (seen_NN_<state>.png)
+SEEN_UNKNOWN_S = 10.0                           # and one more every this long while it stays unknown: one unknown
+                                                # name hid 2.5 min of screens live (2026-12-04, notes §3.3)
 
 
 def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=None):
@@ -2429,8 +2441,9 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
             raise
         c = classify(f, refs, refines)
         tag = c["state"] + ("-ambiguous" if c["ambiguous"] else "")
-        if tag != seen["last"]:
-            seen["last"] = tag
+        now = time.perf_counter()
+        if tag != seen["last"] or (c["state"] == "unknown" and now - seen.get("t", now) >= SEEN_UNKNOWN_S):
+            seen["last"], seen["t"] = tag, now
             if out_dir and seen["n"] < SEEN_MAX:
                 png_write(os.path.join(out_dir, f"seen_{seen['n']:02d}_{tag}.png"), f)
                 seen["n"] += 1
@@ -4398,6 +4411,19 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
             path_check({"steps": [st]}, lrefs, "pad")
         except Abort as e:
             mouse_refused.append(e.kind == "usage")
+    # a set made at half size from one decimation phase matches the full-size frame at that phase only
+    sw, sh = 160, 90
+    stripes = bytearray(bytes((0, 0, 0, 255)) * (sw * sh))
+    for y in range(sh):
+        for x in range(sw):
+            v = 230 if (x % 2 == 1 and (x // 8 + y // 6) % 2) else 20      # odd columns carry the picture
+            stripes[(y * sw + x) * 4:(y * sw + x) * 4 + 3] = bytes((v, v, v))
+    full = Frame(sw, sh, bytes(stripes))
+    prefs = {"version": 1, "tool": "grb_drive", "states": {}}
+    ref_add(prefs, "odd", full.crop(1, 0, sw - 1, sh).downscale(2), [[0.1, 0.1, 0.8, 0.8]], (16, 9), 0.85, 0.1)
+    prefs["frame_size"] = [sw // 2, sh // 2]
+    at0 = compare(thumb(full, (0.1, 0.1, 0.8, 0.8), (16, 9), 2, 0, 0), prefs["states"]["odd"]["samples"][0][0])
+    phase_ok = classify(full, prefs)["state"] == "odd" and at0[0] < 0.85
     point_ok = parse_seq(["point:0.209,0.159"]) == [("apoint", 0.209, 0.159)]
     try:
         parse_seq(["point:1.5,0.2"])
@@ -4412,11 +4438,12 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         point_ok = False
     ok("launch paths: both shipped launch paths check against their shipped screens (character select and its "
        "hover popup included); a mouse step takes click: and point: but refuses keys, a pad step refuses clicks, "
-       "\"input\" takes only \"mouse\", and no step that sends anything may expect unknown",
-       len(shipped) == 2 and mouse_refused == [True, True, True, True, True] and point_ok
+       "\"input\" takes only \"mouse\", no step that sends anything may expect unknown, and a full-size frame "
+       "matches a half-size set at whichever pixel phase the set was decimated at",
+       len(shipped) == 2 and mouse_refused == [True, True, True, True, True] and point_ok and phase_ok
        and {"title", "connecting", "loading", "charselect", "charselect_hover", "world"}
        <= set(lrefs.get("states", {})),
-       shipped=shipped, refused=mouse_refused, point=point_ok)
+       shipped=shipped, refused=mouse_refused, point=point_ok, phase=phase_ok, phase0=[round(v, 3) for v in at0])
 
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
@@ -5866,6 +5893,7 @@ def cmd_run(a):
         if e.code in (EXIT_USAGE, EXIT_REFUSED, EXIT_NOGAME) and not steps:
             raise
         aborted, code = {"reason": e.reason, "kind": e.kind}, e.code
+        extra.setdefault("abort_detail", {k: v for k, v in e.extra.items() if k != "log"})   # e.g. the guard's events
     res = {"script": a.script, "steps": steps, "aborted": aborted["reason"] if aborted else None,
            "abort_kind": aborted["kind"] if aborted else None, "metric": metric,
            "error": aborted["reason"] if aborted else None}
