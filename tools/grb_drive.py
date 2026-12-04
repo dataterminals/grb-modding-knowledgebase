@@ -2416,6 +2416,9 @@ def expand(names, groups):
     return out
 
 
+MOUSE_STEP_NUDGE = 20                           # px: the largest relative move a mouse step may send
+
+
 def path_check(path, refs, input="keys"):
     """Every usage error in a path JSON, found before anything is sent: names, groups, refines, keys.
     input="pad" (run PATH --input pad): every send must be pad:, wait: or #phase tokens."""
@@ -2447,10 +2450,16 @@ def path_check(path, refs, input="keys"):
     for st in path["steps"]:
         if st.get("input") == "mouse":                      # a step that clicks (character select, notes §3.3)
             ops = seq([st.get("send", "")], "keys")
-            other = sorted({o[0] for o in ops} - {"aclick", "apoint", "wait", "phase"})
+            other = sorted({o[0] for o in ops} - {"aclick", "apoint", "mouse", "wait", "phase"})
             if other:
-                bad(f"step {st.get('id')}: an \"input\": \"mouse\" step takes only click:, point:, wait: and "
-                    f"#phase tokens, not {other}")
+                bad(f"step {st.get('id')}: an \"input\": \"mouse\" step takes only click:, point:, small mouse:, "
+                    f"wait: and #phase tokens, not {other}")
+            # a relative move only as a nudge (it wakes GRB's mouse mode): Windows accelerates relative moves
+            # and doesn't confine them, so a big one could leave the window (notes §3.3)
+            big = [o[1:3] for o in ops if o[0] == "mouse" and max(abs(o[1]), abs(o[2])) > MOUSE_STEP_NUDGE]
+            if big:
+                bad(f"step {st.get('id')}: a mouse step's relative moves must stay within {MOUSE_STEP_NUDGE} px, "
+                    f"not {big}")
         elif st.get("input") is not None:
             bad(f"step {st.get('id')}: \"input\" can only be \"mouse\"")
         else:
@@ -2558,10 +2567,17 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                 return f, (dict(c, stable=False) if st in targets else c)
             time.sleep(poll_s)
 
+    clicks = {}
+
     def gated(states, sid):
-        """A gate for the press about to go out: a fresh frame must still show one of `states`."""
+        """A gate for the press about to go out: a fresh frame must still show one of `states`. Before a
+        mouse button, that frame is kept as <n>_<step>_click<k>.png: what each click attempt saw (the
+        done run's first click at character select did nothing, and no frame showed why)."""
         def gate(report):
             f, c = frame_state()
+            if any(b in Keys.BUTTONS for b in report.get("buttons", [])):
+                clicks[sid] = clicks.get(sid, 0) + 1
+                keep(f, f"{sid}_click{clicks[sid]}")
             if c["state"] not in states or c["ambiguous"]:
                 log.append({"step": sid, "result": "stopped: the screen changed before the press",
                             "state": c["state"], "ambiguous": c["ambiguous"], "expected": sorted(states),
@@ -3786,6 +3802,24 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
            and (lg[0]["attempts"], len(lg[0]["sent_s"]), lg[1]["attempts"], len(lg[1]["sent_s"])) == (1, 1, 1, 1)
            and "at_s" in lg[0])
 
+    class _ClickKeys(Keys):                        # stands in for a click: only its gate's look, counted
+        n = 0
+
+        def run(self, ops):
+            for o in ops:
+                if o[0] == "aclick" and self.gate is not None:
+                    self.gate({"buttons": ["l"]})
+                    self.n += 1
+    ck = _ClickKeys(None, None, dry=True)
+    cpath = {"steps": [{"id": "c", "expect": ["title"], "input": "mouse", "send": "point:0.5,0.5 click:0.5,0.5",
+                        "until": ["menu"], "timeout_s": 0.05, "retries": 2}]}
+    with tempfile.TemporaryDirectory() as ctd:
+        clog = run_path(cpath, refs, lambda: menu if ck.n >= 2 else title, ck, out_dir=ctd, poll_s=0.0)
+        kept = sorted(n for n in os.listdir(ctd) if "_click" in n)
+    ok("a click's gate keeps the frame it looked at, one per attempt (the second click arrives here)",
+       [s.get("attempts") for s in clog] == [2] and len(kept) == 2 and kept[0].endswith("_c_click1.png")
+       and kept[1].endswith("_c_click2.png"), kept=kept, attempts=[s.get("attempts") for s in clog])
+
     # hem metric on synthetic bursts
     roi, sample, bg = (100, 70, 120, 170), (140, 110, 40, 40), (100, 205, 120, 30)
     van = [_synth(hem=0.70, sway=0.015 * ((-1) ** i) * (i % 3) / 2, seed=10 + i) for i in range(8)]
@@ -4583,7 +4617,9 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
                {"id": "v", "expect": ["unknown", "title"], "send": "pad:A:20", "until": ["world"]},
                {"id": "n1", "expect": ["title"], "send": "wait:10", "until": ["world"], "timeout_s": "30"},
                {"id": "n2", "expect": ["title"], "send": "wait:10", "until": ["world"], "retries": 1.5},
-               {"id": "n3", "expect": ["title"], "send": "wait:10", "until": ["world"], "stable": 0}):
+               {"id": "n3", "expect": ["title"], "send": "wait:10", "until": ["world"], "stable": 0},
+               {"id": "w", "expect": ["title"], "input": "mouse", "send": "mouse:200,0 click:0.5,0.5",
+                "until": ["world"]}):
         try:
             path_check({"steps": [st]}, lrefs, "pad")
         except Abort as e:
@@ -4615,10 +4651,11 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         point_ok = False
     ok("launch paths: both shipped launch paths check against their shipped screens (character select and its "
        "hover popup included); a mouse step takes click: and point: but refuses keys, a pad step refuses clicks, "
-       "\"input\" takes only \"mouse\", no step that sends anything may expect unknown, a step's numbers are "
+       "\"input\" takes only \"mouse\", a mouse step's relative moves stay small, no step that sends anything "
+       "may expect unknown, a step's numbers are "
        "checked (a string, a fractional retries, stable 0), and a full-size frame matches a half-size set at "
        "whichever pixel phase the set was decimated at",
-       len(shipped) == 2 and mouse_refused == [True] * 8 and point_ok and phase_ok
+       len(shipped) == 2 and mouse_refused == [True] * 9 and point_ok and phase_ok
        and {"title", "connecting", "loading", "charselect", "charselect_hover", "world"}
        <= set(lrefs.get("states", {})),
        shipped=shipped, refused=mouse_refused, point=point_ok, phase=phase_ok, phase0=[round(v, 3) for v in at0])

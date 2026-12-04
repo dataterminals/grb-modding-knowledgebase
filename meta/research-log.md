@@ -10714,3 +10714,17 @@ it owns it". Built offline on `test-harness` from `177c553`; nothing launched.
 ### Files
 - `tools/grb_harness.py`, `tools/grb_launch_watch.py`, `tools/harness/s1a-pad.run.json`,
   `tools/harness/vanilla-pad.run.json` (new), `meta/test-harness.md` §3.8, §8, §10.2, §11, §11.1.
+
+**Then (live, 09:21–09:28): the done run** (notes §3.3). The integrator's orchestrator ran
+`vanilla-pad.run.json` from main on the maintainer's go: outcome `completed`, all 12 steps exit 0,
+verdict `hangs-normally`. From GRB closed to the report, nobody touched the machine.
+- **VERIFIED (live):** the unattended run works end to end. Layer 2's steps: `await-game` 43.8 s, the
+  path 100.8 s, `prepare` 42.8 s, `kilt-motion` 79.2 s (moved 9.59), `quit` 8.9 s.
+- **FOUND:** the first click at character select did nothing again (attempts 2; ~8 s in, past the
+  record's spinners). The retry loaded the character.
+- **INFERRED:** after pad A, GRB is in gamepad mode and wakes its mouse mode on relative motion. The
+  absolute move before each click didn't help; the one first-try click (08:05) followed small
+  relative moves.
+- **CHANGED (offline):** the character step points onto the card and wiggles 4 px relatively before
+  the click. Mouse steps may send relative moves of up to 20 px. Each click's gate frame is kept.
+  The record replay models the gamepad mode. A re-pin is needed.
