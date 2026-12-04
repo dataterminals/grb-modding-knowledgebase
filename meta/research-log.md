@@ -11038,3 +11038,9 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   - the background path clicks once per blip and tries again after 6 s.
 
   Replays and the selftest cover today's two-click card (notes §3.4).
+- **Then (offline): the fast in-blip gate, so two clicks fit one blip.** The hub's concern: the selection
+  can reset behind, so one click per blip could loop forever. Inside a blip the gate now classifies at half
+  scale, the reference screens' own scale (~40 ms against ~165 ms full, measured at 96–100 % CPU). It trusts
+  that answer only for the step's own screens and goals, never `unknown`. Frames kept during the blip are
+  written after it. The background path clicks twice in one blip, measured through the real gate code at
+  ~2.3 s of the 3 s window (notes §3.4).

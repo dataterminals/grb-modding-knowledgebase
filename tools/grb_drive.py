@@ -3181,17 +3181,34 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
     GONE = {"state": "gone", "ambiguous": False, "scores": {}}
     seen = {"last": None, "n": 0}
 
+    later = []                                          # frames kept during a blip: written once it's over
+
+    def write(p, f):
+        if keys.in_blip:                                # a PNG costs ~0.12 s: not inside the blip's 3 s
+            later.append((p, f))
+        else:
+            png_write(p, f)
+
+    def flush_later():
+        while later:
+            p, f = later.pop(0)
+            png_write(p, f)
+
     def keep(f, tag):
         if out_dir and f is not None:
             p = os.path.join(out_dir, f"{len(log):02d}_{tag}.png")
-            png_write(p, f)
+            write(p, f)
             return p
         return None
 
     def arrived(c, targets):
         return c["state"] in targets and not c["ambiguous"] and c.get("stable", True)
 
-    def frame_state():
+    def frame_state(fast_ok=None):
+        """A frame and what it shows. With fast_ok (a gate in a blip), classify first at half scale, the scale
+        of the reference screens (~40 ms against ~165 ms, ~0.8 s under load), and keep that answer only when
+        it is one of fast_ok and not ambiguous; else the full-size look (busy character select, say, which reads
+        unknown at half scale)."""
         if alive is not None and not alive():
             return None, GONE
         keys.check_guard()                              # a takeover stops a long wait now, not at the next key
@@ -3201,13 +3218,19 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
             if alive is not None and not alive():
                 return None, GONE
             raise
-        c = classify(f, refs, refines)
+        c = None
+        if fast_ok:
+            c = classify(f.downscale(2), refs, refines)
+            if c["ambiguous"] or c["state"] not in fast_ok:
+                c = None
+        if c is None:
+            c = classify(f, refs, refines)
         tag = c["state"] + ("-ambiguous" if c["ambiguous"] else "")
         now = time.perf_counter()
         if tag != seen["last"] or (c["state"] == "unknown" and now - seen.get("t", now) >= SEEN_UNKNOWN_S):
             seen["last"], seen["t"] = tag, now
             if out_dir and seen["n"] < SEEN_MAX:
-                png_write(os.path.join(out_dir, f"seen_{seen['n']:02d}_{tag}.png"), f)
+                write(os.path.join(out_dir, f"seen_{seen['n']:02d}_{tag}.png"), f)
                 seen["n"] += 1
         return f, c
 
@@ -3270,8 +3293,12 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
             check(report)
             sent["n"] += 1
 
+        # what a half-scale look may decide, in a blip: the step's screens and goals, never unknown or gone (busy
+        # character select reads unknown at half scale)
+        fast = ((set(states) | set(until)) - set(PSEUDO_STATES)) or None
+
         def check(report):
-            f, c = frame_state()
+            f, c = frame_state(fast if keys.in_blip else None)
             what = '+'.join(report.get('buttons', []))
             if any(b in Keys.BUTTONS for b in report.get("buttons", [])):
                 clicks[sid] = clicks.get(sid, 0) + 1
@@ -3285,7 +3312,7 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                 why, n = _not_ready(f, press_when), 1
                 while why is None and n < hold:                # held, not one lucky frame
                     time.sleep(READY_HOLD_GAP_S)
-                    f2, c2 = frame_state()
+                    f2, c2 = frame_state(fast if keys.in_blip else None)
                     if c2["ambiguous"] or c2["state"] not in states:
                         f, c = f2, c2                            # the screen changed: arrival, or stopped below
                         break
@@ -3410,6 +3437,7 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
             log.append({"step": sid, "result": "window closed during the key"})
         finally:
             keys.gate = None
+            flush_later()                               # the frames a blip kept, now that it's over
 
     for i, step in enumerate(path["steps"]):
         sid = step.get("id", f"step{i}")
@@ -5011,27 +5039,29 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
                     if o[0] == "aclick" and self.gate is not None:
                         self.gate({"buttons": ["l"]})
                         self.clicks_at.append(self.feed["n"])
+                        if self.watch_dir:              # what the gate wrote before the button (in a blip: nothing)
+                            self.files_at_click.append(len(os.listdir(self.watch_dir)))
             except Abort as e:
                 self.raised.append(e.kind)
                 raise
 
-    def _when(frames, tries=3, wait=5.0, send="click:0.5,0.5", in_blip=False):
+    def _when(frames, tries=3, wait=5.0, send="click:0.5,0.5", in_blip=False, out_dir=None):
         feed = {"n": 0}
 
         def grab():
             feed["n"] += 1
             return frames[feed["n"] - 1] if feed["n"] <= len(frames) else blank
         wk = _WhenKeys(feed)
-        wk.raised, wk.in_blip = [], in_blip
+        wk.raised, wk.in_blip, wk.watch_dir, wk.files_at_click = [], in_blip, out_dir, []
         wpath = {"steps": [{"id": "w", "expect": ["title"], "press_when": ["_selftest"], "ready_tries": tries,
                             "ready_wait_s": wait, "send": send, "until": ["unknown"], "timeout_s": 0.3}]}
         try:
-            wlog, err = run_path(wpath, refs, grab, wk, poll_s=0.0), None
+            wlog, err = run_path(wpath, refs, grab, wk, poll_s=0.0, out_dir=out_dir), None
         except Abort as e:
             wlog, err = e.extra.get("log", []), e.kind
-        return wk.clicks_at, wk.runs, (wlog[-1] if wlog else {}), err
+        return wk.clicks_at, wk.runs, (wlog[-1] if wlog else {}), err, wk.files_at_click
     B, R = title, ready_t
-    saved_fresh = READY_FRESH_S
+    saved_fresh, real_classify = READY_FRESH_S, classify
     two = "click:0.5,0.5 wait:50 click:0.5,0.5"
     try:
         w1 = _when([B] + [B, B, R, B, R, R, R] + [R])   # the first look; the wait (3 in a row); the gate (1, fresh)
@@ -5044,7 +5074,25 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         globals()["READY_FRESH_S"] = 0.0                      # finishes past a window too short for 3 looks
         w4 = _when([B] + [R, R, R] + [R, R, R])               # the wait long past: the gate holds 3 looks itself
         w5 = _when([B] + [R, R, R] + [R], in_blip=True)       # in a blip: one look (the 3 s window)
+        seen_w = []
+
+        def _cls(f, refs_, refines_=None):                    # the half-scale answer scripted, the full one real
+            seen_w.append(f.w)
+            if f.w == title.w // 2:
+                return {"state": half["say"], "ambiguous": False, "scores": {}}
+            return real_classify(f, refs_, refines_)
+        half = {"say": "title"}
+        globals()["classify"] = _cls
+        with tempfile.TemporaryDirectory() as ftd:
+            seen_w.clear()
+            fwk = _when([B] + [R, R, R] + [R], in_blip=True, out_dir=ftd)
+            f_trusted = (fwk[:2], seen_w[-2:], sorted(os.listdir(ftd)) != [], fwk[4])
+        half["say"] = "unknown"                               # not one it may decide: the full look too
+        seen_w.clear()
+        fwk2 = _when([B] + [R, R, R] + [R], in_blip=True)
+        f_fallback = (fwk2[:2], seen_w[-3:])
     finally:
+        globals()["classify"] = real_classify
         globals()["READY_FRESH_S"] = saved_fresh
         READY_CHECKS.pop("_selftest", None)
     ok("press_when: the press waits (looks only, nothing sent) for 3 ready looks in a row, then the gate looks once "
@@ -5062,6 +5110,11 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        and w8[:2] == ([5], 1) and w8[2].get("result") == "ok" and w8[2].get("moved_on") == 1
        and w9[:2] == ([5], 1) and w9[2].get("result") == "ok",
        w1=w1, w2=w2, w3=w3, w4=w4, w5=w5, w6=w6, w7=w7, w8=w8, w9=w9)
+    ok("in a blip the gate classifies at half scale and keeps that answer only for the step's own screens and goals "
+       "(else the full look too); frames kept in a blip are written after it, not before the button",
+       f_trusted[0] == ([5], 1) and f_trusted[1] == [title.w // 2, blank.w] and f_trusted[3] == [0]
+       and f_trusted[2] and f_fallback[0] == ([5], 1) and f_fallback[1] == [title.w // 2, title.w, blank.w],
+       trusted=f_trusted, fallback=f_fallback)
 
     ok("a click's gate keeps the frame it looked at, one per attempt (the second click arrives here)",
        [s.get("attempts") for s in clog] == [2] and len(kept) == 2 and kept[0].endswith("_c_click1.png")

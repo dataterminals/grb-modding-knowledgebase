@@ -64,7 +64,7 @@
     "charsel"
    ],
    "input": "mouse",
-   "send": "point:0.209,0.159 wait:150 mouse:4,0 wait:100 mouse:-4,0 wait:500 click:0.209,0.159",
+   "send": "point:0.209,0.159 wait:100 mouse:4,0 wait:80 mouse:-4,0 wait:300 click:0.209,0.159 wait:1000 click:0.209,0.159",
    "until": [
     "connecting",
     "loading",
@@ -73,7 +73,7 @@
    "timeout_s": 6,
    "retries": 2,
    "stable": 2,
-   "note": "a blip: the pointer onto the card, the wiggle, ONE click, every gate as in launch-to-world-pad.json; sized to the blip's 3 s swallow window (two gated clicks don't fit: classify costs ~0.8 s a frame). It first waits for character select to be loaded (press_when charsel_loaded) with looks only, from behind: no blip, nothing sent, up to 15 s a try and 20 tries (~5 min). A click loads only with the card's popup open; a first click selects the card and opens it, so the next try, a new blip after 6 s (timeout_s), clicks again on the open popup (it lasted ~1.5 min behind once, not ~4.5 min; notes §3.4). A gate that finds connecting or loading presses nothing (arrival)",
+   "note": "a blip: the pointer onto the card, the wiggle, and TWO clicks 1 s apart, every gate as in launch-to-world-pad.json. A click loads only with the card's popup open, and otherwise selects the card and opens it; the selection can reset while GRB is behind (notes §3.4), so both clicks go in one blip. Inside the blip each gate classifies at half scale (~70 ms a gate with the grab; the full look only for a screen that isn't the step's own or its goal) and the click frames are written after the blip: ~2.1 s of the 3 s swallow window (~2.6 s under heavy load). It first waits for character select to be loaded (press_when charsel_loaded) with looks only, from behind: no blip, nothing sent, up to 15 s a try and 20 tries (~5 min). A gate that finds connecting or loading, or the screen moved on after the first click, presses nothing",
    "ready_tries": 20,
    "ready_wait_s": 15.0,
    "focus": "blip",

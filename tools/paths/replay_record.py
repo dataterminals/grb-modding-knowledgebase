@@ -48,8 +48,8 @@ frames); loaded = probe B's frames (no ring, the model up, no popup ever: GRB's 
   today_selected    the card already selected (its popup open): the first click loads, the second's gate sees
                     the fade or loading and presses nothing (moved_on or arrival)
   today_stuck       busy forever: no click at all, the run stops (did_not_arrive)
-  today_bg          launch-to-world-bg.json on today's busy then loaded frames, the two-click card: one click a
-                    blip, so two blips
+  today_bg          launch-to-world-bg.json on today's busy then loaded frames, the two-click card: two clicks
+                    in one blip (the replay runs blips in the foreground)
 
 Exit 0 when every case behaves, 1 otherwise. stdlib only; reads PNGs, writes nothing. Memory is capped at
 1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB; --today adds 37 full-size ones,

@@ -2619,9 +2619,47 @@ with one finding that reshaped it.
     cases:
     - `today_busy`: busy, then two clicks in one hold; loads;
     - `today_selected`: the popup already open; one click loads, and the second's gate arrives;
-    - `today_bg`: two blips, one click each;
+    - `today_bg`: two blips, one click each (after the fast gate below: two clicks in one blip);
     - on the record's one-click card, the second click's gate arrives (`happy` checks it);
     - `click_dead` and `pointer_ignored`: three tries of two clicks.
+
+**The fast in-blip gate: two clicks in one blip after all (built, offline).** The hub pointed out a problem
+with one click per blip: the selection did reset behind (13:56), so each blip's click could just reopen the
+popup, forever. It asked for both clicks in one blip within the existing 3 s.
+- **Measured** (2026-12-04's frames; the CPU at 96–100 % load from GRB in the world and the other sessions):
+
+  | What | ms |
+  | --- | --- |
+  | `classify`, full size | ~150–250 (the earlier ~0.8 s was under heavier load) |
+  | `classify`, half size | **~35–45** |
+  | `charsel_busy` | ~7–24 |
+  | printwindow grab (GRB) | ~20–28 |
+  | PNG write, a full-size frame | ~110–130 |
+
+- **Half scale is the references' own scale** (they come from the record's half-size frames). There it
+  reads every screen right (loaded, the popup open, connecting, loading, the world, the title) except
+  busy character select, which reads `unknown`. A third or a quarter of the scale is unreliable.
+- **The gate in a blip** classifies at half scale and keeps that answer only when it is one of the step's
+  own screens or goals. `unknown` and `gone` are never decided at half scale: any other answer gets the
+  full-size look, as before. Busy, for instance, gets the full look and then `not_ready`.
+- **Frames kept during a blip** (the click frames, the `seen_` frames) are held in memory and written after
+  the blip, at the end of the step's send. Nothing is lost.
+- **`launch-to-world-bg.json`:** two clicks in one blip again, `point … wait:100 mouse:4,0 wait:80
+  mouse:-4,0 wait:300 click … wait:1000 click`.
+- **The in-blip time,** through the real `run_path` gate code on today's frames (loaded, then the popup,
+  then connecting), with each grab padded by 22 ms, at 100 % CPU:
+  - the press: **1.69–1.72 s** (3 runs, both clicks out, the step `ok`);
+  - with the blip's 0.5 s settle and take_focus: **~2.27–2.30 s of the 3.0 s window**.
+
+  `SWALLOW_MAX_S` stays 3 s.
+- **Tested (offline):**
+  - **Selftest:** 48 passed, 1 skipped. The new check covers the trusted half-scale answer, the full look
+    when the half-scale answer isn't one the gate may decide, and no frame written before the button in a
+    blip.
+  - **Mutations:** no half-scale look, `unknown` trusted, and no deferral each fail the check.
+  - **Replays:** 18/18 with `--today` (`today_bg`: two clicks in one try), S1a 7/7.
+  - **Inferred, not seen live:** that the second click 1 s after the first finds the card selected. Today's
+    clicks were 1.5 s apart (13:58); GRB is in the world, and nothing was sent today to measure it.
 
 ## 4. The hem metric (v2)
 
