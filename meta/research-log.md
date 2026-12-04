@@ -11023,3 +11023,9 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   (the frame before the front was taken shows none), so the click was a first click again and only
   reopened it. The card's selection resets when GRB loses the front. Still to test: two clicks within one
   stretch in front (notes §3.4).
+- **Then (live, ~13:58): two clicks in one hold, and the world.** The popup was still open this time, so
+  click 1 loaded the character, and the gate refused click 2 because the screen had already moved on to
+  connecting. The probe gave the front back; a read-only look found GRB in the world within a minute,
+  loaded with GRB behind. A click loads when the card's popup is open, and only opens it otherwise.
+  Proposal: two clicks in one hold (one blip), and the gate counts a screen already on `until` as arrival
+  (notes §3.4).

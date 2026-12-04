@@ -2551,6 +2551,34 @@ Run dir `D:\GRB_Backups\harness-runs\20261204-retest-click2`.
 > test: the click, ~1.5 s for the popup, the click again, in one hold (or one blip). The same toast sat at
 > GRB's bottom-right again, away from the card.
 
+**Two clicks in one hold (live, ~13:58).** The maintainer said "Yes, two clicks". The same probe, with the
+character step's send ending `click:0.209,0.159 wait:1500 click:0.209,0.159`, each click through every
+gate, no retry. Run dir `D:\GRB_Backups\harness-runs\20261204-retest-2clicks`.
+
+| What | Result |
+| --- | --- |
+| click 1 | its gate frame (~063.1) shows **the popup already open** and the card highlighted. This time the selection had lasted the ~1.5 min behind |
+| then | connecting by the second click's gate (~066.3): **click 1 loaded the character** |
+| click 2 | refused by its gate (`screen_changed`: "connecting" before the button): nothing pressed, as designed |
+| after | the probe gave the front back (it only knew "world or not"). A read-only printwindow look (nothing sent) found GRB **in the world by ~120.3, loaded with GRB behind**, in under a minute from the click. GRB 45348 stays in the world, behind |
+
+> **Verified (live):**
+> - a click on the card **loads** when the card's popup is open at click time, and **only opens it**
+>   otherwise (13:51, 13:56; here);
+> - **the world loads with GRB in the background**, in under a minute from the click.
+
+> **Inferred:** whether the selection lasts while GRB is behind varies (closed after ~4.5 min at 13:56,
+> open after ~1.5 min here). Perhaps it's GRB's own cursor, which the hover follows, still on the card or
+> moved off. A path can't count on either.
+
+**What the character step needs (a proposal, not built):**
+- **Two clicks in one hold, one blip in the background route:** click, ~1.5 s, click again. Whichever
+  click finds the popup open loads.
+- **Arrival on the gate:** if the screen has already moved on to one of the step's `until` screens
+  (connecting, loading), the gate should count that as arrival, not stop the run (`screen_changed`).
+- **Kept:** the spinner gate and every click gate. The step's retries, each a new hold or blip, stay as
+  the fallback.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
