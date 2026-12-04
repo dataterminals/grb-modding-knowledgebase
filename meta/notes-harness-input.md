@@ -29,7 +29,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Can we see every screen from the Steam launch to the world, and what gets past each? | **Ran once, live** (2026-12-04): 264 frames of Connect, the splash and GRB, and the presses in them; it saw the world at +130 s but was stopped by its STOP file, since another app came to the front before the 3 s hold. `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); the capture and the world reading **verified live** | §3.2, §1.15 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
-| Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). On GRB: *pending calibration*, since no vanilla motion burst landed (§5) | **inferred** for GRB | §4.2 |
+| Does the hem metric separate "hangs" from "rides up"? | On 53 synthetic stress cases v2 makes no confident wrong call (v1 made 10). **Calibrated on a real vanilla burst** (2026-12-04 08:28, standing, daylight): a hem cut ~26 % or ~47 % shorter on those frames reads `rides_up`, ~13 % reads `unclear`, never `hangs`. Another session in fog reads `unclear`, so a baseline holds for its own place and light. Two fixes from the real frames: `stop` and `settle` are no longer static (GRB's camera still moves), and no `hangs` without the kilt's top in view | **verified offline** on real frames (the rides drawn); a real ride not yet seen | §4.2, §4.4 |
 
 ## How the harness calls it (contract v1)
 
@@ -1810,7 +1810,8 @@ because that would "confirm" a wrong "no change".
      at its free edge);
    - the frame-difference energy around the hem.
 5. **Settled frames only.** Position statistics come from the static phases (everything but walk,
-   sprint, move, run and the camera `turn`). Within those, only frames whose hem energy is near the
+   sprint, move, run and the camera `turn`, and since §4.4 also `stop` and `settle`, where GRB's camera
+   is still catching up). Within those, only frames whose hem energy is near the
    burst's calmest quarter count, so a sway still dying down doesn't widen the threshold.
 6. **Lighting.** A run's change in brightness and colour temperature is undone by a per-run channel
    gain, found by search and checked against the kilt's shape.
@@ -1826,7 +1827,9 @@ because that would "confirm" a wrong "no change".
      - it is cut by the frame edge;
      - the hem sits on the ROI's bottom edge;
      - the camera distance is off by more than 30 %;
-     - the hem is raised over something that isn't what vanilla had under it (grass, a prop).
+     - the hem is raised over something that isn't what vanilla had under it (grass, a prop);
+     - since §4.4, instead of a `hangs`: the kilt's top sits on the ROI's top edge where vanilla's was
+       inside it (the torso or the pack may be in the mask).
 8. **Exit codes.** `hem` exits 0 on `hangs` or `rides_up` and 1 otherwise. In
    `run --script kilt-motion` the verdict sits in `metric.verdict` and does not set the exit code. A
    v1 baseline is refused (exit 2): recalibrate.
@@ -1881,6 +1884,63 @@ motion blur or TAA, and lighting as a simple gain. The first live vanilla bursts
 4. **One burst with a deliberate camera change and one at another time of day**, to test the scale
    and lighting corrections on real frames.
 5. **Layer 3's hem height for the same frames**, so an on-screen drop maps to a real rise.
+
+### 4.4 Calibrated on real vanilla bursts (offline, 2026-12-04)
+
+The day's pad runs filmed the operator in the Tactical Kilt in daylight, on the vanilla install. Of
+the full `kilt-motion` bursts, only one shows her standing with the whole kilt in view:
+
+| Burst | Session | What the frames show | Use |
+| --- | --- | --- | --- |
+| **B**, 08:28 (M4 after M3b) | 3 | standing, open ground, the whole kilt in view in every phase | **the baseline** |
+| 05:12, the sprint probe (§1.15) | 1 | crouched until the sprint, then standing in `settle` and `settle2`; fog, darker | the other session |
+| A, 08:08 (the first chain) | 2 | the camera pulled in close (a slope behind her); the kilt half below the frame | a framing check |
+| D1–D3, 2026-12-03 (§1.12) | 0 | kneeling (crouched) throughout | a stance check |
+
+**The baseline:** ROI `205,236,140,184` (waist to feet; half-size frames, 792×430), sample
+`255,275,40,40`, the default bg. It's saved outside the repo as
+`D:\GRB_Backups\harness-runs\hem-baselines\20261204-0828_standing-day.json`, with its mask.
+
+**Found on the real frames:**
+- **GRB's camera is still moving in `stop` and early `settle`.** In B, the hem's place in the ROI ran
+  0.42–0.98 in `stop`, against 0.55–0.58 in `stand`. `settle` is off for its first ~15 frames, while
+  the camera returns from the sprint view. Calibrated over the default static phases of the time, the
+  drop spread 1.50–2.18 (p10–p90). **Now `stop` and `settle` aren't static by default** (`HEM_SKIP`).
+  On `stand` and `settle2` the spread is 1.52–1.87, median 1.71, with the hem at 0.55–0.60.
+- **The pack is the kilt's colour.** The colour model takes the backpack's coyote brown with the
+  kilt's. A ROI from the shoulders lets the pack in as the kilt's "top". The ROI now starts at the
+  waist.
+- **A camera pulled in gave a confident wrong-reason `hangs`.** In A, with the kilt half below the
+  frame, the mask's top sat on the ROI's top edge (0.01, against vanilla's 0.14). It measured the torso,
+  got a vanilla-like drop, and answered `hangs` with exit 0. Right here by luck; in a modded run with that
+  framing it would be the failure §4 can't afford. **Now a `hangs` needs the kilt's top seen inside the
+  ROI**, else `indeterminate`. A `rides_up` is still allowed there, since a float pushes cloth upwards.
+
+> **Verified (offline, on the real frames):**
+>
+> | Judged against B | Verdict | Why |
+> | --- | --- | --- |
+> | B itself, two halves | `hangs`, `hangs` | drop −7 % and +4 %; thresholds: drop 26 % shorter, or the hem 0.09 of the ROI higher |
+> | B with the hem cut ~13 % shorter | `unclear` | drop −12 %; band coverage 0.63, under 0.7: no `hangs` |
+> | B with the hem cut ~26 % shorter | `rides_up` | drop −24 %, rise 0.11 over 0.07, band coverage 0.21 |
+> | B with the hem cut ~47 % shorter | `rides_up` | drop −49 %, band coverage 0 |
+> | 05:12, `settle2` (another session) | `unclear` | "kilt longer than vanilla's": in the fog the mask runs into the legs and ground |
+> | A, 08:08 (camera pulled in) | `indeterminate` | the kilt's top at the ROI's top edge (was `hangs` before the rule) |
+> | D1, D3 (crouched) | `rides_up` | drop −33 %, −36 %, band coverage 0 |
+>
+> The cut hems are crude: the kilt's lower rows painted over with what lies just under the hem, in
+> the static frames. They test the measurement on real textures, not real cloth.
+
+What it means:
+- **No confident wrong call** in these cases, and no `hangs` on a hem that rose, even by ~13 %.
+- **A baseline holds for its own place and light.** Another session in fog read `unclear`, so the
+  cross-check needs a vanilla burst from the same spot and light as the run it judges, ideally the same
+  session. The harness's verdict is layer 3's either way.
+- **A crouch reads as a ride**, the same direction as layer 3's crouch held (0.303). `prepare`'s
+  standing check is what keeps it out of a run.
+- **Inferred, for the integrator:** `stop` and `settle` follow a walk and a sprint, so the cloth may
+  still swing there too. Layer 3's vanilla numbers differ for idle (0.758) and standing after moving
+  (0.970). A standing median over `stand` and `settle2` alone might be the calmer one.
 
 ## 5. Live window log
 

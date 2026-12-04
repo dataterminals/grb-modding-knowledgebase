@@ -2596,6 +2596,10 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
 HEM_METRIC = 2
 HEM_BITS = 4
 MOVING = ("sprint", "move", "walk", "run", "turn")      # kilt-motion's camera swing moves everything on screen
+# Not static for the hem metric either: right after a walk or a sprint GRB's camera is still catching up (it pulls
+# in and drops while she moves), so the kilt's place and size in the frame drift (live 2026-12-04 08:28: in `stop`
+# and early `settle` the hem read anywhere from 0.42 to 0.98 of the ROI, against 0.55-0.58 in `stand`).
+HEM_SKIP = ("stop", "settle")
 _RUN = re.compile(rb"\x01+(?:\x00{1,3}\x01+)*")         # kilt runs in a mask row, bridging gaps of <= 3 samples
 _GAINS = [(g * t, g, g / t) for g in (0.70, 0.76, 0.83, 0.91, 1.0, 1.1, 1.2, 1.31, 1.43) for t in (1.0, 1.15, 0.87)]
 _AUG = [(g * t, g, g / t) for g in (0.72, 0.85, 1.0, 1.18, 1.38) for t in (1.0, 1.15, 0.87)]
@@ -3010,7 +3014,7 @@ def hem_stats(frames, base, phases=None, gain=(1.0, 1.0, 1.0)):
 def hem_calibrate(frames, phases=None, roi=None, sample=None, bg=None, static=None, step=2, bits=HEM_BITS):
     """A vanilla burst -> the baseline: the refined colour model, the band, what lies under the hem, stats."""
     if static is None and phases and any(phases):
-        static = {p for p in phases if p and p not in MOVING}
+        static = {p for p in phases if p and p not in MOVING and p not in HEM_SKIP}
     x, y, w, h = roi
     bg = bg or [(x, y + int(0.85 * h), w, h - int(0.85 * h))]
     ph = phases or [None] * len(frames)
@@ -3211,6 +3215,13 @@ def hem_verdict(run, base):
             return "unclear", dict(d, why="the whole kilt sits higher with vanilla's length and shape: camera "
                                           "pitch/height? (a full float without a flare cue looks the same)")
         return "rides_up", d
+    # No `hangs` without the kilt's top seen inside the ROI. With the top on the ROI's top edge where vanilla's
+    # was inside it, the mask may hold the torso or the pack (the same coyote brown as the kilt), and a
+    # vanilla-like drop from that proves nothing (live 2026-12-04 08:08: the camera pulled in, the kilt half out of
+    # view, and the torso read as a hanging kilt). A rides_up above stays allowed: a float pushes cloth upwards.
+    if run["top_clip"] > 0.5 or run["top_rel"]["median"] <= 0.03 < bs["top_rel"]["median"]:
+        return "indeterminate", dict(d, why="the kilt's top is at the ROI's top edge (vanilla's was inside it): the "
+                                            "torso or pack may be in the mask; check the framing and the ROI")
     if dchg > t_drop:
         return "unclear", dict(d, why="kilt longer than vanilla's (legs or ground in the mask?)")
     if rise < -t_abs:
@@ -3722,6 +3733,20 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     ok("hem metric: vanilla vs vanilla (12% darker) -> hangs", v1 == "hangs", verdict=v1)
     ok("hem metric: ridden-up hem -> rides_up", v2 == "rides_up", verdict=v2, rise=d2.get("rise"))
     ok("hem metric: no kilt -> indeterminate", v3 == "indeterminate", verdict=v3)
+    # no hangs from a "kilt" whose top sits on the ROI's top edge: the torso or the pack read as the kilt (08:08)
+    bstat = baseline["stats"]
+    clipped = json.loads(json.dumps(bstat))
+    clipped["top_rel"] = {"median": 0.01, "p10": 0.01, "p90": 0.02, "n": bstat["top_rel"]["n"]}
+    v4 = hem_verdict(json.loads(json.dumps(bstat)), baseline)[0]
+    v5, d5 = hem_verdict(clipped, baseline)
+    ok("hem metric: vanilla's own stats -> hangs; the same with its top on the ROI's top edge -> indeterminate",
+       v4 == "hangs" and v5 == "indeterminate" and bstat["top_rel"]["median"] > 0.03, verdicts=[v4, v5],
+       why=d5.get("why"))
+    # GRB's camera is still catching up in stop and settle: not static by default
+    sb = hem_calibrate(van, ["stand", "stand", "walk", "stop", "stop", "settle", "settle2", "settle2"], roi, [sample],
+                       [bg])
+    ok("hem metric: default static phases leave out walk, stop and settle", sb["static_phases"] == ["settle2", "stand"],
+       static=sb["static_phases"])
 
     # wall-clock phases (layer 1 lines them up with layer 3's samples)
     stub = [{"t_ms": 0.0, "what": "anchor", "epoch": 1000.0}, {"t_ms": 0.2, "what": "phase", "phase": "a"},
@@ -6196,7 +6221,8 @@ def build_parser():
     p.add_argument("--bg", type=_box, action="append")
     p.add_argument("--baseline")
     p.add_argument("--save-baseline")
-    p.add_argument("--static", help="phases to use for position stats (default: all but walk/sprint/turn)")
+    p.add_argument("--static", help="phases to use for position stats "
+                                    "(default: all but walk/sprint/turn and stop/settle)")
     p.add_argument("--mask", help="write a debug PNG of the kilt mask on the middle frame")
     p.add_argument("--per-frame", action="store_true")
     p = sub.add_parser("release", parents=[shared],

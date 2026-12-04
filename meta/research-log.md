@@ -10508,3 +10508,23 @@ said "go for M3b, im ready", then "Yes, run M4". The hub launched through layer 
   - It takes the connecting dialog as arrival, and `load-world` expects connecting or loading.
   - A path step's JSON now carries `attempts`, `sent_s` and `at_s`.
   - The record replay models the busy start and a click that goes through connecting.
+
+**Then (offline): the hem metric calibrated on a real vanilla burst** (notes §4.4). The operator wears
+the Tactical Kilt, so the day's pad runs are vanilla kilt bursts. Only the 08:28 one (after M3b) shows
+her standing with the whole kilt in view; 08:08's camera sat too close, and the 2026-12-03 runs have her
+kneeling. Baseline: ROI from the waist to the feet, `stand` and `settle2`, saved under
+`D:\GRB_Backups\harness-runs\hem-baselines\`.
+- **VERIFIED (offline, real frames):**
+  - The burst against itself: `hangs`, both halves; drop 1.71 (p10–p90 1.52–1.87).
+  - The same frames with the hem painted ~13 %, ~26 %, ~47 % shorter: `unclear`, `rides_up`,
+    `rides_up`. No confident `hangs` on a hem that rose.
+  - Another session in fog: `unclear`. A baseline holds for its own place and light.
+  - Crouched bursts: `rides_up`, the same direction as layer 3's crouch reading.
+- **FOUND, and fixed:**
+  - GRB's camera still moves in `stop` and early `settle`, so the hem's place in the frame swings from
+    0.42 to 0.98 of the ROI. Those phases are no longer static by default.
+  - The backpack is the kilt's colour: the ROI starts at the waist.
+  - With the camera pulled in, the torso read as a hanging kilt: a confident `hangs` for the wrong
+    reason. Now a `hangs` needs the kilt's top seen inside the ROI, else `indeterminate`.
+  - Selftest 35 + 1 skip.
+- **NOT YET:** a real ride. Only the modded run can show one.
