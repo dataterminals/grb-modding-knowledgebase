@@ -10947,3 +10947,55 @@ maintainer kept working; GRB 56288 was launched by the hub.
     the second.
 - **So the background route holds.** Still to build and check: the blips (W3, W4, W6), and a click
   gated on the popup.
+
+---
+
+## Entry — 2026-12-04 (sixth) — The background route's specs, and layer 2 pinned at `d865acf`
+
+**Trigger:** the hub, after layer 2 built the background route and its second reader called it safe;
+the never-stick window round passed 56/56 live. Built offline on `test-harness` from main `8614bf1`;
+nothing launched.
+
+### What was built
+- **`s1a-bg.run.json` and `vanilla-bg.run.json`:** the no-drive background route from layer 2's
+  notes §3.4.
+  - Steps: `await-game --background`; the path `launch-to-world-bg.json --input pad --background
+    --deadline-s 1200` (bound 1,260 s); `prepare --observe-only`; layer 3's probe alone, 60 s;
+    quit by `WM_CLOSE`; the take-out (none in `vanilla-bg`).
+  - Verdict: the probe's whole-run median, with no segments and no camera cross-check.
+  - No cues: every input is a focus blip, at a gap in the maintainer's input.
+- **The pad pair re-pinned at `d865acf`.** The character click now waits for the card's popup.
+- **The orchestrator:**
+  - the report counts the path's aborted blips and not-ready looks (layer 2's per-step tallies);
+  - `plan` notes a background path and a probe that runs alone;
+  - a `bg-route` selftest scenario, and checks on the shipped background pair.
+
+### VERIFIED (offline)
+- **The hashes**, from `git show d865acf:<file>` (SHA-256, CRLF read as LF), match the hub's list:
+  - `grb_drive.py` `8A357594…02B6B6`;
+  - `launch-to-world-pad.json` `FB4C0683…EFCE1E3`;
+  - the new `launch-to-world-bg.json` `C137140E…CB3E6A8`;
+  - `grb_drive_pad.py`, `grb-launch-screens.json` and `connect-screens.json` unchanged. The
+    background path reads `grb-launch-screens.json`.
+- **Layer 2's interface at `d865acf`:**
+  - `await-game --background` still prints its "… for GRB's main window" line;
+  - `run --background` refuses `kilt-motion` itself;
+  - `prepare --observe-only` needs no `--input pad`;
+  - each path step's JSON carries `not_ready`, `blip_aborted` and `trips`;
+  - `minimap()` is unchanged.
+- **The paths' budgets,** by `grb_drive`'s own formula:
+  - background: 1,071 s of steps plus 747 s of room for gaps, so 1,818 s, and a default deadline
+    of 1,878 s. Hence the explicit `--deadline-s 1200` under the 1,260 s bound.
+  - the pad path: 1,131 s. Its `--deadline-s 600` under 660 still holds.
+- **The orchestrator needed no new flow:** a probe-only world and a whole-run verdict were already
+  supported, with every exit path as on the unattended route. Its selftest has 458 checks.
+- **`plan`,** on a scratch copy of the tools with layer 2's `d865acf` files and main's own
+  `grb_memprobe.py`: no problems for `s1a-bg`, `vanilla-bg`, `s1a-pad`, `vanilla-pad` and `s1a`. Every
+  tool pin matches, and Steam Input reads off.
+  - Main's `grb_memprobe.py` is newer than `d865acf`'s. Layer 2 never touched it, so the merge keeps
+    main's.
+
+### Not yet run live
+- The blips (W3, W4, W6), and so the background route itself.
+- The spawn stance's background number is window W5's 0.944. `vanilla-bg` is the route's own
+  calibration.

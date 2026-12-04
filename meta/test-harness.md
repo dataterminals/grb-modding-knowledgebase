@@ -1279,6 +1279,59 @@ The pin was first `3abfccf`, then `7ad4203` (the done run), then `73760a8` (the 
 > **Inferred:** only `UseSteamControllerConfig "0"` is read as off. Which other values mean what is
 > not documented by Steam, so the check fails closed on them.
 
+### 11.2 The background route (2026-12-04)
+
+**Why.** The unattended route (§11.1) owns the machine for about six minutes. The background route
+runs while the maintainer works:
+- GRB stays behind their windows;
+- focus is borrowed only in two short **blips** (pad A at the title, about 1 s; the click on the
+  character card, about 2 s), each at a 2 s gap in their input;
+- their keystrokes during a blip are swallowed (decision D1: "Yes, swallow them").
+
+Between blips they may use the PC freely. Layer 2 built it (its notes §3.4; `d865acf`, reviewed by
+its second reader, with the never-stick checks 56/56 live). The specs are `s1a-bg.run.json` and
+`vanilla-bg.run.json` (`putin: false`, this route's own calibration).
+
+**The route, against §11.1:**
+
+| Step | Background route | Unattended route |
+| --- | --- | --- |
+| pre-flight | the same (Steam running, Steam Input off, ViGEm, pins) | |
+| put-in | the same (none in `vanilla-bg`) | |
+| `await-game` | `--background`: each launch window's first grab of the front is given back | as is |
+| layer 1's launch watch | the same, ended by its stop file | |
+| the path | `launch-to-world-bg.json --input pad --background --deadline-s 1200`, bound 1,260 s | `launch-to-world-pad.json --take-focus` |
+| `prepare` | `--observe-only`: the world, HUD and light read from frames; nothing sent | sets the stance by a sprint |
+| the measurement | layer 3's probe alone, 60 s, GRB in the background | the probe, and `kilt-motion` |
+| the verdict | the probe's **whole-run** median: every sample is the spawn stance, standing still | the standing median over `stand` and `settle2` |
+| quit, take-out | the same (`WM_CLOSE` worked in the background: 7.0 s, window W) | |
+
+- **No drive, no cues, no camera cross-check:** the camera isn't behind her.
+- **The path's time:** by `grb_drive`'s own formula its budget is 1,818 s worst case (1,071 s of
+  steps, 747 s of room for gaps in the maintainer's input). So `--deadline-s 1200` sits under a
+  1,260 s bound: twenty minutes to reach the world, then it stops itself with its JSON.
+- **A touch mid-blip:** it is swallowed, the blip aborts, and it is retried at the next gap, up to 5
+  times; after that the path stops `did_not_arrive`.
+- **The report** counts the path's aborted blips and not-ready looks, from its per-step tallies.
+
+**What it needed from the orchestrator:** nothing new in the flow.
+- A `to_world` spec with `prepare` and a probe alone was already supported, and so was a verdict
+  with no segments. Every exit path is §11.1's.
+- New: the specs, the report's blip line, `plan`'s notes for a background path and a probe that runs
+  alone, and selftest coverage. That's a `bg-route` scenario on fakes, plus checks on the shipped
+  pair: `--background` on `await-game` and the path, no `--take-focus` anywhere, `prepare
+  --observe-only`, no drive, no cues, every step required, the path stopping itself under its bound,
+  and the background path pinned.
+
+> **Verified (2026-12-04, offline):** the orchestrator's selftest has 458 checks, all passing. On a
+> scratch copy of the tools with layer 2's `d865acf` files and main's own `grb_memprobe.py`, `plan`
+> has no problems for `s1a-bg`, `vanilla-bg`, `s1a-pad`, `vanilla-pad` and `s1a`, with every tool
+> pin matching.
+>
+> **Not yet run live:** the blips (layer 2's W3, W4 and W6), and so the route. Window W (11:03–11:24)
+> showed what it rests on: covered capture, focus round-trips, the cloth simulating in the
+> background (layer 3: 0.944 behind, 0.921 in front), and a background quit.
+
 ---
 
 *Sources: files on SylDesk read 2026-12-03:*

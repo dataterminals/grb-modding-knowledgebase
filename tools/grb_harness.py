@@ -1464,7 +1464,11 @@ def to_world_unattended(H, spec, G, ctx):
             # ---- 4: the path, title to world; layer 2's classifier is the authority for the world
             rp = H.run_step(path, ctx["pid"], G)
             pj = rp.get("json") or {}
-            info["path"] = {"ok": rp["ok"], "abort_kind": pj.get("abort_kind"), "seconds": rp.get("seconds")}
+            info["path"] = {"ok": rp["ok"], "abort_kind": pj.get("abort_kind"), "seconds": rp.get("seconds"),
+                            "background": "--background" in path["args"]}
+            psteps = [x for x in (pj.get("steps") if isinstance(pj.get("steps"), list) else []) if isinstance(x, dict)]
+            for key in ("blip_aborted", "not_ready"):      # layer 2's per-step tallies (a touch mid-blip; a busy screen)
+                info["path"][key] = sum(int(x.get(key) or 0) for x in psteps if is_number(x.get(key)))
             if rp["ok"]:
                 ctx["world"] = True
             else:
@@ -2031,7 +2035,9 @@ def write_reports(H, res):
                  + f", pid {aw.get('pid')}, {aw.get('seconds')} s (its ready line after {tw.get('await_ready_line_s')} s; "
                  f"launched at +{tw.get('launched_after_s')} s); path "
                  + ("not run" if not pa else f"{'ok' if pa.get('ok') else 'NOT ok'}"
-                    + (f" ({pa.get('abort_kind')})" if pa.get("abort_kind") else "") + f", {pa.get('seconds')} s")
+                    + (f" ({pa.get('abort_kind')})" if pa.get("abort_kind") else "") + f", {pa.get('seconds')} s"
+                    + (f", in the background: blips aborted {pa.get('blip_aborted', 0)} (each retried at the next "
+                       f"gap), not-ready looks {pa.get('not_ready', 0)}" if pa.get("background") else ""))
                  + f"; layer 1's watch {wa.get('outcome')} at {wa.get('phase')}"
                  + (f" (world by {wa.get('world_signal')})" if wa.get("world_signal") else "")
                  + (", ended by its stop file" if tw.get("watch_stopped") else ""))
@@ -2194,7 +2200,9 @@ def cmd_plan(spec_path, run_root=None, H=None):
         add("3 launch (unattended)", "watch", LW, wargs + ["--stop-file", f"{R}\\watch.STOP"], spec["watch_minutes"] * 60,
             note="in the background: launches GRB and guards the launch; ended by its stop file after the path")
         add_step("3 launch (unattended)", tw["path"], True,
-                 note="once await-game names GRB's pid: title to world; its classifier decides the world")
+                 note="once await-game names GRB's pid: title to world; its classifier decides the world"
+                 + ("; GRB stays in the background, focus only in blips at gaps in the maintainer's input"
+                    if "--background" in tw["path"]["args"] else ""))
     else:
         add("3 launch", "watch", LW, wargs, spec["watch_minutes"] * 60)
     pp, pr, dr = spec["in_world"].get("prepare"), spec["in_world"].get("probe"), spec["in_world"].get("drive")
@@ -2204,7 +2212,7 @@ def cmd_plan(spec_path, run_root=None, H=None):
         add_step("4 in the world", pr, True,
                  ["--ready-file", f"{R}\\{pr['name']}\\ready"] if pr["ready_file"] else (),
                  f"starts first; the drive waits up to {fmt_num(pr['ready_timeout'])} s for its ready file"
-                 if pr["ready_file"] else "starts with the drive")
+                 if pr["ready_file"] else ("starts with the drive" if dr else "runs alone: no drive"))
     if dr:
         add_step("4 in the world", dr, True,
                  note="after the probe is ready" + ("" if "--take-focus" in dr["args"]
@@ -2381,6 +2389,7 @@ _CLEAN_PROBE = {"json": {"install": "X:/fake/Ghost Recon Breakpoint", "build": {
                                          "why": "fake: GRB's own setting"}}}
 AWAIT, PATHK, PREP, PADPRE = ("grb_drive await-game", "grb_drive run tools/paths/launch-to-world-pad.json",
                               "grb_drive run prepare", "grb_drive_pad probe")
+PATHBG = "grb_drive run tools/paths/launch-to-world-bg.json"
 PAD_OVER = {
     # 1 s after its line: the fake watch (started after the line) logs its own start, after its
     # interpreter's, well before the path starts (once await-game ends), even under four workers
@@ -2781,6 +2790,27 @@ def selftest():
                f"no cues, Steam Input off, layer 2 pinned; path, prepare and drive each stop themselves "
                f"(--deadline-s under the bound); judged on the standing phases"
                + ("" if f == "s1a-pad.run.json" else "; nothing put in"))
+        for f in ("s1a-bg.run.json", "vanilla-bg.run.json"):
+            if f not in shipped:
+                continue
+            sp, _sw = load_spec(os.path.join(hdir, f))
+            iw, tw_ = sp["in_world"], sp["to_world"] or {}
+            every = list(tw_.values()) + list(iw.values()) + ([sp["end"]] if sp["end"] else [])
+            ok(tw_ and "--background" in tw_["await"]["args"] and "--background" in tw_["path"]["args"]
+               and not any("--take-focus" in st_["args"] for st_ in every)
+               and "--observe-only" in iw["prepare"]["args"] and "drive" not in iw and "probe" in iw
+               and not iw["probe"]["ready_file"] and not any(st_["optional"] for st_ in every)
+               and not any(iw[r].get("cue_before") or iw[r].get("cue_after") for r in iw)
+               and sp["steam_input"] == "off" and bool(sp["pins"])
+               and "tools/paths/launch-to-world-bg.json" in sp["pins"]["files"]
+               and _flag_value(tw_["path"]["args"], "--deadline-s") is not None
+               and _flag_value(tw_["path"]["args"], "--deadline-s") < step_bound(tw_["path"], sp["bounds"])
+               and not sp["verdict"].get("segments") and not sp["verdict"].get("cross_check")
+               and sp["putin"] is (f == "s1a-bg.run.json"),
+               f"{f}: the background route: await-game and the path with --background, no --take-focus anywhere, "
+               f"prepare observing only, the probe alone (no drive, no ready file, no cues), every step required, "
+               f"Steam Input off, layer 2's bg path pinned, the path stopping itself under its bound, judged on the "
+               f"whole-run median" + ("" if f == "s1a-bg.run.json" else "; nothing put in"))
         if "s1a.run.json" in shipped:
             sp0, _sw = load_spec(os.path.join(hdir, "s1a.run.json"))
             ok("drive" not in sp0["in_world"] and sp0["to_world"] is None,
@@ -3566,6 +3596,40 @@ def selftest():
                and (cc.get("why") or "").startswith("no cross-check (") and "no --baseline given" in cc["why"],
                f"{n}: a metric.verdict null with its why reads 'no cross-check (...)', the primary decides ({cc.get('why')})")
 
+        def bg_edit(putin=True):
+            def edit(sp):
+                pad_edit(putin=putin)(sp)
+                sp["to_world"]["await"]["args"] = ["await-game", "--background", "--max-s", "20"]
+                sp["to_world"]["path"]["args"] = ["run", "--script", "tools/paths/launch-to-world-bg.json", "--input",
+                                                  "pad", "--background", "--deadline-s", "25"]
+                sp["in_world"] = {"prepare": {"tool": "grb_drive.py", "args": ["run", "--script", "prepare",
+                                                                               "--observe-only"], "bound": 30},
+                                  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "1", "--hz", "10"]}}
+                sp["verdict"].pop("segments", None)
+                sp["verdict"].pop("cross_check", None)
+            return edit
+
+        @block
+        def _():
+            n = "bg-route"                          # layer 2's background route: blips only, no drive
+            res, code, calls, H = scenario(n, pad_over({
+                PATHBG: {"json": {"steps": [{"name": "pass-title", "blip_aborted": 1, "not_ready": 0},
+                                            {"name": "character", "blip_aborted": 0, "not_ready": 3}],
+                                  "abort_kind": None}},
+                PROBE: {"json": {"locator": {"fake": True}, "stats": {"ratio_to_rest": {"median": 0.94}}}}}),
+                edit=bg_edit())
+            keys = expect(n, res, code, calls, H, 0, PRE_PAD + PUT + [AWAIT, WL, PATHBG, PREP, PROBE, QUIT] + OUT)
+            pa = ((res.get("to_world") or {}).get("path") or {})
+            ok(DRIVE not in keys and FOCUS_LINE not in " ".join(H.said) and res["verdict"] == "hangs-normally"
+               and "stats.ratio_to_rest.median = 0.94" in (res["verdict_why"] or "")
+               and "--background" in argv_of(calls, AWAIT) and "--observe-only" in argv_of(calls, PREP)
+               and pa.get("background") is True and pa.get("blip_aborted") == 1 and pa.get("not_ready") == 3,
+               f"{n}: await-game and the path in the background, prepare observing, the probe alone, no drive, no "
+               f"cue; the whole-run median judges; the path's blips are counted ({pa})")
+            rd = res.get("run_dir")
+            md = open(os.path.join(rd, "report.md"), encoding="utf-8").read() if rd else ""
+            ok("blips aborted 1" in md, f"{n}: report.md says how many blips were aborted and retried")
+
         @block
         def _():
             n = "pad-vanilla"
@@ -3630,7 +3694,7 @@ def selftest():
                 f.result()
             except Exception as e:
                 ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
-        ok(len(blocks) == 74, f"all {len(blocks)} scenario blocks ran")
+        ok(len(blocks) == 75, f"all {len(blocks)} scenario blocks ran")
     except Exception as e:
         ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
     secs = round(time.time() - t0, 1)
