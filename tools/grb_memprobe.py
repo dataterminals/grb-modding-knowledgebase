@@ -96,6 +96,9 @@ largest |slot0 - slot1|, plus every non-zero w lane. With a reference cloth (--c
 default the staged vanilla kilt) it matches each instance to a cloth LOD (V, then the
 scalar at +0xBC) and reports, per rest-height band and per per-vertex kind (sections
 4529/4531/4532: value = byte * Scale + Offset), how far the particles stray from slot 3.
+--instances-from <memprobe_kilt.json> reuses the instances a kilt run on the same pid
+found (its cloth_instances), so sampling starts within a second instead of after a
+~45 s search; --ready-file is written once a sample is valid, as for kilt.
 
 Stdlib + ctypes only. Windows only (it reads another Windows process).
 """
@@ -521,10 +524,13 @@ def select_regions(proc, args, writable=None):
 
 # =========================================================================== scanning engine
 
-def scan_regions(proc, regions, matchers, overlap=0, resident=True, chunk=CHUNK, deadline=None):
+def scan_regions(proc, regions, matchers, overlap=0, resident=True, chunk=CHUNK, deadline=None, stop=None):
     """Feed every readable chunk of `regions` to each matcher(addr, data, limit).
-    A match starting at or past `limit` belongs to the next chunk (the overlap)."""
+    A match starting at or past `limit` belongs to the next chunk (the overlap).
+    stop(), if given, is asked after every chunk; True ends the scan (stopped_early)."""
     st = {"regions": len(regions), "bytes_read": 0, "bytes_skipped_nonresident": 0, "timed_out": False}
+    if stop is not None:
+        st["stopped_early"] = False
     for r in regions:
         off = 0
         while off < r.size:
@@ -545,6 +551,9 @@ def scan_regions(proc, regions, matchers, overlap=0, resident=True, chunk=CHUNK,
                     for m in matchers:
                         m(da, data, limit)
             off += n
+            if stop is not None and stop():
+                st["stopped_early"] = True
+                return st
     return st
 
 
@@ -1069,7 +1078,30 @@ def locate(proc, fps, args, report):
             anchors.append(LiteralMatcher(f"res_id:{rid}", struct.pack("<Q", rid), max_hits=64))
     if matchers or anchors:
         ov = max([fp.V * 16 for fp in fps] + [64])
-        st = scan_regions(proc, regions, matchers + anchors, overlap=ov, resident=resident, deadline=deadline)
+        early = (vtm is not None and not anchors and not wl and not args.geometric
+                 and not getattr(args, "no_early_stop", False) and not getattr(args, "all_buffers", False))
+        checked = set()
+
+        def kilt_slot0_found():
+            # The vtable path is the locator that matters: once an instance with a kilt V has a shape-ok
+            # slot 0, the rest of memory can only add worse candidates. A slow, contended scan (the
+            # vanilla-pad run of 2026-12-04 timed out at 60 s, 6 of 10 GB covered) ends here instead.
+            for o in vtm.hits:
+                if o in checked:
+                    continue
+                checked.add(o)
+                b = proc.read(o, 0x20)
+                if b is None:
+                    continue
+                V = struct.unpack_from("<I", b, 0x0C)[0]
+                a0, n0 = struct.unpack_from("<Q", b, 0x10)[0], struct.unpack_from("<I", b, 0x18)[0]
+                for fp in fps:
+                    if fp.V == V and n0 in (fp.V, ((fp.V + 15) // 16) * 16) and _shape_ok(proc, fp, a0, "aos16"):
+                        return True
+            return False
+
+        st = scan_regions(proc, regions, matchers + anchors, overlap=ov, resident=resident, deadline=deadline,
+                          stop=kilt_slot0_found if early else None)
         report["pass1"] = {"seconds": round(time.time() - t0, 2), **st,
                            "header": [{"name": m.name, "count": m.count} for m in hd],
                            "wlane": [{"name": m.name, "count": m.count} for m in wl]}
@@ -1147,8 +1179,20 @@ def locate(proc, fps, args, report):
             c["slot_ptr"] = hexaddr(slot_ptr[c["_addr"]])
             if vt and c["_addr"] in slot_inst:
                 c["_follow_check"] = (slot_inst[c["_addr"]], vt)
+    return _rank_candidates(cands)
+
+
+def _rank_candidates(cands):
+    """Best first. The instance's own slot 0 (found through the verified vtable, shape ok) is the particle
+    buffer even when it reads static: a resting sim doesn't change between the classifier's reads, while
+    the slot-3 target (the animated pose, inferred) still moves with the idle animation. Before this rule
+    the vanilla-pad run (2026-12-04) sampled slot 3. Slots 1-4 rank below every other live candidate."""
+    for c in cands:
+        if c["found_by"] == "vtable:slot0" and c["shape_ok"] and c["kind"] == "static":
+            c["kind"], c["resting"] = "live", True
     order = {"live": 0, "static": 1, "rest_copy": 2}
-    cands.sort(key=lambda c: (not c["shape_ok"], order[c["kind"]], c["found_by"] != "vtable:slot0",
+    slot_rank = lambda f: 0 if f == "vtable:slot0" else 2 if f.startswith("vtable:slot") else 1
+    cands.sort(key=lambda c: (not c["shape_ok"], order[c["kind"]], slot_rank(c["found_by"]),
                               -c["rigid"], -c["edges"], c.get("rigid_err") or 0.0))
     return cands
 
@@ -1739,10 +1783,11 @@ def _qs(a):
     return {"p50": round(pick(0.5), 5), "p90": round(pick(0.9), 5), "max": round(s[-1], 5)} if s else None
 
 
-def slots_sample(proc, insts, seconds, hz):
+def slots_sample(proc, insts, seconds, hz, on_first=None):
     """Sample each instance's slots 0, 1 and 3 at hz for seconds (the slot pointers re-read every sample).
     Per particle: the largest and the summed |slot0 - slot3|, and the largest |slot0 - slot1|; and every
-    non-zero w lane seen in slots 0 and 3. Returns ({object: state}, samples taken, lost)."""
+    non-zero w lane seen in slots 0 and 3. on_first() runs once, after the first tick with a valid sample.
+    Returns ({object: state}, samples taken, lost)."""
     st = {}
     for o, h in insts:
         V = h["V"]
@@ -1805,6 +1850,12 @@ def slots_sample(proc, insts, seconds, hz):
                         if key in s["w"] or len(s["w"]) < 16:
                             s["w"][key] = s["w"].get(key, 0) + 1
             s["valid"] += 1
+            if on_first is not None:
+                try:
+                    on_first()
+                except Exception as e:                 # never lose the sampling over the signal file
+                    log(f"warning: ready signal failed: {e}")
+                on_first = None
     return st, n, lost
 
 
@@ -2169,12 +2220,29 @@ def cmd_slots(args):
     if args.seconds <= 0 or args.hz <= 0 or args.max_instances <= 0:
         raise ProbeError(USAGE, "--seconds, --hz and --max-instances must be > 0")
     want = {int(x) for x in args.v.split(",")} if args.v else None
+    if args.instance and args.instances_from:
+        raise ProbeError(USAGE, "--instance and --instances-from are exclusive")
+    if args.ready_file and os.path.exists(args.ready_file):
+        os.remove(args.ready_file)             # a leftover from an earlier run must not signal this one
     refs = load_pervertex(args)
     with open_target(args) as p:
         rep = {"cmd": "slots", "pid": p.pid, "references": [{"key": r["key"], "V": r["V"], "source": r["source"],
                                                              "kinds": sorted(r["kinds"]), "p26": r["p26"]} for r in refs]}
         vt = cloth_vtable(p, rep)
-        if args.instance:
+        t_start = time.time()
+        if args.instances_from:
+            try:
+                with open(args.instances_from, encoding="utf-8") as f:
+                    src = json.load(f)
+            except (OSError, ValueError) as e:
+                raise ProbeError(USAGE, f"--instances-from: cannot read {args.instances_from}: {e}")
+            if src.get("pid") != p.pid:
+                raise ProbeError(USAGE, f"--instances-from holds pid {src.get('pid')}, not {p.pid}: addresses "
+                                        "from another process mean nothing here")
+            listed = src.get("cloth_instances") or src.get("instances") or []
+            addrs = [p.parse_addr(e["object"]) for e in listed if e.get("object")]
+            rep["instances_from"] = {"file": os.path.abspath(args.instances_from), "listed": len(addrs)}
+        elif args.instance:
             addrs = [p.parse_addr(a) for a in args.instance.split(",") if a.strip()]
         elif vt:
             addrs = find_instances(p, args, rep, vt)
@@ -2191,7 +2259,26 @@ def cmd_slots(args):
         if not insts:
             rep["error"] = "no cloth instance to sample" + (f" with V in {sorted(want)}" if want else "")
             return out(rep, NOT_FOUND, args)
-        st, n, lost = slots_sample(p, insts, args.seconds, args.hz)
+
+        def ready():
+            if not args.ready_file:
+                return
+            path = os.path.abspath(args.ready_file)
+            now = time.time()
+            try:
+                os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump({"t": round(now, 3), "pid": p.pid, "instances": len(insts),
+                               "found_by": "instances-from" if args.instances_from else
+                               "instance" if args.instance else "vtable",
+                               "search_seconds": (rep.get("search") or {}).get("seconds")}, f)
+                os.replace(path + ".tmp", path)
+                rep["ready_file"] = path
+                rep["ready_after_s"] = round(now - t_start, 2)
+            except OSError as e:
+                rep["ready_error"] = str(e)
+
+        st, n, lost = slots_sample(p, insts, args.seconds, args.hz, on_first=ready)
         rep["sampling"] = {"seconds": args.seconds, "hz": args.hz, "ticks": n}
         summ, parts = [], []
         for o, h in insts:
@@ -2420,9 +2507,18 @@ def selftest():
                   cands and cands[0]["found_by"] == "vtable:slot0" and cands[0]["kind"] == "live"
                   and cands[0]["_addr"] in (info["aos16_addr"], info["aos16_b_addr"])
                   and rep.get("cloth_instances", [{}])[0].get("particles") == fp.V, (a0 and hexaddr(a0)))
-            check("kilt header signature finds the buffer behind a size+0x13 header",
+            # the header path on a full pass 1 (the call above may stop early once slot 0 is found)
+            cloth_vtable = lambda proc, report: info["fake_vtable"]
+            try:
+                rep = {}
+                cands = locate(p, [fp], _NS(all_pages=False, max_region=None, anchors=False, geometric=False,
+                                            passes=3, interval=0.2, layouts=None, wlane=False, no_early_stop=True), rep)
+            finally:
+                cloth_vtable = real_vt
+            check("kilt header signature finds the buffer behind a size+0x13 header (full pass 1)",
                   any(c["_addr"] == info["aos16_addr"] and c["found_by"] in ("header", "vtable:slot0")
-                      for c in cands) and rep["pass1"]["header"][-1]["count"] >= 1, rep["pass1"]["header"])
+                      for c in cands) and rep["pass1"]["header"][-1]["count"] >= 1
+                  and rep["pass1"].get("stopped_early") is None, rep["pass1"]["header"])
             args = _NS(all_pages=False, max_region=None, anchors=True, geometric=True, passes=3, interval=0.2,
                        layouts=None, wlane=True)
             rep = {}
@@ -2442,6 +2538,22 @@ def selftest():
                   {"reseated": st3["reseated"], "valid": st3["valid"]})
             st2, _ = sample(p, fp, info["soa8x4_addr"], "soa8x4", 0.5, 20)
             check("kilt sampling works on SoA-8 too", st2["valid"] >= 5, st2["ratio_to_rest"])
+            # the vanilla-pad run's candidates (2026-12-04): slot 3 live, slots 0/1 static (a resting sim)
+            vp = [{"found_by": "vtable:slot3", "kind": "live", "shape_ok": True, "rigid": 1.0, "edges": 0.989,
+                   "rigid_err": 0.0},
+                  {"found_by": "vtable:slot0", "kind": "static", "shape_ok": True, "rigid": 1.0, "edges": 1.0,
+                   "rigid_err": 0.00181},
+                  {"found_by": "vtable:slot1", "kind": "static", "shape_ok": True, "rigid": 1.0, "edges": 1.0,
+                   "rigid_err": 0.0018},
+                  {"found_by": "header", "kind": "live", "shape_ok": True, "rigid": 0.99, "edges": 0.98, "rigid_err": 0.01}]
+            rk = _rank_candidates(vp)
+            check("kilt ranking: a resting slot 0 beats a live slot 3; slots 1-4 rank below a header hit",
+                  rk[0]["found_by"] == "vtable:slot0" and rk[0]["kind"] == "live" and rk[0].get("resting")
+                  and [c["found_by"] for c in rk[1:3]] == ["header", "vtable:slot3"], [c["found_by"] for c in rk])
+            calls = []
+            sst2 = scan_regions(p, regs[:50], [LiteralMatcher("x", b"\xde\xad")], stop=lambda: calls.append(1) or True)
+            check("scan stop(): asked after the first chunk, ends the scan", sst2.get("stopped_early") is True
+                  and len(calls) == 1, {k: sst2.get(k) for k in ("stopped_early", "bytes_read")})
             # which cloth data loaded: the raw package, found by its body name and diffed byte by byte
             pa, bodies, Va = synthetic_asset()
             aref = AssetRef("synthetic0", pa, bodies, "synthetic", Va)
@@ -2564,6 +2676,26 @@ def selftest():
               and ((si.get("by_kind") or {}).get("0") or {}).get("spearman_vs_max03", 0) > 0.5
               and len(((sj.get("particles") or [{}])[0]).get("max03") or []) == fp.V,
               (code, si.get("samples"), si.get("by_kind"), j.get("error")))
+        kj = os.path.join(ad, "kilt_like.json")
+        with open(kj, "w", encoding="utf-8") as f:
+            json.dump({"pid": pid, "cloth_instances": [{"object": hexaddr(info["instance_addr"]), "particles": fp.V}]}, f)
+        srf = os.path.join(ad, "slots.ready")
+        open(srf, "w").write("stale")
+        code, j = cli("slots", "--pid", str(pid), "--instances-from", kj, "--synthetic", "--seconds", "1", "--hz", "20",
+                      "--ready-file", srf)
+        try:
+            with open(srf, encoding="utf-8") as f:
+                sr = json.load(f)
+        except (OSError, ValueError):
+            sr = {}
+        check("CLI slots --instances-from + --ready-file: the stale file replaced after the first valid sample",
+              code == 0 and sr.get("pid") == pid and sr.get("found_by") == "instances-from"
+              and j.get("ready_file") == os.path.abspath(srf) and (j.get("instances") or [{}])[0].get("samples", 0) >= 10,
+              (code, sr, j.get("ready_after_s"), j.get("error")))
+        with open(kj, "w", encoding="utf-8") as f:
+            json.dump({"pid": pid + 1, "cloth_instances": [{"object": hexaddr(info["instance_addr"])}]}, f)
+        code, j = cli("slots", "--pid", str(pid), "--instances-from", kj, "--seconds", "1")
+        check("CLI slots --instances-from another pid's JSON -> usage, exit 2", code == 2, (code, j.get("error")))
         code, j = cli("slots", "--pid", str(pid), "--seconds", "1")
         check("CLI slots on a non-GRB exe without --instance -> exit 1, no vtable", code == 1
               and "vtable" in (j.get("error") or ""), (code, j.get("error")))
@@ -2674,6 +2806,8 @@ def build_parser():
     p.add_argument("--anchors", action="store_true", help="also report static anchors (names, rest bytes, ids)")
     p.add_argument("--wlane", action="store_true", help="also try the w-lane signature (male cloth; noisy in GRB)")
     p.add_argument("--geometric", action="store_true", help="always run the hot-page geometry pass")
+    p.add_argument("--no-early-stop", action="store_true",
+                   help="scan all of memory in pass 1 even after the vtable path finds the kilt's slot 0")
     p.add_argument("--layouts", help=f"geometry layouts (default {','.join(DEFAULT_GEO_LAYOUTS)}; all: {','.join(LAYOUTS)})")
     p.add_argument("--passes", type=int, default=3); p.add_argument("--interval", type=float, default=0.25)
     p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
@@ -2696,6 +2830,10 @@ def build_parser():
     p.add_argument("--hz", type=float, default=10.0)
     p.add_argument("--v", help="only instances with these particle counts, e.g. 262,120")
     p.add_argument("--instance", help="skip the vtable search: instance object address(es), comma-separated")
+    p.add_argument("--instances-from", help="skip the search: the cloth_instances of a kilt run's JSON "
+                                            "(memprobe_kilt.json) on this same pid")
+    p.add_argument("--ready-file", help="write this file ({t, pid, instances}) once a sample is valid; "
+                                        "a stale one is removed at start")
     p.add_argument("--max-instances", type=int, default=16)
     p.add_argument("--max-region", type=int); p.add_argument("--all-pages", action="store_true")
     p.add_argument("--timeout", type=float, default=90.0, help="seconds the vtable search may take (default 90)")
