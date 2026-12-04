@@ -15,7 +15,7 @@ is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 which the integrator owns.
 
 > **Status (2026-12-03):** working on vanilla, verified across two launches.
-> - The selftest passes 43/43, including the `asset` command (see
+> - The selftest passes 47/47, including the `asset` and `slots` commands (see
 >   [Which cloth data did the game load?](#which-cloth-data-did-the-game-load-s1-and-beyond)).
 > - **First launch** (SylDesk, the maintainer in game). The probe found the kilt's particle buffer,
 >   read it while the character stood, walked and crouched, and built three locators.
@@ -652,6 +652,66 @@ A cloth edit (lane 2A, a launch through the hub):
   - Freeing only kind 0 would leave the hem with 2% of gravity, if kind 2 is GravityScale.
   - `asset --instance` confirms the load, and `kilt` reads the hem.
 
+### Built for it, offline (2026-12-04): `slots` and the T1 files
+
+**`grb_memprobe.py slots`** (read-only, the same 0x410 access mask) is the tool for R1–R3:
+
+```
+python tools/grb_memprobe.py slots --pid P --seconds 30 --run-dir <run>\layer3            # R1 + R2: every cloth
+python tools/grb_memprobe.py slots --pid P --v 262,120 --seconds 30 --run-dir <run>\layer3
+python tools/grb_memprobe.py slots --pid P --instance 0x… --cloth <cloth .data>            # one object, no search
+```
+
+- **Finding instances.** It finds every cloth instance through the verified vtable (one pass
+  over resident private read-write memory), or takes `--instance` addresses.
+- **Sampling.** At `--hz` (default 10) it re-reads each instance's header, then reads slots 0, 1
+  and 3 (V × 16 B each). For each particle it keeps the largest and the mean |slot 0 − slot 3|,
+  and the largest |slot 0 − slot 1|. It also lists every non-zero w lane it sees in slots 0
+  and 3.
+- **Matching a reference cloth.** With one (`--cloth`, default the staged vanilla kilt), it pairs
+  each instance with a cloth LOD: by V, then, when V is shared, by the scalar at `obj+0xBC`.
+  Offline, that tells male LOD0 (0.01) from female LOD0 (1.0082). It then reports:
+  - `by_height`: five rest-height bands from the waist (0) to the hem (4), with the mean and
+    largest per-particle distance from slot 3;
+  - `by_kind`: each per-vertex kind's range and its Spearman correlation with that distance (R3).
+- **Output.** Per-particle arrays go to the run file. Exit 0 when at least one instance sampled
+  validly.
+- **Selftest 47/47.** The child process now holds a static "skinned target" at its fake
+  instance's slot 3.
+  - Particles above the fold read 0.0 from it; hem particles read ≥ 0.59 m.
+  - The pinned ring's w = −1 is reported.
+  - The height bands rise toward the hem.
+  - The synthetic kind 0 correlates at Spearman 0.93.
+
+**T1 is staged** in `D:\GRB_Backups\2026-11-30_lane2a\T1_maxdist\` on SylDesk: both patch forges,
+a README, `SHA256SUMS.txt` and the builder. Nothing is installed.
+- The female kilt is S1, plus:
+  - LOD0 kind 0: a gradient by rest height. 0 for the top 20% (80 of 262 particles stay pinned),
+    then linear up to 1.0 at 80% depth.
+  - Kind 2: 1.0 on every particle of both LODs.
+- The male file is S1's.
+
+> **Verified (offline):**
+> - Each file was packed with `clothwrap.py --pack` into its own S1 container. The packed payload
+>   is byte-identical to the edited one.
+> - 1,128 bytes differ from S1, all inside the cloth packages.
+> - The packages are identical across the two forges.
+> - Decoded back:
+>   - kind 0 runs 0–1.0 (LOD0) and 0–0.99 (LOD1);
+>   - kind 2 is 1.0005 (LOD0) and 1.0004 (LOD1);
+>   - the gravity sign bytes are `41` ×4 per LOD.
+
+The T1 window (the hub installs; a female operator in the kilt):
+1. `asset --instance`, against both T1 and S1. Expected: 0 bytes of difference from T1.
+2. `kilt --seconds 40`.
+3. `slots --v 262,120 --cloth <T1 female .data>`.
+
+If kind 0 is MaxDistance:
+- the hem rides up (the ratio falls well below vanilla's 0.76–0.97);
+- the lower height bands stray from slot 3 by far more than 1.5 cm.
+
+If nothing changes, kind 0 isn't the pin, or GRB doesn't read this per-vertex data.
+
 ## What's left
 
 - [x] **Step 6:** relaunch check. Done on the second launch (see above).
@@ -669,4 +729,6 @@ A cloth edit (lane 2A, a launch through the hub):
       instance holds (0, 0, +10), yet the hem hangs. That's the third case.
 - [ ] What holds the hem under +10 gravity. The offline analysis is done (see above). The female
       LOD0 kilt is pinned to its target, and the leading cause is per-vertex kind 0 = 0
-      (MaxDistance, inferred). Next: R1–R3 (memory reads), then T1 (a cloth edit).
+      (MaxDistance, inferred). `slots` (for R1–R3) is built, and T1 is staged in
+      `T1_maxdist\`. Both need windows: a vanilla one for R1/R2 (R3 needs a male operator), and
+      a T1 launch.

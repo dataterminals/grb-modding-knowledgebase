@@ -9616,6 +9616,24 @@ the kilt cloths from the lane 2A backups, and ATK's `Read` methods (decompiled).
 
   Details are in `meta/notes-harness-memory.md`, under "What holds the hem?".
 
+**Built offline (2026-12-04): `slots` and T1.**
+- **`grb_memprobe.py slots`:** read-only. It samples slots 0, 1 and 3 of every cloth instance (or
+  `--v` / `--instance`). Per particle it keeps the largest and mean |slot 0 − slot 3| and the
+  largest |slot 0 − slot 1|, plus every non-zero w lane.
+  - It pairs instances with reference cloth LODs by V, then by `obj+0xBC`.
+  - It reports by rest-height band and by per-vertex kind (Spearman).
+  - **VERIFIED (selftest 47/47):** a synthetic static target at slot 3 reads 0.0 above the fold
+    and ≥ 0.59 m at the hem; the synthetic kind 0 correlates at 0.93.
+  - **VERIFIED (offline):** the matcher pairs all four kilt LODs correctly from the live
+    `obj+0xBC` values.
+- **T1 staged** in `D:\GRB_Backups\2026-11-30_lane2a\T1_maxdist\` (SylDesk). It is S1, plus
+  the female kilt's LOD0 kind 0 as a gradient by height (top 20% pinned, up to 1.0) and kind 2 =
+  1.0 on both LODs.
+  - **VERIFIED (offline):** packed with `clothwrap.py --pack`, the round trip is byte-exact.
+    1,128 bytes differ from S1, all inside the packages, and the packages are identical across
+    both forges. The gravity sign bytes still read `41`.
+  - Not installed or launched.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
