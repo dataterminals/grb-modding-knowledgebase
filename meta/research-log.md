@@ -10985,3 +10985,9 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   Neither keeper takes a GRB or Connect window for the maintainer's. A run that starts with GRB in front
   sends it back to their topmost window. Not yet seen live: whether the title comes up and a pad is
   taken with GRB behind, since in the blip checks both happened with GRB in front.
+- **Then (live, ~12:55): probe B, a foreground hold at character select.** Before the front was taken,
+  GRB, still behind, already showed character select with no spinner: it finishes loading in the
+  background, given time (~16 min here; not within W4's 80 s). Held in front, the foreground character
+  step looked 10 times over ~41 s and the card's popup never showed, so nothing was clicked. Then one
+  non-injected mouse move with no movement, at exactly our pointer, stopped the run (`real_input`).
+  No world; the front was given back (notes §3.4).

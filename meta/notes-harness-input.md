@@ -2342,6 +2342,39 @@ from its main window on:
 - **B:** a probe of what holds the loading.
 - **C:** the background route stops before character select.
 
+**Probe B (live, 2026-12-04, ~12:55, SylDesk, on `2d0b0d5`).** The maintainer said "do (b) now" (via the
+hub) and went hands off. Same GRB (pid 45348), at character select, behind the maintainer's window since
+W4 (~16 min). Run dir `D:\GRB_Backups\harness-runs\20261204-hold-b`: `hold.json`, the frames, and the
+path's run under `path\`.
+- **The probe** (a scratch script; nothing new in `grb_drive.py`):
+  - one frame with GRB still behind;
+  - `acquire()` (foreground mode, the guard first, nothing injected), then a hold of up to 45 s, a frame
+    every 0.5 s;
+  - once the spinner was clear, the foreground path's `character`, `load-world` and `settle` steps,
+    with all their gates (`grb_drive.py run`);
+  - the front back to the maintainer's window unless the world loaded.
+- **The spinner** is read as the count of cyan pixels in its ring, mid-screen (0.47–0.53, 0.44–0.56 of
+  the client area). Calibrated on the earlier frames: busy 274–303, ready 0.
+
+| What | Result |
+| --- | --- |
+| before the front | **character select had finished loading in the background**: no spinner (cyan 0; checked by eye), the operator model up, GRB at 20 fps (its background limit) |
+| the hold | clear at the first look (0.21 s after the front came), so it ended there |
+| the character step | 10 gate looks over ~41 s, each with the pointer on the card and the 4 px wiggle. **The card's popup never showed**, so nothing was clicked (`not_ready` each time). In W and in the done run it showed by the second look |
+| the stop | `real_input`: **one mouse move, not injected** (`flags` 0, `extra` 0), **at exactly our pointer** (`from_ours_px` 0.0), with no movement |
+| after | no world; the front went back to the maintainer's window; GRB still at character select, behind |
+
+> **Verified (live):** character select finishes loading with GRB in the background, given time: not
+> within W4's ~80 s of blips, but within ~16 min. W4's "never clears" holds for those 80 s only.
+
+> **Inferred, not checked:**
+> - **The popup.** Why it never showed is open. GRB had sat behind for ~16 min, its pad was unplugged
+>   at the end of the blip checks, and it was given the front by `take_focus` alone. Each of those
+>   differs from W and the done run.
+> - **The zero-movement move.** Either GRB warping its cursor (SetCursorPos) or a tiny bump of the
+>   mouse; nothing here tells which. The guard counts any unmarked event as a touch, which is as
+>   designed.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
