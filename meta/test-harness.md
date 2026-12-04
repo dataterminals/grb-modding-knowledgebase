@@ -143,16 +143,55 @@ has the full usage. Its commands and JSON keys, as the orchestrator calls them, 
 
 ### 3.2 Phases
 
-`starting → splash → boot → menu? → loading → world?`
+`starting → splash → boot → menu? → loading → select? → loading → world?` (or `world`, by the
+HUD minimap)
 
 | Phase | Entered when | Default |
 | --- | --- | --- |
 | `splash` | the splash window exists, the engine window doesn't | — |
 | `boot` | the engine window appears | vanilla: ~8 s after the splash (ReShade log) |
 | `menu?` | ≥ `--boot-min-mb` read, then < `--settle-mb` read over `--settle-secs` | 200 MB, 2 MB, 20 s |
-| `loading` | reads resume `--resume-mb` past the settle point: a save load | 50 MB |
-| `world?` | ≥ `--world-min-mb` read in total, then reads under `--world-settle-mb` over `--settle-secs` (an open world streams), or settled under `--settle-mb` | 1,536 MB (menu ~0.57 GB, world 3.96 GB); 25 MB per 20 s |
-| `loading-settled?` | settled again **under** that threshold: a load stall, or a quick return to the menu | — |
+| `loading` | reads resume `--resume-mb` past the settle point: a save load, or from `select?` the second load | 50 MB |
+| `select?` | a load settles, or eases under `--world-settle-mb`, between `--select-min-mb` and `--world-min-mb` read: character select | 1,200 MB (character select read 1,601.5–1,605.8 MB) |
+| `world?` | ≥ `--world-min-mb` read in total, then reads under `--world-settle-mb` over `--settle-secs` (an open world streams), or settled under `--settle-mb` | **2,560 MB** (since 2026-12-04; was 1,536) (worlds read 3,236–3,365 MB); 25 MB per 20 s |
+| `world` | GRB's HUD minimap on two grabbed frames in a row (layer 2's detector), or a `world` reference | — |
+| `loading-settled?` | settled again **under** `--select-min-mb`: a load stall, or a quick return to the menu | — |
+
+**The world by its HUD minimap (2026-12-04).** From `boot` on, layer 1 runs layer 2's `minimap()`
+from `grb_drive.py` over every frame it already grabs. Two frames in a row with the minimap make it
+`world`, without a question mark (`world_signal: minimap`). `--no-minimap` turns this off, and so
+does a missing or broken `grb_drive.py`. Then, as with the HUD off or a black capture, the read
+volume decides, as below. The JSON's `minimap_used` says which.
+- **Verified (offline, layer 2's detector on every screenshot layer 1 saved in four runs):**
+  - S1a 2026-12-03, record-launch, restart and M3a on 2026-12-04: 56 shots at GRB's 1584×861
+    client size.
+  - Every in-world frame read **minimap** (ring 0.82–0.95, arrow 0.19–0.20).
+  - No other frame did: splash, boot, menu, loading, and M3a's character select (ring ≤ 0.292,
+    arrow ≤ 0.011).
+  - The minimap showed 15–20 s before the reads eased: S1a +93.8 s against +113.6 s, record-launch
+    +122.3 against +139.4, restart +133.3 against +148.2.
+- **Inferred:** the detector's geometry is layer 2's fit for GRB windowed at 1584×861. Another
+  window size, a HUD turned off, or a map full of the arrow's blue (water?) reads as no minimap,
+  and the reads still decide. That fails closed.
+
+**Character select is not the world (M3a, 2026-12-04).** GRB reads about 1.6 GB before character
+select and settles there while it waits. With `--world-min-mb` at 1,536, M3a's watch called that
+`world?` ("reads settled at 1605.8 MB"), and layer 2's frames showed the path still waiting at
+character select. An unattended run would have started its in-world steps there.
+- **Verified (the watches' `samples.jsonl`):**
+  - Character select read **1,601.5–1,605.8 MB** in record-launch, restart and M3a.
+  - In the first two, the pad path waited there under 20 s, so no settle fired. M3a waited longer:
+    0.5 MB in the last 20 s.
+  - Every world read **3,236–3,365 MB** (S1a, S1's click-through, record-launch, restart).
+- **Now:**
+  - `--world-min-mb` is 2,560.
+  - A load that settles, or eases under `--world-settle-mb`, between `--select-min-mb` (1,200) and
+    that is `select?`. Reads that resume from it are the second load, back to `loading`.
+  - An easing load in that band is never a `load-timeout`. Waiting at character select is not a
+    hang.
+- **Inferred:** 2,560 MB sits 1.6× above character select and 0.65 GB under the smallest world
+  seen. A world that loads in under 2.5 GB, reached with the HUD off, would end up `select?` and
+  the watch would run to `--max-minutes`, not `world?`. No such world is known.
 
 A phase ending in `?` is a read-volume guess. A reference match turns `menu?` into `menu` and
 `world?` into `world` ([§3.4](#34-references-how-menu-loses-its-question-mark)). Since S1a, a
@@ -183,8 +222,9 @@ and the menu before reads settled, and the watch stayed at `boot` while GRB was 
 - **Verified (an offline replay):** on those samples, `world?` comes at +136.3 s, with 15.3 MB read
   in the last 20 s.
 
-The watch's JSON says what made it `world?`: `world_signal` is `settle`, `stream`, `load-timeout`,
-`boot-timeout`, `attached` (a `--pid` already past the world threshold) or `ref`.
+The watch's JSON says what made it `world?` or `world`: `world_signal` is `minimap`, `settle`,
+`stream`, `load-timeout`, `boot-timeout`, `attached` (a `--pid` already past the world threshold)
+or `ref`.
 
 ### 3.3 Hang rules
 
@@ -366,6 +406,31 @@ changes:
 
 ### 3.8 Verified by the selftest vs untested
 
+> **Updated for the unattended route (M5, 2026-12-04):** layer 1's `--no-windows` has **79 checks**,
+> all passing. The new ones:
+> - `vdf_load` (nesting, escapes, comments, a repeated key, a broken file);
+> - `steam_input_state` on a fake Steam tree: off, on and can't tell, with no account id or path in
+>   its JSON;
+> - `--stop-file` on a windowless child process: `stopped`, exit 0, the process untouched.
+>
+> The orchestrator's has **410** (§11.1). The full window round wasn't rerun for this change: it
+> touches no stand-in scenario.
+>
+> **Updated after M3a's character select (2026-12-04):** `--no-windows` has **70 checks**, all
+> passing. The orchestrator's has 354, unchanged.
+> - The new unit checks: layer 2's detector loads; it sees a synthetic HUD minimap at 1584×861 and
+>   not the same frame without one; the defaults put character select between the two thresholds.
+> - The full `--selftest` adds three stand-in jobs:
+>   - `select-world`: the stand-in settles at "character select", loads again and draws a HUD
+>     minimap. That gives `select?` and then `world` by `minimap`, through layer 1's own
+>     PrintWindow capture.
+>   - `select-reads`: the same with `--no-minimap` gives `select?`, then `world?` by `stream`.
+>   - `select-band`: an eased load in the band stays `select?`, never killed.
+> - The first full round passed all but `load-hang`. That test's stand-in now eases inside the band,
+>   so it is `select?` by design; the band is now emptied for it.
+> - **The full `--selftest` after that fix: 105 checks, all passing** (SylDesk, 2026-12-04
+>   08:11–08:12, with GRB closed, per the hub).
+>
 > **Updated after S1's click-through (2026-12-04):** the full `--selftest` has **98 checks**, all
 > passing; `--no-windows` is still 67, and the orchestrator's 354. There are three new stand-ins
 > that read straight from the boot into a streaming world, with no settle between:
@@ -596,7 +661,7 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 | **Layers 2–4** | — | **decided 2026-12-03:** each has its own session ([§10](#10-who-builds-what-and-the-interface-contract-v1-pinned-2026-12-03)). Layer 4 is a headless ATK repack on copies |
 | **The verdict's thresholds** | placeholders · calibrated | calibrate on a vanilla run first: layer 3's hem number with the kilt worn, unmodded |
 | **Ending a normal run** | layer 2 quits the game · the maintainer quits · the harness kills it | layer 2's `WM_CLOSE` quit, which worked live (3 s, no dialog), with the maintainer as the fallback. The harness kills only on a hang |
-| **Driving GRB without focus** (open since 2026-12-03) | a virtual gamepad (a driver install) · the harness owning the machine for about 30 s per run · self-paced runs: the maintainer moves on cue while layer 3 samples | **the maintainer decides.** Injected keys moved the character in 2 runs of 6 even with GRB in front, and Esc never opened a menu. **Pad window, 2026-12-03:** a ViGEm X360 pad acted in 4 of 4 runs with GRB in front and 0 of 1 in the background. That puts scripted motion back on the table, but only with GRB in front and the maintainer hands-off for about a minute. Until the maintainer decides, S1a runs self-paced: the probe's cues, no drive. The pad version is written as an option, `s1a-pad.run.json`, and isn't the default. If scripted motion is chosen, one more choice follows: whether layer 2's `did_not_arrive` (the frames show no motion) forces a rerun, or counts as an idle-standing verdict, as the orchestrator reads it today |
+| **Driving GRB without focus** (open 2026-12-03, **decided 2026-12-04**) | a virtual gamepad (a driver install) · the harness owning the machine for about 30 s per run · self-paced runs: the maintainer moves on cue while layer 3 samples | **Decided 2026-12-04: the harness owns the machine for the whole run.** Asked in layer 2's pane, "May the harness take focus and own the machine for the whole run?", the maintainer answered, verbatim: "Yes, it owns it". The unattended route is built on it ([§11.1](#111-the-unattended-route-m5-2026-12-04)); `s1a.run.json` stays the self-paced option. What follows is the history of the question. **Before that, the maintainer decided.** Injected keys moved the character in 2 runs of 6 even with GRB in front, and Esc never opened a menu. **Pad window, 2026-12-03:** a ViGEm X360 pad acted in 4 of 4 runs with GRB in front and 0 of 1 in the background. That puts scripted motion back on the table, but only with GRB in front and the maintainer hands-off for about a minute. Until the maintainer decides, S1a runs self-paced: the probe's cues, no drive. The pad version is written as an option, `s1a-pad.run.json`, and isn't the default. If scripted motion is chosen, one more choice follows: whether layer 2's `did_not_arrive` (the frames show no motion) forces a rerun, or counts as an idle-standing verdict, as the orchestrator reads it today |
 | **A put-in from a fresh headless repack** | allowed, as a pinned hook under `--granted` · put-ins copy only saved forges the maintainer has seen, such as `S1_repacked\` | no recommendation yet. S1a doesn't need it. Layer 4's notes page holds the same question as its decision point 1 |
 
 ## 9. Next, in order
@@ -688,12 +753,13 @@ first sketches; where a notes page disagrees, the notes page wins.
 
 | Command | JSON beyond the common keys | Exit |
 | --- | --- | --- |
-| `probe` | `install`, `build`: `{ok, found}`, `running`: `{grb: [pids], atk: [pids]}` | 0 |
+| `probe` | `install`, `build`: `{ok, found}`, `running`: `{grb: [pids], atk: [pids]}`, `steam_input`: `{app, off, game, xbox_global, account_from, why}` (since 2026-12-04: off is `true` only for GRB's own `UseSteamControllerConfig "0"`, or none and the global `SteamController_XBoxSupport "0"`; `null` = can't tell; read-only, no account id or path) | 0 |
 | `hook show HOOKS putin\|takeout` | `hook`, `sha256` (computed now), `pinned`, `match`, `script` (the text), `runbook`, `prelude_runbook` | 0 match; 5 mismatch or a block not found |
 | `hook pin HOOKS putin\|takeout` | the same, without `script`. It **prints** the new hash and never writes it into the file, so a person reviews it between `show` and `pin` | 0; 5 a block not found |
 | `check HOOKS start\|launch\|end` | `stage`, `results`: `[{kind, about, ok, detail}]` | 0 all pass; 1 any fails, **or the stage has no checks**, so an unverified install never counts as a start state |
 | `hook run HOOKS putin\|takeout --granted G` | `hook`, `sha256`, `exit_code`, `script`, `log` | 0 the block ran clean; 1 it failed; 5 a pin mismatch, GRB or ATK running, or a run folder `cmd.exe` can't see (then also `run_dir_visible: false`) |
-| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase`, `world_signal` (`settle`, `stream`, `load-timeout`, `boot-timeout`, `attached`, `ref`, or null), `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
+| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase` (`world` by the HUD minimap, `world?` by reads; `select?` is character select, rank 5, short of the world), `world_signal` (`minimap`, `settle`, `stream`, `load-timeout`, `boot-timeout`, `attached`, `ref`, or null), `minimap_used`, `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
+| the same with `--stop-file F` (the unattended route, §11.1) | the same; `outcome: stopped` once `F` exists, with the game left as it is | 0 stopped, nothing killed; otherwise as above |
 | `watch --pid P --until exit --kill-on-hang --granted G --max-minutes M` | the same, and `alive`. The orchestrator reads `alive`, not `pid`, to know whether the game is up | 0 the game exited cleanly; 1 hang (killed if asked), crash, or still running at `M`; 3 no such pid |
 
 **With `--pid`, the watcher kills by PID,** never by image name. **A late attach doesn't time the
@@ -1013,8 +1079,8 @@ when a test needs it:
 > end checks. The one exception is a game that is still alive, and then the report says the test is
 > still in.
 
-**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (354
-checks on fake tools). [`tools/harness/s1a.run.json`](../tools/harness/s1a.run.json) is the first run
+**Built:** [`tools/grb_harness.py`](../tools/grb_harness.py), with `plan`, `run` and `--selftest` (410
+checks on fake tools; the unattended route is §11.1). [`tools/harness/s1a.run.json`](../tools/harness/s1a.run.json) is the first run
 spec. The tool's docstring lists every spec key. Choices the sequence above left open:
 - **The run folder** is `%USERPROFILE%\grb_harness\runs\<stamp>_<label>\` unless `--run-root` says
   otherwise. Right after the probe, the orchestrator asks `cmd.exe` whether it sees the
@@ -1031,9 +1097,18 @@ spec. The tool's docstring lists every spec key. Choices the sequence above left
   run (`preflight-failed`) with nothing put in. An optional one that fails is a note, and the run
   goes on, exiting 1 like any run with a failed step.
 - **The verdict judges standing phases only.**
-  - It reads the probe's samples that fall inside layer 2's `stand`, `stop`, `settle` and `settle2`
-    phases, skipping each phase's first 0.5 s while the hem still swings, and takes their median
-    `ratio_to_rest`.
+  - It reads the probe's samples that fall inside the spec's listed phases, skipping each phase's
+    first 0.5 s while the hem still swings, and takes their median `ratio_to_rest`. The list was
+    `stand`, `stop`, `settle` and `settle2`.
+  - **Since 2026-12-04 the pad specs list only `stand` and `settle2`.** This was layer 2's
+    suggestion (its notes §4.4); the reasoning is ours:
+    - `stop` and `settle` come straight after a walk and a sprint, where the hem can still swing past
+      the 0.5 s skip.
+    - `stand` follows `prepare` and the probe's locate. `settle2` comes 5 s or more after the sprint.
+    - That is about 40 samples (25 + 15) at 10 Hz.
+  - **Layer 3's three vanilla standing readings are stances, not swings** (0.758, 0.862, 0.970). They
+    differ in the waist height (0.936–1.056 m), with the hem at about 0.49 m in each. No choice of
+    phases removes that spread, and all three sit far above the 0.6 line.
   - It lines the two up by wall-clock time: layer 3's `samples_t0_epoch` and layer 2's
     `phases[].start_epoch`/`end_epoch` (layer 3 `30e1b4d`, layer 2 `d4c547b`).
   - **When the median falls short:**
@@ -1053,6 +1128,104 @@ spec. The tool's docstring lists every spec key. Choices the sequence above left
     `kilt-motion` calibration run.
 - **Tools that overrun their bound are stopped by PID with `/T`,** never by image name. A game started
   with `--launch exe` would be in the watcher's tree, so orchestrated runs launch through Steam.
+
+### 11.1 The unattended route (M5, 2026-12-04)
+
+**The decision it rests on.** The maintainer answered §8's question, "May the harness take focus and
+own the machine for the whole run?", in layer 2's pane, verbatim: "Yes, it owns it". So a run
+spec with a `to_world` block runs from GRB closed to the report with nobody at the machine. It
+takes focus where layer 2 needs it and gives no cues.
+
+**The route, in order** (`tools/harness/s1a-pad.run.json`; `vanilla-pad.run.json` is the same with
+`putin: false`):
+0. **Pre-flight:**
+   - `probe`: GRB and ATK closed, the build known;
+   - the tool pins: every file of layer 2 the route uses, by SHA-256 (below);
+   - `hook show` ×2;
+   - **Steam Input off for GRB**, read by layer 1's `probe` from the logged-in account's
+     `localconfig.vdf`, read-only and never changed;
+   - `grb_drive_pad.py probe` (the ViGEm bus);
+   - `check start`.
+
+   A tool pin that doesn't match refuses (exit 5) before any call. Steam Input not confirmed off
+   stops the run (`preflight-failed`) with nothing put in.
+1. **Put-in** and `check launch`, as in §11 (none in a vanilla run).
+2. **`await-game` starts first, in the background.** Layer 2 leaves out every window already open
+   when it starts, so the orchestrator waits for its stderr line "… for GRB's main window", printed right
+   before that snapshot. It waits up to 30 s, then 2 s more.
+3. **Layer 1 launches and guards the launch, in the background:** `watch --launch steam --until world
+   --kill-on-hang --stop-file <run>\watch.STOP`. Its hang rules still kill a hung launch. If it ends
+   with no game alive (a refusal, a kill, a crash, nothing launched), `await-game` is stopped early.
+4. **The path, once `await-game` names GRB's pid:** `run --script
+   tools/paths/launch-to-world-pad.json --input pad --pid P --take-focus --wait-focus 60`, bound
+   660 s. **Its screen classifier decides the world.** Layer 1's read volume can't tell character
+   select (~1.6 GB) from the world without the HUD minimap ([§3.2](#32-phases)).
+5. **Layer 1's watch is ended by its stop file** (outcome `stopped`, exit 0, the game untouched). If
+   it doesn't end within 30 s, it is stopped by PID. A steam:// launch leaves GRB outside its process
+   tree. **If layer 1 saw a hang or crash, that comes first.** If it ended with no game alive, the
+   run goes straight to the take-out gate, and the outcome names what layer 1 saw (`game-gone` when
+   our own stop found the game already gone).
+6. **In the world:**
+   - `prepare` runs first: in the world, HUD, light, the pad acting, camera behind, standing.
+   - Then the probe (ready file) and `kilt-motion --take-focus`, as in §11, with no cues and no
+     click line.
+   - If `prepare` stops, the probe and the drive are skipped and the run is unjudged
+     (`prepare-failed`, verdict `not-run`).
+7. **The end, the take-out gate, the take-out:** as in §11. A vanilla run takes nothing out; once
+   the probe shows no GRB, it runs `check end`, and its install reads `untouched (vanilla run; end
+   checks passed)`.
+
+**A human touch.** Layer 2 stops with `real_input` the moment anyone touches the machine, and
+unplugs its pad. In `await-game`, the path or `prepare`, the run goes straight to the end step (quit,
+then the take-out). In the drive, the probe still runs out its seconds: it is read-only, and the
+phases reached are still judged. `report.json` carries the first layer-2 stop as `abort: {step,
+kind}`, and the notes name `real_input`.
+
+**The outcomes it adds:**
+- `await-failed`: `connect_screen`, `connect_stuck` or `did_not_arrive`;
+- `path-failed`: `unknown_screen`, `stop_screen`, `screen_changed`, `did_not_arrive`,
+  `click_blocked` or `real_input`;
+- `prepare-failed`;
+- `watch-refused`, `game-gone`;
+- `game-still-running` in a vanilla run, where a put-in run would say `test-still-in`.
+
+Each exits 1, and each takes the end path the rule asks for.
+
+**Tool pins.** `pins: {of, files: {"tools/<file>": "<SHA-256>"}}` pins the exact files a spec's steps
+run. Each is hashed with CRLF read as LF, so `core.autocrlf` doesn't matter. `s1a-pad` and
+`vanilla-pad` pin layer 2 at `7ad4203` (`claude/harness-drive-day`, after its second reader's two fixes;
+first pinned at `3abfccf`):
+- `grb_drive.py` and `grb_drive_pad.py`;
+- `paths/launch-to-world-pad.json`, `paths/grb-launch-screens.json` and `paths/connect-screens.json`.
+
+> **Verified (2026-12-04, offline):**
+> - **The orchestrator's selftest: 410 checks on fake tools, all passing.** Ten of the scenarios
+>   cover this route:
+>   - the happy run: `await-game` before the launch, the stop file, the path given `await-game`'s
+>     pid, `prepare` before the probe, no click line;
+>   - Steam Input on: stopped before the put-in;
+>   - a pin mismatch: refused before any call;
+>   - `await-game` failing: quit by layer 1's pid, then the take-out;
+>   - `real_input` on the path, and `prepare` failing;
+>   - a hung launch killed by layer 1: `await-game` stopped early, no quit, the take-out;
+>   - a watch that ignores its stop file: stopped by PID, and the path still decides;
+>   - a vanilla run;
+>   - `plan`.
+> - **`plan` on both specs from this branch** lists every step in order, both hook pins match, and
+>   Steam Input reads off. Four of the five tool pins don't match, because layer 2's branch isn't
+>   merged yet. On a copy of the tools with `7ad4203`'s files in place (the state after the merge),
+>   both plans are ready, with every pin matching. Layer 1's minimap import works against it too.
+> - **Layer 1's `steam_input_state`** reads SylDesk's real `localconfig.vdf` as off: GRB's own
+>   `UseSteamControllerConfig "0"` beside the global `SteamController_XBoxSupport "1"`. Its JSON
+>   names no account id or path.
+> - **`--stop-file`** ends a watch `stopped`, exit 0, with the process untouched. That was checked on
+>   a windowless child process.
+>
+> **Not yet run live:** the route as one command. Each of its steps ran live on 2026-12-04, in two
+> goes (M3b, then M4). The character step's 5 s wait and retries (`3abfccf`) haven't run live.
+>
+> **Inferred:** only `UseSteamControllerConfig "0"` is read as off. Which other values mean what is
+> not documented by Steam, so the check fails closed on them.
 
 ---
 

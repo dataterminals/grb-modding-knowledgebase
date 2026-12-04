@@ -20,10 +20,22 @@ WHAT IT WATCHES (all from outside the process)
     %TEMP%\\Ubisoft\\*.breport, %LOCALAPPDATA%\\CrashDumps\\GRB*.dmp, UplayCrashReporter.exe.
 
 PHASES (furthest one reached is the outcome's headline)
-  starting -> splash -> boot -> menu? -> loading -> world?
+  starting -> splash -> boot -> menu? -> loading -> select? -> loading -> world? / world
   "menu?" and "world?" mean "settled at the read volume where the menu / the world sat on
   SylDesk in 2026-10": I/O alone can't tell the menu from the 34 % boot stall (568 MB vs 611 MB).
   Give --refs (labelled screenshots from an earlier run, see `ref add`) and the "?" goes away.
+  THE WORLD BY ITS HUD MINIMAP (2026-12-04). From "boot" on, every grabbed frame goes through
+  layer 2's minimap detector (grb_drive.py's minimap(), imported when it's there; --no-minimap
+  turns it off). On two frames in a row it is "world", no question mark (world_signal minimap).
+  Offline, on every layer-1 shot of four runs: seen in each in-world frame (ring 0.82-0.95,
+  arrow 0.19-0.20) and in no other (splash, boot, menu, loading, character select: ring <= 0.29,
+  arrow <= 0.011), 15-20 s before the reads eased. The HUD turned off, a black capture or no
+  layer 2 leaves the read volume to decide, as below.
+  CHARACTER SELECT. GRB reads ~1.6 GB before character select (1,601.5-1,605.8 MB in three runs)
+  and settles there while it waits: M3a's watch called that "world?" at 1,605.8 MB. So
+  --world-min-mb is 2560 (the worlds read 3,236-3,365 MB in five runs), and a load that settles
+  or eases between --select-min-mb (1200) and it is "select?". Reads resuming from "select?"
+  (or "loading-settled?") are the second load, back to "loading".
   The world never stops reading: it streams. Past --world-min-mb, "loading" turns "world?" when
   reads fall under --world-settle-mb per --settle-secs (25 MB per 20 s; S1a on 2026-12-03 read
   9-12 MB per 20 s standing in the world, against ~1700 MB per 20 s during the load; inferred
@@ -31,8 +43,9 @@ PHASES (furthest one reached is the outcome's headline)
   The same edge applies from "boot", "menu?", "menu" and "loading-settled?" with the engine
   window up: a maintainer who clicks through the title and the menu before reads settle goes
   from "boot" straight to the world (S1, 2026-12-04: still "boot" at 3,248 MB, in the world).
-  The JSON's world_signal says what made it "world?": settle, stream, load-timeout or
-  boot-timeout (below), attached (a --pid past the world threshold) or ref.
+  The JSON's world_signal says what made it "world?" or "world": minimap, settle, stream,
+  load-timeout or boot-timeout (below), attached (a --pid past the world threshold) or ref;
+  minimap_used says whether the detector was on.
 
 HANG RULES (each one is a reason in the report; only --kill-on-hang acts on them)
   splash-timeout   no engine window N s after the process started (vanilla: ~8 s)
@@ -56,7 +69,11 @@ USAGE
         [--until menu|world|exit] [--refs refs.json] [--run-root DIR | --run-dir DIR] [--install DIR]
         [--splash-timeout 90] [--boot-timeout 300] [--load-timeout 300] [--hung 60] [--stall 120]
         [--interval 2] [--shot-every 10] [--max-minutes 30]
-        [--settle-secs 20] [--settle-mb 2] [--world-min-mb 1536] [--world-settle-mb 25]
+        [--settle-secs 20] [--settle-mb 2] [--world-min-mb 2560] [--world-settle-mb 25]
+        [--select-min-mb 1200] [--no-minimap] [--stop-file F]
+  --stop-file F ends the watch once F exists: outcome stopped, exit 0, the game left as it is and never
+  killed. The orchestrator's unattended route uses it: layer 2 drives GRB to the world while this watch
+  guards the launch, and the orchestrator ends it once layer 2's path is done.
   python grb_launch_watch.py hook show HOOKS.json putin|takeout   # extract, check the pin; runs nothing
   python grb_launch_watch.py hook pin  HOOKS.json putin|takeout   # the hash to pin after reviewing
   python grb_launch_watch.py hook run  HOOKS.json putin|takeout --granted TEXT [--run-dir DIR]
@@ -116,6 +133,7 @@ import ctypes
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -145,7 +163,7 @@ BUILD_OFFSET = 0x50A8F90          # docs/15: the build string's offset in GRB.ex
 BUILD_PREFIX = b"ChangeList:7793716"
 
 PHASE_RANK = {"waiting": 0, "starting": 1, "splash": 2, "boot": 3, "menu?": 4, "menu": 4,
-              "loading": 5, "loading-settled?": 5, "world?": 6, "world": 6}
+              "loading": 5, "loading-settled?": 5, "select?": 5, "world?": 6, "world": 6}
 
 TOOL = "grb_launch_watch"
 CONTRACT = 1
@@ -634,6 +652,31 @@ def png_bytes(w, h, bgra):
 _GRID = {}
 
 
+class Frame:
+    """A captured frame as layer 2's detectors take it: w, h and top-down BGRA bytes."""
+    __slots__ = ("w", "h", "data")
+
+    def __init__(self, w, h, data):
+        self.w, self.h, self.data = w, h, data
+
+
+MINIMAP_FRAMES = 2      # HUD-minimap frames in a row for "world" (~2 s at --interval 2; layer 2 waits 3 s)
+
+
+def load_minimap():
+    """(detector, error): layer 2's minimap(frame) from grb_drive.py next to this file, or (None, why).
+    Layer 2 owns the detector and its fit (GRB windowed at 1584x861, notes 1.x section 3.1); layer 1
+    only calls it on frames it already grabs. Importing grb_drive sets no DPI mode and holds nothing:
+    that happens only in its main()."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    try:
+        from grb_drive import minimap as fn
+        return fn, None
+    except Exception as e:           # layer 2 missing or mid-edit: the read volume still decides
+        return None, f"{type(e).__name__}: {e}"
+
+
 def frame_stats(w, h, bgra):
     """Cheap picture statistics: mean luma, a 96x96 luma sample (for 'did it change'),
     a 17x9 block-mean thumbnail and a 144-bit difference hash (for matching references)."""
@@ -706,6 +749,132 @@ def steam_dir():
         except OSError:
             pass
     return None
+
+
+_VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])|(//[^\n]*)|([^\s{}"]+)')
+STEAM_ID64_BASE = 76561197960265728          # SteamID64 - this = the account id, userdata's folder name
+
+
+def vdf_load(text):
+    """Valve's KeyValues text (localconfig.vdf, loginusers.vdf) as nested dicts of strings. Keys keep
+    their case; of a repeated key the first wins. Raises ValueError on a broken file."""
+    root, key = {}, None
+    stack = [root]
+    for m in _VDF_TOKEN.finditer(text):
+        q, brace, comment, bare = m.groups()
+        if comment is not None:
+            continue
+        if brace == "{":
+            if key is None:
+                raise ValueError("a { with no key before it")
+            d = {}
+            stack[-1].setdefault(key, d)              # a repeated key's block is parsed and dropped
+            stack.append(d)
+            key = None
+        elif brace == "}":
+            if key is not None or len(stack) == 1:
+                raise ValueError("a key with no value, or an unmatched }")
+            stack.pop()
+        else:
+            tok = q if q is not None else bare
+            if q is not None:
+                tok = re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t"}.get(e.group(1), e.group(1)), tok)
+            if key is None:
+                key = tok
+            else:
+                stack[-1].setdefault(key, tok)
+                key = None
+    if len(stack) != 1 or key is not None:
+        raise ValueError("the file ends inside a block")
+    return root
+
+
+def kv_get(d, key):
+    """A KeyValues lookup, case-insensitive as Steam's own; None if absent or d isn't a block."""
+    if not isinstance(d, dict):
+        return None
+    if key in d:
+        return d[key]
+    lk = key.lower()
+    return next((v for k, v in d.items() if k.lower() == lk), None)
+
+
+def steam_account(steam):
+    """(account id, how) of the Steam account in use: the running client's ActiveUser, else
+    loginusers.vdf's MostRecent. (None, why) if neither says. The id never leaves this process
+    in a report: it names a folder under userdata."""
+    if IS_WIN:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam\ActiveProcess") as k:
+                v = int(winreg.QueryValueEx(k, "ActiveUser")[0] or 0)
+            if v:
+                return v, "the running Steam client's active user"
+        except (OSError, ValueError):
+            pass
+    try:
+        with open(os.path.join(steam, "config", "loginusers.vdf"), encoding="utf-8", errors="replace") as f:
+            users = kv_get(vdf_load(f.read()), "users") or {}
+    except (OSError, ValueError):
+        users = {}
+    recent = [k for k, v in users.items() if kv_get(v, "MostRecent") == "1" and k.isdigit()]
+    if len(recent) == 1:
+        return int(recent[0]) - STEAM_ID64_BASE, "loginusers.vdf's most recent account"
+    return None, "no Steam account in use found (Steam's ActiveUser is 0 and loginusers.vdf names no single most recent one)"
+
+
+def steam_input_state(appid=STEAM_APPID, steam=None, account=None):
+    """Is Steam Input off for GRB? Read-only, from the account's userdata\\<id>\\config\\localconfig.vdf:
+      off True   GRB's own setting is "Disable Steam Input" (apps\\<appid>\\UseSteamControllerConfig
+                 "0"; Steam > GRB > Properties > Controller), or GRB has none and Steam Input is off
+                 for Xbox pads globally (SteamController_XBoxSupport "0");
+      off False  anything else that is readable: GRB's setting is another value, or it has none and
+                 the global Xbox support is on;
+      off None   can't tell (no Steam, no account, no file, a broken file).
+    Verified on SylDesk 2026-12-04: GRB's own "0" beside the global "1", the state in which pad
+    buttons reached GRB (layer 2's notes, section 1.15). Which other values mean what is inferred,
+    so only "0" counts as off. The JSON never carries the account id or the file's path."""
+    out = {"app": str(appid), "off": None, "game": None, "xbox_global": None, "account_from": None, "why": None}
+    steam = steam or steam_dir()
+    if not steam:
+        out["why"] = "Steam's folder was not found (HKCU\\Software\\Valve\\Steam SteamPath)"
+        return out
+    if account is None:
+        account, how = steam_account(steam)
+        if account is None:
+            out["why"] = how
+            return out
+    else:
+        how = "given"
+    out["account_from"] = how
+    lc = os.path.join(steam, "userdata", str(account), "config", "localconfig.vdf")
+    try:
+        if os.path.getsize(lc) > 64 << 20:
+            out["why"] = "the account's localconfig.vdf is over 64 MB; not read"
+            return out
+        with open(lc, encoding="utf-8", errors="replace") as f:
+            root = vdf_load(f.read())
+    except OSError:
+        out["why"] = "the account's localconfig.vdf could not be read"
+        return out
+    except ValueError as e:
+        out["why"] = f"the account's localconfig.vdf did not parse ({e})"
+        return out
+    store = kv_get(root, "UserLocalConfigStore") or root
+    game = kv_get(kv_get(kv_get(store, "apps"), str(appid)), "UseSteamControllerConfig")
+    xbox = kv_get(store, "SteamController_XBoxSupport")
+    game = game if isinstance(game, str) else None
+    xbox = xbox if isinstance(xbox, str) else None
+    out.update(game=game, xbox_global=xbox)
+    if game == "0":
+        out.update(off=True, why="GRB's own setting: Steam Input disabled (UseSteamControllerConfig \"0\")")
+    elif game is None and xbox == "0":
+        out.update(off=True, why="no setting of GRB's own; Steam Input off for Xbox pads globally")
+    elif game is None and xbox is None:
+        out["why"] = "neither GRB's own setting nor the global Xbox one is in localconfig.vdf"
+    else:
+        out.update(off=False, why=f"Steam Input is on for GRB (its setting {game!r}, the global Xbox support "
+                                  f"{xbox!r}): Steam > GRB > Properties > Controller > Disable Steam Input")
+    return out
 
 
 def find_install(explicit=None):
@@ -1118,6 +1287,15 @@ class Watch:
         self.last_ref = (None, None)
         self.last_frame = None
         self.crash_reporter_seen = False
+        # the world by GRB's HUD minimap (layer 2's detector), unless --no-minimap; a selftest may pass
+        # a.minimap_fn. None: the read volume alone decides, as before 2026-12-04
+        if getattr(a, "no_minimap", False):
+            self.minimap, self.minimap_error = None, "off (--no-minimap)"
+        elif getattr(a, "minimap_fn", None):
+            self.minimap, self.minimap_error = a.minimap_fn, None
+        else:
+            self.minimap, self.minimap_error = load_minimap()
+        self.minimap_run, self.last_minimap = 0, None
 
     # ---- bookkeeping
     def event(self, t, text):
@@ -1304,6 +1482,9 @@ class Watch:
                                       + (" (Steam's DX11/Vulkan picker, a Steam or Ubisoft Connect update, or a sign-in?)"
                                          if a.launch != "none" else ""))
                         break
+                    if getattr(a, "stop_file", None) and os.path.exists(a.stop_file):
+                        self.ended = ("stopped", "the stop file appeared before any game process; nothing done")
+                        break
                     if t > a.max_seconds:
                         self.ended = ("timeout", f"watch reached {a.max_seconds:.0f} s with no game process")
                         break
@@ -1352,7 +1533,7 @@ class Watch:
                     self.set_phase(t, "splash")
                 if has_engine and PHASE_RANK.get(self.phase, 0) < PHASE_RANK["boot"]:
                     self.set_phase(t, "boot", f"engine window after {age:.1f} s")
-                skipped = self.phase in ("boot", "menu?", "menu", "loading-settled?")
+                skipped = self.phase in ("boot", "menu?", "menu", "loading-settled?", "select?")
                 if skipped and has_engine and read_total >= a.world_min_read and prog is not None \
                         and prog < a.world_settle_bytes:
                     # past the world threshold without a "loading" phase: the maintainer clicked through
@@ -1366,13 +1547,15 @@ class Watch:
                 elif self.phase == "boot" and read_total >= a.boot_min_read and prog is not None and prog < a.settle_bytes:
                     self.settle_read = read_total
                     self.set_phase(t, "menu?", f"reads settled at {mb(read_total)} MB")
-                elif self.phase in ("menu?", "menu") and self.settle_read is not None \
+                elif self.phase in ("menu?", "menu", "select?", "loading-settled?") and self.settle_read is not None \
                         and read_total - self.settle_read > a.resume_bytes:
+                    # from select? this is the second load, character select -> the world (M3a, 2026-12-04)
                     self.loading_since = now
                     self.set_phase(t, "loading", f"reads resumed past {mb(self.settle_read)} MB")
                 elif self.phase == "loading" and prog is not None and now - self.loading_since >= a.settle_secs \
                         and (prog < a.settle_bytes
-                             or (read_total >= a.world_min_read and prog < a.world_settle_bytes)):
+                             or (read_total >= min(a.select_min_read, a.world_min_read)
+                                 and prog < a.world_settle_bytes)):
                     self.settle_read = read_total
                     if read_total >= a.world_min_read and prog < a.settle_bytes:
                         self.world_by = "settle"
@@ -1384,6 +1567,12 @@ class Watch:
                         self.set_phase(t, "world?", f"reads eased to {mb(prog)} MB per {a.settle_secs:g} s at "
                                                     f"{mb(read_total)} MB, past the world threshold "
                                                     f"(an open world streams)")
+                    elif read_total >= a.select_min_read:
+                        # GRB reads ~1.6 GB before character select and settles there while it waits
+                        # (M3a, 2026-12-04: "world?" at 1,605.8 MB was character select). Not the world
+                        self.set_phase(t, "select?", f"reads {'settled' if prog < a.settle_bytes else 'eased'} at "
+                                                     f"{mb(read_total)} MB, past --select-min-mb and under the "
+                                                     f"world threshold: character select, by read volume")
                     else:
                         self.set_phase(t, "loading-settled?", f"settled at {mb(read_total)} MB, under the world threshold")
                 elif self.phase == "loading" and now - self.loading_since > a.load_timeout \
@@ -1407,7 +1596,7 @@ class Watch:
                                                 f"{mb(read_total)} MB: past the world threshold and the window "
                                                 f"answers, so taken as the world, unconfirmed")
                 # ---- picture
-                change, stats, frame, cap_state = None, None, None, None
+                change, stats, frame, cap_state, mm_now = None, None, None, None, None
                 if mw and not mw["iconic"] and not hung:
                     frame, cap_state = self.grab(mw["hwnd"])
                     if frame:
@@ -1417,8 +1606,22 @@ class Watch:
                             self.last_change_t = now
                         self.prev_samples = stats["samples"]
                         self.last_frame = (frame, stats)
+                        if self.minimap and PHASE_RANK["boot"] <= PHASE_RANK.get(self.phase, 0) \
+                                and self.phase != "world":
+                            mm = mm_now = self.minimap(Frame(*frame))
+                            self.last_minimap = mm
+                            self.minimap_run = self.minimap_run + 1 if mm.get("seen") else 0
+                            if self.minimap_run >= MINIMAP_FRAMES:
+                                # GRB's HUD minimap (layer 2's detector): only the world draws it. Seen in
+                                # every in-world shot of four runs and in no other (splash, boot, menu,
+                                # loading, character select), 15-20 s before the reads eased
+                                self.settle_read = read_total
+                                self.world_by = "minimap"
+                                self.set_phase(t, "world", f"the HUD minimap on {self.minimap_run} frames in a row "
+                                                           f"(ring {mm.get('ring')}, arrow {mm.get('arrow')}), "
+                                                           f"at {mb(read_total)} MB")
                         if self.refs and self.phase in ("menu?", "menu", "loading", "world?", "world",
-                                                        "loading-settled?"):
+                                                        "loading-settled?", "select?"):
                             self.last_ref = match_ref(self.refs, stats["dhash"], a.ref_bits)
                             lab = self.last_ref[0]
                             if lab in ("menu", "world") and self.phase != lab:
@@ -1463,7 +1666,8 @@ class Watch:
                        "title": mw["title"] if mw else None, "size": [mw["w"], mw["h"]] if mw else None,
                        "iconic": mw["iconic"] if mw else None,
                        "change": None if change is None else round(change, 4),
-                       "luma": stats["luma"] if stats else None, "capture": cap_state}
+                       "luma": stats["luma"] if stats else None, "capture": cap_state,
+                       "minimap": None if mm_now is None else bool(mm_now.get("seen"))}
                 sample_f.write(json.dumps(rec) + "\n")
                 sample_f.flush()
                 self.samples.append(rec)
@@ -1484,6 +1688,11 @@ class Watch:
                     break
                 if a.until == "world" and PHASE_RANK.get(self.phase, 0) >= 6:
                     self.ended = ("reached", f"phase {self.phase}; --until world")
+                    break
+                if getattr(a, "stop_file", None) and os.path.exists(a.stop_file):
+                    # the orchestrator's other tools took over (layer 2 drove GRB into the world): end the
+                    # watch as asked, the game left as it is, never killed
+                    self.ended = ("stopped", f"the stop file appeared in phase {self.phase}; game left as it is")
                     break
                 if t > a.max_seconds:
                     self.ended = ("timeout", f"watch reached {a.max_seconds:.0f} s in phase {self.phase}; game left running")
@@ -1545,9 +1754,11 @@ def write_report(run_dir, a, w, extra):
                          for p in w.procs.values()],
            "evidence": [{"what": e[0], "file": scrub(e[1]), "size": e[2]} for e in ev],
            "shots": [s["name"] for s in w.shots], "capture_method": w.capture_method,
+           "minimap": {"used": w.minimap is not None, "error": w.minimap_error, "last": w.last_minimap},
            "thresholds": {k: getattr(a, k) for k in ("interval", "splash_timeout", "boot_timeout", "load_timeout",
                                                     "hung", "stall", "settle_secs", "settle_bytes", "resume_bytes",
-                                                    "boot_min_read", "world_min_read", "world_settle_bytes",
+                                                    "boot_min_read", "select_min_read", "world_min_read",
+                                                    "world_settle_bytes",
                                                     "frozen_change", "max_seconds")},
            "argv": scrub(" ".join(sys.argv))}
     rep.update(extra)
@@ -1750,8 +1961,8 @@ def _watch_body(a, log, flog, run_dir, install, spec, verified, notes, extra):
 
 def watch_exit(outcome, until):
     """The contract's exit code for a watch outcome: 0 reached --until (or, for --until exit, a
-    clean exit), 1 hang / crash / exit / timeout, 3 no process."""
-    if outcome == "reached" or (outcome == "exited" and until == "exit"):
+    clean exit), or stopped by --stop-file; 1 hang / crash / exit / timeout; 3 no process."""
+    if outcome in ("reached", "stopped") or (outcome == "exited" and until == "exit"):
         return EXIT_OK
     if outcome == "no-process":
         return EXIT_NOPROC
@@ -1767,7 +1978,7 @@ def watch_fields(a, w, extra, run_dir):
     kill = extra.get("kill")
     outcome, reason = w.ended
     return {"outcome": outcome, "reason": reason, "phase": w.furthest, "phase_now": w.phase,
-            "world_signal": w.world_by,
+            "world_signal": w.world_by, "minimap_used": w.minimap is not None,
             "hang_rule": w.hang_kind if outcome == "hang" else None,
             "exit_code": None if last is None else last.exit_code,
             "killed": bool(kill and kill.get("gone_after_s") is not None), "alive": alive,
@@ -1838,8 +2049,11 @@ def cmd_probe(a, out):
         say(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(mt))} {size:>10,} B  {scrub(f)}")
     grb = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["grb"]})
     atk = sorted(p for p, _, e in procs if e.lower() in {x.lower() for x in GUARD_NAMES["atk"]})
+    si = steam_input_state()
+    say(f"steam input      for GRB: {'off' if si['off'] else 'ON' if si['off'] is False else 'unknown'} ({si['why']})")
     out.update({"install": install, "build": {"ok": bool(bs and bs.encode().startswith(BUILD_PREFIX)), "found": bs},
-                "running": {"grb": grb, "atk": atk}, "pid": grb[0] if len(grb) == 1 else None})
+                "running": {"grb": grb, "atk": atk}, "pid": grb[0] if len(grb) == 1 else None,
+                "steam_input": si})
     return EXIT_OK                    # informational: a missing install is install null, build.ok false
 
 
@@ -1960,6 +2174,7 @@ def cli_watch(a, out):
     a.settle_bytes, a.resume_bytes = a.settle_mb << 20, a.resume_mb << 20
     a.boot_min_read, a.world_min_read = a.boot_min_mb << 20, a.world_min_mb << 20
     a.world_settle_bytes = a.world_settle_mb << 20
+    a.select_min_read = a.select_min_mb << 20
     a.exe_names, a.descendants_of, a.launch_cmd, a.evidence = list(GAME_NAMES), None, None, None
     a.ubisoft_dir = ubisoft_dir()
     a.max_seconds = a.max_minutes * 60
@@ -1990,7 +2205,42 @@ def cli_selftest(a, out):
 # =========================================================================== the stand-in game (selftest)
 
 FAKE_SLOTS = ("menu", "world", "splash-hang", "not-responding", "frozen", "crash", "handoff", "stream",
-              "stream-heavy", "clickthrough", "clickthrough-heavy")
+              "stream-heavy", "clickthrough", "clickthrough-heavy", "select")
+FAKE_MINIMAP = (0.8355, 0.7578, 0.130)      # grb_drive.MINIMAP: centre x, y (of w, h), the ring's radius (of h)
+
+
+def fake_hud_rects(w, h, geo=FAKE_MINIMAP):
+    """A stand-in's HUD minimap: (x, y, w, h, COLORREF) rectangles. A dark square under the map,
+    and a blob of the player arrow's blue at its centre (B 255, G 120, R 0): 3x3 at 160x90."""
+    cx, cy, r = geo[0] * w, geo[1] * h, geo[2] * h
+    pad, b = int(r) + 5, max(1, round(r * 0.08))
+    return [(int(cx) - pad, int(cy) - pad, 2 * pad + 1, 2 * pad + 1, 0x00141414),
+            (int(cx) - b, int(cy) - b, 2 * b + 1, 2 * b + 1, 0x00FF7800)]
+
+
+def fake_hud_ring(w, h, geo=FAKE_MINIMAP):
+    """The minimap's thin light ring: pixels at the radius, on 384 angles (every 4th is one of the
+    96 the detector samples)."""
+    cx, cy, r = geo[0] * w, geo[1] * h, geo[2] * h
+    return sorted({(int(round(cx + r * math.cos(2 * math.pi * i / 384))),
+                    int(round(cy + r * math.sin(2 * math.pi * i / 384)))) for i in range(384)})
+
+
+def fake_hud_frame(w, h, hud=True):
+    """The same picture as top-down BGRA bytes, for checks without a window."""
+    d = bytearray(w * h * 4)
+    for k in range(0, len(d), 4):
+        d[k:k + 4] = b"\x50\x60\x70\xff"
+    if hud:
+        for x0, y0, wd, ht, col in fake_hud_rects(w, h):
+            px = bytes(((col >> 16) & 255, (col >> 8) & 255, col & 255, 255))
+            for y in range(max(0, y0), min(h, y0 + ht)):
+                for x in range(max(0, x0), min(w, x0 + wd)):
+                    d[(y * w + x) * 4:(y * w + x) * 4 + 4] = px
+        for x, y in fake_hud_ring(w, h):
+            if 0 <= x < w and 0 <= y < h:
+                d[(y * w + x) * 4:(y * w + x) * 4 + 4] = b"\xff\xff\xff\xff"
+    return bytes(d)
 
 
 def fake_game(scenario, life=60.0):
@@ -2030,8 +2280,9 @@ def fake_game(scenario, life=60.0):
     _sig(u32, "TranslateMessage", wt.BOOL, ctypes.POINTER(wt.MSG))
     _sig(u32, "DispatchMessageW", LRESULT, ctypes.POINTER(wt.MSG))
     _sig(g32, "CreateSolidBrush", wt.HBRUSH, wt.COLORREF)
+    _sig(g32, "SetPixel", wt.COLORREF, wt.HDC, ctypes.c_int, ctypes.c_int, wt.COLORREF)
     _sig(u32, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
-    state = {"n": 0}
+    state = {"n": 0, "hud": False}
 
     def paint(hwnd, hdc):
         r = wt.RECT()
@@ -2044,6 +2295,13 @@ def fake_game(scenario, life=60.0):
         u32.FillRect(hdc, ctypes.byref(half), br2)
         g32.DeleteObject(br)
         g32.DeleteObject(br2)
+        if state["hud"]:
+            for x, y, wd, ht, col in fake_hud_rects(r.right, r.bottom):
+                b = g32.CreateSolidBrush(col)
+                u32.FillRect(hdc, ctypes.byref(wt.RECT(x, y, x + wd, y + ht)), b)
+                g32.DeleteObject(b)
+            for x, y in fake_hud_ring(r.right, r.bottom):
+                g32.SetPixel(hdc, x, y, 0x00FFFFFF)
 
     def wndproc(hwnd, msg, wp, lp):
         if msg == 0x000F:                                   # WM_PAINT
@@ -2147,6 +2405,15 @@ def fake_game(scenario, life=60.0):
             while time.time() < t_end:
                 read_mb(4, gap)
             return
+        if scenario == "select":                        # M3a: a settle at character select, then the world
+            pump(3.0)                                       # the menu settles
+            read_mb(16, 1.0)                                # the first load ...
+            pump(4.0)                                       # ... settles at "character select"
+            state["hud"] = True                             # the world's HUD, while the second load still reads
+            read_mb(40, 3.0)
+            while time.time() < t_end:
+                read_mb(4, 1.0)                             # the world streams
+            return
         if scenario in ("clickthrough", "clickthrough-heavy"):   # no settle between the boot and the world
             read_mb(40, 1.5)
             gap = 1.0 if scenario == "clickthrough" else 0.2
@@ -2176,7 +2443,8 @@ def _ns(**kw):
                 splash_timeout=90.0, boot_timeout=300.0, load_timeout=300.0, hung=60.0, stall=120.0,
                 interval=2.0, shot_every=10.0, max_minutes=30.0, max_seconds=None, settle_secs=20.0,
                 settle_bytes=2 << 20, resume_bytes=50 << 20, boot_min_read=200 << 20,
-                world_min_read=1536 << 20, world_settle_bytes=25 << 20, frozen_change=0.002, ref_bits=28,
+                world_min_read=2560 << 20, select_min_read=1200 << 20, world_settle_bytes=25 << 20,
+                no_minimap=False, minimap_fn=None, stop_file=None, frozen_change=0.002, ref_bits=28,
                 handoff_grace=45.0,
                 launch_timeout=120.0, exe_names=list(GAME_NAMES), descendants_of=None, capture="auto",
                 attach_only_new=False, strict_build=False, check_launch=False, launch_cmd=None,
@@ -2601,6 +2869,74 @@ def selftest(no_windows=False):
             globals()["child_sees"] = real_cs
         ok(isinstance(packaged_python(), bool), f"packaged_python answers ({packaged_python()})")
 
+        say("the world by its HUD minimap (layer 2's detector) and character select by read volume")
+        mfn, merr = load_minimap()
+        ok(mfn is not None, f"layer 2's minimap detector loads from grb_drive.py ({merr or 'ok'})")
+        if mfn:
+            hud = mfn(Frame(1584, 861, fake_hud_frame(1584, 861, True)))
+            bare = mfn(Frame(1584, 861, fake_hud_frame(1584, 861, False)))
+            ok(hud.get("seen") is True and bare.get("seen") is False,
+               f"a synthetic HUD minimap at GRB's 1584x861 is seen ({hud}), the same frame without it isn't")
+        ns = _ns()
+        ok(ns.world_min_read == 2560 << 20 and ns.select_min_read == 1200 << 20
+           and ns.select_min_read < (1601 << 20) and (1606 << 20) < ns.world_min_read < (3236 << 20),
+           "defaults: --world-min-mb 2560 (worlds 3,236-3,365 MB), --select-min-mb 1200 (character "
+           "select 1,601.5-1,605.8 MB sits between them)")
+
+        say("Steam Input for GRB from localconfig.vdf (read-only), and --stop-file")
+        doc = vdf_load('// a comment\n"Root"\n{\n\t"a"\t\t"1"\n\t"Blk" { "k" "v \\"q\\"" }\n'
+                       '\t"a"\t\t"2"\n\t"Blk" { "k" "dropped" }\n}\n')
+        ok(doc == {"Root": {"a": "1", "Blk": {"k": 'v "q"'}}} and kv_get(doc["Root"], "blk") == {"k": 'v "q"'},
+           "vdf_load: nested blocks, escapes and comments; the first of a repeated key wins; lookups ignore case")
+        try:
+            vdf_load('"x" { "y" "z"')
+            ok(False, "vdf_load refuses a file that ends inside a block")
+        except ValueError:
+            ok(True, "vdf_load refuses a file that ends inside a block")
+        fake_steam = os.path.join(tmp, "steam")
+
+        def fake_lc(body):
+            d = os.path.join(fake_steam, "userdata", "424242", "config")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "localconfig.vdf"), "w", encoding="utf-8") as f:
+                f.write('"UserLocalConfigStore"\n{\n\t"Software" { "Valve" { "Steam" { "apps" { "2231380" '
+                        '{ "LastPlayed" "1" } } } } }\n' + body + '}\n')
+            return steam_input_state(STEAM_APPID, steam=fake_steam, account=424242)
+        cases = [
+            ('\t"apps" { "2231380" { "UseSteamControllerConfig" "0" } }\n\t"SteamController_XBoxSupport" "1"\n',
+             True, "GRB's own 0 beside the global 1 (SylDesk's state, 2026-12-04) -> off"),
+            ('\t"SteamController_XBoxSupport" "0"\n', True, "no setting of GRB's own, the global Xbox support 0 -> off"),
+            ('\t"apps" { "2231380" { "UseSteamControllerConfig" "2" } }\n\t"SteamController_XBoxSupport" "0"\n',
+             False, "GRB's own 2 -> on, whatever the global says"),
+            ('\t"SteamController_XBoxSupport" "1"\n', False, "no setting of GRB's own, the global 1 -> on"),
+            ('', None, "neither setting -> can't tell"),
+        ]
+        for body, want, what in cases:
+            got = fake_lc(body)
+            flat = json.dumps(got)
+            ok(got["off"] is want and "424242" not in flat and fake_steam not in flat,
+               f"steam_input_state: {what} (off {got['off']}); the JSON names no account id or path")
+        missing = steam_input_state(STEAM_APPID, steam=fake_steam, account=7)
+        ok(missing["off"] is None and "could not be read" in missing["why"],
+           "steam_input_state: an account with no localconfig.vdf -> can't tell")
+        if IS_WIN:
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            try:
+                sf = os.path.join(tmp, "watch.STOP")
+                threading.Timer(1.5, lambda: open(sf, "w").close()).start()
+                args = _ns(pid=sleeper.pid, until="world", stop_file=sf, kill_on_hang=True, interval=0.4,
+                           exe_names=[own_image()], max_seconds=20.0, splash_timeout=60.0, boot_timeout=60.0,
+                           run_dir=os.path.join(tmp, "run_stop"), label="st-stop", no_minimap=True)
+                rep_, _rd, fields = cmd_watch(args, log=lambda m: None)
+                ok(rep_["outcome"] == "stopped" and fields.get("killed") is False and sleeper.poll() is None
+                   and watch_exit("stopped", "world") == EXIT_OK,
+                   f"--stop-file: a watch (--pid on a windowless child) ends 'stopped', exit 0, the process "
+                   f"untouched ({rep_['outcome']}: {rep_.get('reason')})")
+            finally:
+                sleeper.kill()
+
         say("hooks schema 2 and the JSON contract (no windows, no capture)")
         _selftest_contract(ok, cli, child, tmp, md, rb, spec, hooks_json)
         shapes("contract checks")
@@ -2615,7 +2951,8 @@ def selftest(no_windows=False):
             "they never take focus; capture is PrintWindow only)")
         fast = dict(interval=0.4, splash_timeout=4.0, boot_timeout=25.0, load_timeout=20.0, hung=2.0, stall=3.0,
                     settle_secs=2.0, settle_bytes=1 << 20, resume_bytes=10 << 20, boot_min_read=20 << 20,
-                    world_min_read=60 << 20, world_settle_bytes=16 << 20, shot_every=3.0, max_seconds=30.0,
+                    world_min_read=60 << 20, select_min_read=40 << 20, world_settle_bytes=16 << 20,
+                    shot_every=3.0, max_seconds=30.0,
                     handoff_grace=4.0,
                     launch_timeout=6.0, exe_names=[own_image()], run_root=tmp, capture="printwindow")
 
@@ -2637,12 +2974,20 @@ def selftest(no_windows=False):
                 # S1a, 2026-12-03: the open world streams, so reads never "settle" after a load
                 ("world-stream", dict(game="stream", until="world")),
                 ("world-heavy", dict(game="stream-heavy", until="world", load_timeout=6.0, kill_on_hang=True)),
-                ("load-hang", dict(game="stream", world_min_read=400 << 20, load_timeout=6.0, kill_on_hang=True)),
+                # select_min_read at world_min_read: no character-select band, so easing reads stay "loading"
+                ("load-hang", dict(game="stream", world_min_read=400 << 20, select_min_read=400 << 20,
+                                   load_timeout=6.0, kill_on_hang=True)),
+                # the same reads with the band (40-400 MB): an eased load there is select?, never killed
+                ("select-band", dict(game="stream", world_min_read=400 << 20, load_timeout=6.0, kill_on_hang=True,
+                                     max_seconds=12.0)),
                 # S1, 2026-12-04: a click-through, the menu never settles, so no menu? and no loading
                 ("click-through", dict(game="clickthrough", until="world")),
                 ("click-heavy", dict(game="clickthrough-heavy", until="world", boot_timeout=8.0, kill_on_hang=True)),
                 ("boot-hang", dict(game="clickthrough-heavy", world_min_read=400 << 20, boot_timeout=8.0,
-                                   kill_on_hang=True))]
+                                   kill_on_hang=True)),
+                # M3a, 2026-12-04: a settle at character select (~1.6 GB) is not the world
+                ("select-world", dict(game="select", until="world")),
+                ("select-reads", dict(game="select", until="world", no_minimap=True))]
         results = {}
         threads = []
 
@@ -2714,6 +3059,27 @@ def selftest(no_windows=False):
            and bhf.get("hang_rule") == "boot-timeout" and bool(bh.get("kill")) and bh["kill"]["gone_after_s"] is not None,
            f"boot-hang: the same reads under the world threshold are still a boot-timeout hang, killed "
            f"({show('boot-hang')})")
+        sw, swf = r["select-world"], jf["select-world"]
+        pa = sw.get("phase_at_s", {})
+        ok(sw["outcome"] == "reached" and sw["furthest_phase"] == "world" and sw.get("world_signal") == "minimap"
+           and swf.get("minimap_used") is True and "select?" in pa and "world?" not in pa
+           and pa.get("world", 0) > pa.get("select?", 1e9),
+           f"select-world: a settle at character select is select?, then the HUD minimap (layer 2's detector, "
+           f"through layer 1's PrintWindow capture) makes it world ({show('select-world')}; phases {pa})")
+        sr, srf = r["select-reads"], jf["select-reads"]
+        pr = sr.get("phase_at_s", {})
+        ok(sr["outcome"] == "reached" and sr["furthest_phase"] == "world?" and sr.get("world_signal") == "stream"
+           and srf.get("minimap_used") is False and pr.get("world?", 0) > pr.get("select?", 1e9)
+           and (sr.get("last_sample", {}).get("read_mb") or 0) >= 60,
+           f"select-reads: with --no-minimap, the settle under --world-min-mb is select?, not world?; the "
+           f"second load makes it world? by stream ({show('select-reads')}; phases {pr})")
+        sb, sbf = r["select-band"], jf["select-band"]
+        ok(sb["outcome"] == "timeout" and sb["furthest_phase"] == "select?" and not sb.get("kill")
+           and sbf.get("alive") is True,
+           f"select-band: reads easing between --select-min-mb and --world-min-mb are select? (the wait at "
+           f"character select), so no load-timeout kill ({show('select-band')})")
+        ok(all(jf[n].get("minimap_used") is True for n in ("menu", "world", "world-stream")),
+           "the minimap detector is on by default in every other watch, and never fired without a HUD")
         sh = r["splash-hang"]
         ok(sh["outcome"] == "hang" and sh["reason"].startswith("splash-timeout"), f"splash hang ({show('splash-hang')})")
         ok(bool(sh.get("kill")) and sh["kill"]["gone_after_s"] is not None, "splash hang: killed by pid, process gone")
@@ -2861,13 +3227,17 @@ def parse(argv):
     w.add_argument("--capture", choices=("auto", "printwindow", "screen"), default="auto")
     w.add_argument("--strict-build", action="store_true")
     w.add_argument("--attach-only-new", action="store_true", help="ignore a GRB already running when the watch starts")
+    w.add_argument("--stop-file",
+                   help="end the watch (outcome stopped, exit 0, nothing killed) once this file exists")
+    w.add_argument("--no-minimap", action="store_true",
+                   help="don't use layer 2's HUD-minimap detector as the world signal; the read volume alone decides")
     for name, default in (("splash-timeout", 90.0), ("boot-timeout", 300.0), ("load-timeout", 300.0),
                           ("hung", 60.0), ("stall", 120.0), ("interval", 2.0), ("shot-every", 10.0),
                           ("max-minutes", 30.0), ("settle-secs", 20.0), ("handoff-grace", 45.0),
                           ("launch-timeout", 120.0), ("frozen-change", 0.002)):
         w.add_argument("--" + name, type=float, default=default)
-    for name, default in (("settle-mb", 2), ("resume-mb", 50), ("boot-min-mb", 200), ("world-min-mb", 1536),
-                          ("world-settle-mb", 25)):
+    for name, default in (("settle-mb", 2), ("resume-mb", 50), ("boot-min-mb", 200), ("world-min-mb", 2560),
+                          ("world-settle-mb", 25), ("select-min-mb", 1200)):
         w.add_argument("--" + name, type=int, default=default)
     h = sub.add_parser("hook")
     h.add_argument("action", choices=("show", "pin", "run"))

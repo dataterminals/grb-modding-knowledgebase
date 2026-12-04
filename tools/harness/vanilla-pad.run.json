@@ -1,0 +1,150 @@
+{
+ "contract": 1,
+ "label": "vanilla-pad",
+ "lane": "calibration",
+ "machine": "SylDesk",
+ "about": "The done run of M5, and the scripted vanilla calibration in one: the same unattended route as s1a-pad.run.json (the harness owns the machine: the maintainer's answer to test-harness.md section 8, 2026-12-04, \"Yes, it owns it\"), with nothing put in. The install starts vanilla (check start) and is checked again at the end; nothing is taken out. The maintainer's operator wears the kilt; layer 3 measures it while kilt-motion drives, and the standing median is the vanilla baseline the STEP 1 thresholds wait for.",
+ "hooks": "lane2a-s1.hooks.json",
+ "refs": null,
+ "pins": {
+  "of": "layer 2 at 7ad4203 (claude/harness-drive-day): await-game, the launch path with the gated click at character select, prepare's sprint stand-up, kilt-motion and quit (proven live on 2026-12-04, M3b and M4, at 3abfccf), plus the second reader's two fixes: the click re-checks its spot right before the button goes down, and no click past a mouse hook that hasn't seen the pointer move",
+  "files": {
+   "tools/grb_drive.py": "3867E716DB6A42FFC1A13DBB72C2A64EAB7EB24678FA469755A9BC88E278A46A",
+   "tools/grb_drive_pad.py": "89D824F1D1D124C23F4A1414878A2C88439DA9B7F5022E2E63B218C10786520A",
+   "tools/paths/launch-to-world-pad.json": "57B18466610408017839E933D1A98D6E0F37705A03532318D4E2937E53231911",
+   "tools/paths/grb-launch-screens.json": "E4047D9DC6AFE2584916CA77D026EA2A7CFB5A11E3B02896AAE254C445485088",
+   "tools/paths/connect-screens.json": "98FF794FC5A00CD53F8D0FA5CD6E881BDA989909A167DFA3C738A19E70F657C2"
+  },
+  "note": "SHA-256 of each file with CRLF read as LF, taken from git show 7ad4203:<file>. A run refuses (exit 5) if any differs; plan lists them."
+ },
+ "steam_input": "off",
+ "preflight": [
+  {
+   "tool": "grb_drive_pad.py",
+   "args": [
+    "probe"
+   ],
+   "note": "Layer 2's pad tool: opens the ViGEm bus and checks its version, plugs nothing (exit 0; 3 no bus). With probe's GRB-closed guard and the Steam Input check (probe reads the logged-in account's localconfig.vdf, read-only), these are the run's preconditions; none is ever changed here."
+  }
+ ],
+ "launch": "steam",
+ "until": "world",
+ "watch_minutes": 20,
+ "to_world": {
+  "await": {
+   "tool": "grb_drive.py",
+   "args": [
+    "await-game",
+    "--max-s",
+    "300"
+   ],
+   "note": "Read-only: watches Ubisoft Connect and GRB's windows from before the launch until GRB's main window is up (pid, hwnd). It leaves out windows already open when it starts, so the orchestrator starts it first and launches only after its 'waiting up to' line. Stops (exit 1): connect_screen (a sign-in, terms, an update: a person decides), connect_stuck, did_not_arrive. Live 3 times, exit 0 (38.5-69.5 s)."
+  },
+  "path": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "tools/paths/launch-to-world-pad.json",
+    "--input",
+    "pad",
+    "--take-focus",
+    "--wait-focus",
+    "60"
+   ],
+   "bound": 660,
+   "note": "Title to world: pad A at the title, then at character select one left click on the character card, gated on character select and on GRB's window being under the point; up to 4 clicks 17 s apart while its busy spinners show (3abfccf; the 5 s wait and retries are not yet proven live). Its screen classifier is the authority for the world: layer 1's read volume can't tell character select (~1.6 GB) from the world without the HUD minimap. Stops (exit 1): unknown_screen, stop_screen, screen_changed, did_not_arrive, click_blocked, real_input. Live end to end once (M3b, 2026-12-04 08:22-08:24, exit 0)."
+  }
+ },
+ "in_world": {
+  "prepare": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "prepare",
+    "--input",
+    "pad",
+    "--take-focus"
+   ],
+   "bound": 120,
+   "note": "A known start before anything is measured: in the world, HUD on, light read (night flagged), the pad acting, camera behind, standing (a held sprint, checked on the minimap). ~25-60 s. If it stops (not_in_world, stance_unclear, did_not_arrive, real_input), nothing is driven or measured: quit, then the take-out; the run is unjudged."
+  },
+  "probe": {
+   "tool": "grb_memprobe.py",
+   "args": [
+    "kilt",
+    "--seconds",
+    "60",
+    "--hz",
+    "10"
+   ],
+   "ready_file": true,
+   "ready_timeout": 60,
+   "note": "Layer 3, read-only. Locating takes 12-22 s, 30.9 s on a fresh launch; the drive waits up to 60 s for the ready file, counted from the probe's start. No maintainer cues: nobody is at the machine."
+  },
+  "drive": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "kilt-motion",
+    "--input",
+    "pad",
+    "--take-focus"
+   ],
+   "bound": 120,
+   "note": "kilt-motion on the pad (stand, walk, stop, sprint, settle, turn, settle2; ~17 s), taking focus itself. Live after prepare twice (M4, exit 0, moved 3.41 and 8.21). A drive that aborts keeps the phases it reached; the probe, read-only, runs out its seconds."
+  }
+ },
+ "end": {
+  "tool": "grb_drive.py",
+  "args": [
+   "run",
+   "--script",
+   "quit",
+   "--wait-exit",
+   "90"
+  ],
+  "bound": 120,
+  "fallback": "maintainer",
+  "note": "WM_CLOSE; 3.0-3.5 s live, no dialog. If it fails, the orchestrator's line asks for a quit (the hub relays it) and layer 1's exit watch waits; a game still up then is test-still-in, with no take-out."
+ },
+ "end_wait_minutes": 10,
+ "verdict": {
+  "source": "grb_memprobe.py",
+  "path": "stats.ratio_to_rest.median",
+  "rules": [
+   {
+    "le": 0.3,
+    "say": "rides-up"
+   },
+   {
+    "ge": 0.6,
+    "say": "hangs-normally"
+   }
+  ],
+  "else": "unclear",
+  "note": "A calibration: the standing median here is vanilla's, the baseline for the rules (<= 0.3 rides-up, >= 0.6 hangs-normally), which stay provisional until this run. A vanilla kilt is expected to read hangs-normally. Human-driven vanilla from layer 3: idle 0.758, standing after moving 0.970.",
+  "cross_check": {
+   "source": "grb_drive.py",
+   "path": "metric.verdict",
+   "map": {
+    "hangs": "hangs-normally",
+    "rides_up": "rides-up"
+   },
+   "note": "Layer 2's camera metric: shown, never promoted. Its first vanilla baseline (2026-12-04 08:28, standing, daylight; layer 2's notes 4.4) is valid only for its own place and light, so the drive runs without --baseline."
+  },
+  "segments": {
+   "from": "grb_drive.py",
+   "phases": [
+    "stand",
+    "settle2"
+   ],
+   "min_samples": 20,
+   "skip_first_s": 0.5,
+   "note": "kilt-motion's phases on the pad, in order: stand 3 s, walk 2, stop 2, sprint 3, settle 3.5, turn 1.6 (camera only), settle2 2. Since 2026-12-04 only stand and settle2 count (layer 2's suggestion, notes 4.4; the call and the reasoning are the orchestrator's): stop and settle come straight after a walk and a sprint, where the hem can still swing past the 0.5 s skip, while stand follows prepare and the probe's 12-31 s locate, and settle2 comes 5 s or more after the sprint. About 40 samples at 10 Hz (25 + 15), over min_samples; a drive aborted after stand still has 25. Layer 3's vanilla standing readings (0.758, 0.862, 0.970) are three stances that differ in the WAIST height (0.936-1.056 m) with the hem at ~0.49 m in each, so no choice of phases removes that spread; all sit far above the 0.6 line, and a ride-up would read near 0.3 or below."
+  }
+ },
+ "putin": false
+}
