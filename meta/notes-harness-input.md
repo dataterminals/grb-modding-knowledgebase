@@ -2068,6 +2068,28 @@ hub launches GRB; layer 3 joins for W5. Each check stops on anything unexpected.
 W1, W2 and W7 need no new code. W3, W4 and W6 need the blip built. W5 needs only the probe and
 frames.
 
+**Window W, its no-code half (live, 2026-12-04, 11:03–11:24, SylDesk, vanilla).** The maintainer said
+"Yes, schedule W"; the hub launched GRB (pid 56288), which sat at the title. Run dir
+`D:\GRB_Backups\harness-runs\20261204-110428_W`.
+
+| Check | Result |
+| --- | --- |
+| W1 | **Passed.** The maintainer's window didn't overlap GRB, so a cover of our own lay over GRB's whole client area: a `STATIC` popup with `WS_EX_NOACTIVATE`, shown with `SW_SHOWNOACTIVATE`. The foreground stayed the maintainer's throughout. `dxgi` (the screen) read the cover, `unknown` ×3; `printwindow` and `wgc` read GRB's own surface, `title` ×3 each. **`wgc`'s first live run, and it works.** (An earlier try with the selftest's `TestWindow`, which is created visible and topmost, took the focus for ~2 s. Windows gave it back when it closed; nothing was typed anywhere.) |
+| W2 | **Passed:** 5 of 5 focus round-trips, the maintainer's window → GRB → back, each after a 2 s quiet gap, 47–76 ms each way, nothing injected |
+| (path) | to get to the world: `launch-to-world-pad.json`, exit 0, with the maintainer hands off. The character step took 2 attempts again, and its click frames repeat 10:41's: a spinner at the first click, the card's popup at the second |
+| W5 | **Passed.** Background minute (11:16–11:17), with the maintainer working: layer 3 saw the sim change on 588 of 599 ticks, ratio 0.944. Layer 2's 75 `printwindow` frames: GRB in front in none, the HUD in all 75, no two alike (rendering live), no pause menu, and her standing at the spawn. Front minutes (11:19–11:23, hands off): 581 of 599 ticks, the same pinning, ratio 0.921 (the stance; the done run in front read 0.947) |
+| W7 | **Passed:** `quit` with the maintainer's window in front: GRB exited 7.0 s after `WM_CLOSE` (3.0–4.6 s in front; plausibly the 20 fps background limit) |
+
+> **Verified (live):** with GRB behind the maintainer's windows, the cloth simulates as it does in
+> front. GRB doesn't pause, keeps rendering, can be read through covering windows, and quits on
+> `WM_CLOSE`. Focus round-trips are fast and clean. **The background route holds.** Still to build and
+> check: the blips (W3, W4, W6).
+
+**The click, again:** at its first attempt character select is still busy (a spinner mid-screen, no
+popup). At its second the popup shows and the click loads. That's two runs alike (10:41, 11:13).
+**Next for the click:** after the wiggle, wait for `charselect_hover` (the popup) before the button goes
+down, instead of a fixed wait.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

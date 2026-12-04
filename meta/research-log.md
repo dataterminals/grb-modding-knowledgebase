@@ -10885,3 +10885,17 @@ while they keep working. The design:
   round-trips cleanly; that GRB registers a pad plugged while it's unfocused and takes a 1 s blip's A;
   that the cloth simulates the same behind other windows (GRB drops to 20 fps there). Nothing is built
   yet.
+
+**Then (live, 11:03–11:24): window W, the background route's no-code half** (notes §3.4). The
+maintainer kept working; GRB 56288 was launched by the hub.
+- **VERIFIED (live):**
+  - `printwindow` and `wgc` read GRB through a window covering it (`dxgi` saw the cover); this was
+    `wgc`'s first live run.
+  - Focus round-trips: 5 of 5, under 0.08 s each way.
+  - **Behind the maintainer's window the cloth simulates as in front:** layer 3 saw 588 vs 581 of
+    599 ticks change, ratios 0.944 vs 0.921. GRB didn't pause and kept rendering.
+  - `WM_CLOSE` quits a background GRB (7.0 s).
+  - The click at character select took 2 attempts again: a spinner at the first, the card's popup at
+    the second.
+- **So the background route holds.** Still to build and check: the blips (W3, W4, W6), and a click
+  gated on the popup.
