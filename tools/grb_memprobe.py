@@ -100,6 +100,12 @@ scalar at +0xBC) and reports, per rest-height band and per per-vertex kind (sect
 found (its cloth_instances), so sampling starts within a second instead of after a
 ~45 s search; --ready-file is written once a sample is valid, as for kilt.
 
+ONE PROBE CALL FOR A RUN. The harness's in_world has one probe step, so `kilt` can carry the
+other reads: --slots samples slots 0, 1 and 3 of the instances its locate found on the same
+ticks as the hem (a `slots` block, as `slots` reports it), and --asset-cloth F (repeatable)
+runs the which-data-loaded diff after sampling (an `asset` block; it stops once every
+reference has a framed copy). The verdict path, stats.ratio_to_rest, is unchanged.
+
 Stdlib + ctypes only. Windows only (it reads another Windows process).
 """
 import sys, os, re, json, time, math, struct, zlib, argparse, subprocess, threading
@@ -1314,14 +1320,15 @@ def _stats(xs):
 
 
 def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, info=None, on_first=None,
-           follow_check=None):
+           follow_check=None, on_tick=None):
     """Read the buffer at hz for `seconds`. A sample is valid while the waist stays rigid
     (the buffer still holds this cloth); the hem is free to go anywhere. With follow=ptr_addr
     (a cloth instance's slot), the buffer address is re-read from it before every sample.
     on_first(addr) is called once, right after the first valid sample. follow_check=(instance, vtable):
     a sample is invalid while the instance no longer starts with that vtable or its slot is empty
     (the cloth was torn down). `unchanged` counts samples byte-identical to the one before (a frozen
-    buffer: paused game, or a dead copy)."""
+    buffer: paused game, or a dead copy). on_tick() runs after every sample (kilt --slots); it can't stop
+    the sampling."""
     span = fp.span_floats(layout) * 4
     rows, unreadable, reseated, lost, unchanged, prev = [], 0, 0, 0, 0, None
     t0 = time.time()
@@ -1367,6 +1374,12 @@ def sample(proc, fp, addr, layout, seconds, hz, axis=2, sign=1.0, follow=None, i
                 if on_first is not None and rows[-1][3]:
                     on_first(addr)
                     on_first = None
+        if on_tick is not None:
+            try:
+                on_tick()
+            except Exception as e:                     # the hem rows come first
+                log(f"warning: on_tick failed, slots sampling stops: {e}")
+                on_tick = None
         nxt += period
         time.sleep(max(0.0, nxt - time.time()))
     good = [r for r in rows if r[3]]
@@ -1603,9 +1616,17 @@ def instance_dump(proc, hits, refs, resident=True, max_objects=64):
     return out, dumps
 
 
-def asset_scan(proc, refs, args, report, vt=None):
+def _framed_at(proc, ref, base):
+    for o, k in ref.framing:
+        if proc.read(base + o, k) != ref.pkg[o:o + k]:
+            return False
+    return True
+
+
+def asset_scan(proc, refs, args, report, vt=None, stop_when_found=False):
     """One pass over resident memory for every reference's body name (and the cloth vtable when vt
-    is given); then a byte diff of the package around every name hit."""
+    is given); then a byte diff of the package around every name hit. stop_when_found ends the pass
+    once every reference has a framed copy (kilt --asset-cloth: which data loaded, not how many copies)."""
     resident = not getattr(args, "all_pages", False)
     wide = getattr(args, "wide", False)
     regions = proc.regions((MEM_PRIVATE, MEM_MAPPED) if wide else (MEM_PRIVATE,), writable=not wide,
@@ -1618,9 +1639,23 @@ def asset_scan(proc, refs, args, report, vt=None):
         m.ref = r
         matchers.append(m)
     vtm = LiteralMatcher("vtable", struct.pack("<Q", vt), align=8, max_hits=512) if vt else None
+
+    def all_framed():
+        for m in matchers:
+            if getattr(m, "framed_seen", False):
+                continue
+            for h in m.hits[getattr(m, "checked", 0):]:
+                if _framed_at(proc, m.ref, h - m.ref.name_off):
+                    m.framed_seen = True
+                    break
+            m.checked = len(m.hits)
+            if not getattr(m, "framed_seen", False):
+                return False
+        return True
+
     st = scan_regions(proc, regions, matchers + ([vtm] if vtm else []),
                       overlap=max(len(r.needle) for r in refs) + 8, resident=resident,
-                      deadline=(t0 + to) if to else None)
+                      deadline=(t0 + to) if to else None, stop=all_framed if stop_when_found else None)
     report["search"] = {"seconds": round(time.time() - t0, 2), "regions": len(regions),
                         "bytes": sum(r.size for r in regions), **st}
     pkgs, ncopies, nframed, nident, signs = [], 0, 0, 0, {}
@@ -1655,14 +1690,16 @@ def asset_scan(proc, refs, args, report, vt=None):
 # =========================================================================== what pins a cloth (slots)
 
 def _inst_header(proc, o):
-    """A cloth instance's first 0x100 bytes, decoded: vtable, (1, V), five {ptr, count} slots, +0xBC."""
-    b = proc.read(o, 0x100)
+    """A cloth instance's first 0x190 bytes, decoded: vtable, (1, V), five {ptr, count} slots, the +0xBC
+    scalar, and the gravity vector the instance holds at +0x180 (verified live on vanilla and S1)."""
+    b = proc.read(o, 0x190)
     if b is None:
         return None
     one, V = struct.unpack_from("<II", b, 0x08)
     return {"vt": struct.unpack_from("<Q", b, 0)[0], "one": one, "V": V,
             "slots": [struct.unpack_from("<QI", b, 0x10 + 16 * k) for k in range(5)],
-            "bc": struct.unpack_from("<f", b, 0xBC)[0]}
+            "bc": struct.unpack_from("<f", b, 0xBC)[0], "grav": struct.unpack_from("<3f", b, 0x180),
+            "grav_sign": b[0x18B]}
 
 
 def _inst_ok(h, vt=None):
@@ -1788,11 +1825,7 @@ def slots_sample(proc, insts, seconds, hz, on_first=None):
     Per particle: the largest and the summed |slot0 - slot3|, and the largest |slot0 - slot1|; and every
     non-zero w lane seen in slots 0 and 3. on_first() runs once, after the first tick with a valid sample.
     Returns ({object: state}, samples taken, lost)."""
-    st = {}
-    for o, h in insts:
-        V = h["V"]
-        st[o] = {"V": V, "valid": 0, "bad": 0, "reseated": 0, "slot0": h["slots"][0][0], "vt": h["vt"],
-                 "max03": [0.0] * V, "sum03": [0.0] * V, "max01": [0.0] * V, "n01": 0, "w": {}}
+    st = slots_state(insts)
     dt, t0, n, lost = 1.0 / hz, time.time(), 0, False
     while True:
         due = t0 + n * dt
@@ -1805,65 +1838,83 @@ def slots_sample(proc, insts, seconds, hz, on_first=None):
         if not proc.alive():
             lost = True
             break
-        for o, _ in insts:
-            s = st[o]
-            V = s["V"]
-            h = _inst_header(proc, o)
-            if not h or h["V"] != V or h["vt"] != s["vt"]:
-                s["bad"] += 1
-                continue
-            (a0, n0), (a1, n1), _, (a3, n3), _ = h["slots"]
-            if a0 != s["slot0"]:
-                s["reseated"] += 1
-                s["slot0"] = a0
-            b0 = proc.read(a0, 16 * V) if a0 and n0 >= V else None
-            b3 = proc.read(a3, 16 * V) if a3 and n3 >= V else None
-            if b0 is None or b3 is None:
-                s["bad"] += 1
-                continue
-            P0, P3 = struct.unpack(f"<{4 * V}f", b0), struct.unpack(f"<{4 * V}f", b3)
-            if not (all(map(math.isfinite, P0)) and all(map(math.isfinite, P3))):
-                s["bad"] += 1
-                continue
-            b1 = proc.read(a1, 16 * V) if a1 and n1 >= V else None
-            P1 = struct.unpack(f"<{4 * V}f", b1) if b1 is not None else None
-            if P1 is not None and not all(map(math.isfinite, P1)):
-                P1 = None
-            mx, sm, m1 = s["max03"], s["sum03"], s["max01"]
-            for i in range(V):
-                k = 4 * i
-                d = math.sqrt((P0[k] - P3[k]) ** 2 + (P0[k + 1] - P3[k + 1]) ** 2 + (P0[k + 2] - P3[k + 2]) ** 2)
-                sm[i] += d
-                if d > mx[i]:
-                    mx[i] = d
-                if P1 is not None:
-                    d1 = math.sqrt((P0[k] - P1[k]) ** 2 + (P0[k + 1] - P1[k + 1]) ** 2 + (P0[k + 2] - P1[k + 2]) ** 2)
-                    if d1 > m1[i]:
-                        m1[i] = d1
-            if P1 is not None:
-                s["n01"] += 1
-            for name, arr in (("slot0", P0), ("slot3", P3)):
-                for i in range(V):
-                    w = arr[4 * i + 3]
-                    if w != 0.0:
-                        key = f"{name}:{w:.6g}"
-                        if key in s["w"] or len(s["w"]) < 16:
-                            s["w"][key] = s["w"].get(key, 0) + 1
-            s["valid"] += 1
-            if on_first is not None:
-                try:
-                    on_first()
-                except Exception as e:                 # never lose the sampling over the signal file
-                    log(f"warning: ready signal failed: {e}")
-                on_first = None
+        if slots_tick(proc, insts, st) and on_first is not None:
+            try:
+                on_first()
+            except Exception as e:                     # never lose the sampling over the signal file
+                log(f"warning: ready signal failed: {e}")
+            on_first = None
     return st, n, lost
+
+
+def slots_state(insts):
+    st = {}
+    for o, h in insts:
+        V = h["V"]
+        st[o] = {"V": V, "valid": 0, "bad": 0, "reseated": 0, "slot0": h["slots"][0][0], "vt": h["vt"],
+                 "max03": [0.0] * V, "sum03": [0.0] * V, "max01": [0.0] * V, "n01": 0, "w": {}}
+    return st
+
+
+def slots_tick(proc, insts, st):
+    """One sample of every instance into st (see slots_sample). True if any instance read validly."""
+    anyv = False
+    for o, _ in insts:
+        s = st[o]
+        V = s["V"]
+        h = _inst_header(proc, o)
+        if not h or h["V"] != V or h["vt"] != s["vt"]:
+            s["bad"] += 1
+            continue
+        (a0, n0), (a1, n1), _, (a3, n3), _ = h["slots"]
+        if a0 != s["slot0"]:
+            s["reseated"] += 1
+            s["slot0"] = a0
+        b0 = proc.read(a0, 16 * V) if a0 and n0 >= V else None
+        b3 = proc.read(a3, 16 * V) if a3 and n3 >= V else None
+        if b0 is None or b3 is None:
+            s["bad"] += 1
+            continue
+        P0, P3 = struct.unpack(f"<{4 * V}f", b0), struct.unpack(f"<{4 * V}f", b3)
+        if not (all(map(math.isfinite, P0)) and all(map(math.isfinite, P3))):
+            s["bad"] += 1
+            continue
+        b1 = proc.read(a1, 16 * V) if a1 and n1 >= V else None
+        P1 = struct.unpack(f"<{4 * V}f", b1) if b1 is not None else None
+        if P1 is not None and not all(map(math.isfinite, P1)):
+            P1 = None
+        mx, sm, m1 = s["max03"], s["sum03"], s["max01"]
+        for i in range(V):
+            k = 4 * i
+            d = math.sqrt((P0[k] - P3[k]) ** 2 + (P0[k + 1] - P3[k + 1]) ** 2 + (P0[k + 2] - P3[k + 2]) ** 2)
+            sm[i] += d
+            if d > mx[i]:
+                mx[i] = d
+            if P1 is not None:
+                d1 = math.sqrt((P0[k] - P1[k]) ** 2 + (P0[k + 1] - P1[k + 1]) ** 2 + (P0[k + 2] - P1[k + 2]) ** 2)
+                if d1 > m1[i]:
+                    m1[i] = d1
+        if P1 is not None:
+            s["n01"] += 1
+        for name, arr in (("slot0", P0), ("slot3", P3)):
+            for i in range(V):
+                w = arr[4 * i + 3]
+                if w != 0.0:
+                    key = f"{name}:{w:.6g}"
+                    if key in s["w"] or len(s["w"]) < 16:
+                        s["w"][key] = s["w"].get(key, 0) + 1
+        s["valid"] += 1
+        anyv = True
+    return anyv
 
 
 def slots_report(o, h, s, ref):
     """One instance's summary; per-particle arrays go to the run file."""
     V, nv = s["V"], max(1, s["valid"])
     mean03 = [x / nv for x in s["sum03"]]
-    e = {"object": hexaddr(o), "V": V, "bc": round(h["bc"], 5), "samples": s["valid"], "bad": s["bad"],
+    e = {"object": hexaddr(o), "V": V, "bc": round(h["bc"], 5),
+         "gravity_obj180": [round(x, 4) if math.isfinite(x) else None for x in h["grav"]],
+         "gravity_sign_byte": f"{h['grav_sign']:02x}", "samples": s["valid"], "bad": s["bad"],
          "reseated": s["reseated"], "slot0_to_slot3_m": {"per_particle_max": _qs(s["max03"]),
                                                          "per_particle_mean": _qs(mean03)},
          "slot0_to_slot1_m": {"per_particle_max": _qs(s["max01"]), "samples": s["n01"]} if s["n01"] else None,
@@ -2142,6 +2193,20 @@ def cmd_kilt(args):
         picks = live[:args.max_buffers]
         rep["live_buffers"] = len([c for c in usable if c["kind"] == "live"])
         per, prim_rows = [], None
+        sl = None                                   # --slots: [(object, header)] and their state
+        if args.slots:
+            vt_s = None if args.slots_instance else cloth_vtable(p, {})
+            objs = ([p.parse_addr(a) for a in args.slots_instance.split(",") if a.strip()] if args.slots_instance
+                    else [p.parse_addr(c["object"]) for c in rep.get("cloth_instances") or []])
+            got = []
+            for o in objs:
+                h = _inst_header(p, o)
+                if _inst_ok(h, vt_s):
+                    got.append((o, h))
+            if got:
+                sl = (got[:16], slots_state(got[:16]))
+            else:
+                rep["slots_error"] = "no cloth instance to sample: the locate found none through the vtable"
 
         def ready(addr):
             # Tell the orchestrator sampling has started: the buffer is found and one valid sample read.
@@ -2166,7 +2231,8 @@ def cmd_kilt(args):
             st, rows = sample(p, byk[c["fp"]], c["_addr"], c["layout"], args.seconds / len(picks)
                               if (args.split and args.all_buffers) else args.seconds, args.hz, axis, sign,
                               follow=c.get("_follow"), on_first=ready if prim_rows is None else None,
-                              follow_check=c.get("_follow_check"))
+                              follow_check=c.get("_follow_check"),
+                              on_tick=(lambda: slots_tick(p, sl[0], sl[1])) if (sl and prim_rows is None) else None)
             e = {"addr": c["addr"], "fp": c["fp"], "layout": c["layout"], **st}
             if prim_rows is None:
                 prim_rows = _export_rows(rows)
@@ -2182,18 +2248,46 @@ def cmd_kilt(args):
                        "ratio": "sign * (waist - hem) / hem_drop_m, waist and hem along `axis`"}
         rep["stats"] = {k: prim[k] for k in ("n", "valid", "invalid", "unreadable", "reseated", "instance_lost",
                                              "unchanged", "hem_drop_m", "ratio_to_rest")}
+        extra = {"samples": prim_rows, "sample_columns": ["t_s", "hem_z_m", "waist_z_m"]}
+        if sl:
+            try:
+                pv = load_pervertex(args)
+            except ProbeError as e:
+                pv, rep["slots_refs_error"] = [], e.msg if hasattr(e, "msg") else str(e)
+            except Exception as e:                      # a reference that won't load must not cost the run
+                pv, rep["slots_refs_error"] = [], str(e)
+            summ, parts = [], []
+            for o, h in sl[0]:
+                e_, pp = slots_report(o, h, sl[1][o], _match_ref(pv, h))
+                summ.append(e_)
+                parts.append(pp)
+            rep["slots"] = summ
+            extra["slots_particles"] = parts
         if not p.alive():
             rep["error"] = "the game exited during sampling"
-            return out(rep, NO_PROCESS, args,
-                       file_extra={"samples": prim_rows, "sample_columns": ["t_s", "hem_z_m", "waist_z_m"]})
+            return out(rep, NO_PROCESS, args, file_extra=extra)
+        if args.asset_cloth or args.asset_synthetic:
+            try:
+                arefs = []
+                if args.asset_synthetic:
+                    pk, bd, Vs = synthetic_asset()
+                    arefs.append(AssetRef("synthetic0", pk, bd, "synthetic", Vs))
+                for f in args.asset_cloth or []:
+                    arefs += asset_refs_from_cloth(f, getattr(args, "oodle", None))
+                arep = {}
+                asset_scan(p, arefs, _NS(wide=False, all_pages=args.all_pages, max_region=args.max_region,
+                                         timeout=args.asset_timeout, max_diffs=16), arep, None, stop_when_found=True)
+                rep["asset"] = {"references": [r.summary() for r in arefs], "search": arep.get("search"),
+                                "summary": arep.get("summary"), "packages": arep.get("packages")}
+            except Exception as e:                      # the verdict's rows are already in hand
+                rep["asset"] = {"error": f"{type(e).__name__}: {e}"}
         if args.samples:
             rep["samples"] = prim_rows
         if len(per) > 1:
             rep["buffers"] = per
         if not prim["valid"]:
             rep["error"] = "no valid sample: the buffer stopped holding the cloth"
-        return out(rep, OK if prim["valid"] else NOT_FOUND, args,
-                   file_extra={"samples": prim_rows, "sample_columns": ["t_s", "hem_z_m", "waist_z_m"]})
+        return out(rep, OK if prim["valid"] else NOT_FOUND, args, file_extra=extra)
 
 
 def cmd_asset(args):
@@ -2607,6 +2701,7 @@ def selftest():
             se, _ = slots_report(info["instance_addr"], h, ss, synthetic_pervertex()[0])
             check("slots: w lanes reported (the pinned ring's -1), height bands rise to the hem, kind 0 correlates",
                   set(k.split(":")[1] for k in (se["w_nonzero"] or {})) == {"-1"}
+                  and len(se["gravity_obj180"]) == 3 and len(se["gravity_sign_byte"]) == 2
                   and se["by_height"][0]["max03_max"] < 1e-4 and se["by_height"][-1]["max03_mean"] > 0.05
                   and (se["by_kind"]["0"]["spearman_vs_max03"] or 0) > 0.5,
                   {"w": se["w_nonzero"], "kind0": se["by_kind"]["0"], "bands": [b["max03_mean"] for b in se["by_height"]]})
@@ -2701,6 +2796,24 @@ def selftest():
               and "vtable" in (j.get("error") or ""), (code, j.get("error")))
         code, j = cli("asset", "--pid", str(pid), "--fingerprint", "x.json")
         check("CLI asset --fingerprint -> usage, exit 2", code == 2 and j.get("ok") is False, code)
+        import tempfile as _tf
+        kd = _tf.mkdtemp(prefix="memprobe_combo_")
+        code, j = cli("kilt", "--pid", str(pid), "--synthetic", "--seconds", "1.5", "--hz", "20", "--slots",
+                      "--slots-instance", hexaddr(info["instance_addr"]), "--asset-synthetic", "--run-dir", kd)
+        sl0 = (j.get("slots") or [{}])[0]
+        asum = (j.get("asset") or {}).get("summary") or {}
+        try:
+            with open(os.path.join(kd, "memprobe_kilt.json"), encoding="utf-8") as f:
+                kf = json.load(f)
+        except (OSError, ValueError):
+            kf = {}
+        check("CLI kilt --slots --asset-cloth: one call gives the ratio, slot 0 vs 3 per band, and which data loaded",
+              code == 0 and j.get("stats", {}).get("valid", 0) >= 10 and sl0.get("matched") == "synthetic0"
+              and sl0.get("samples", 0) >= 10 and (sl0.get("by_height") or [{}])[-1].get("max03_mean", 0) > 0.05
+              and asum.get("packages_resident", 0) >= 1 and asum.get("copies", 0) >= 1
+              and len(((kf.get("slots_particles") or [{}])[0]).get("max03") or []) == fp.V
+              and len(kf.get("samples") or []) >= 10,
+              (code, j.get("error"), sl0.get("samples"), asum, (j.get("asset") or {}).get("search")))
         code, j = cli("read", "--pid", "4", "0x1000")
         check("CLI no access -> exit 3", code == 3 and j.get("ok") is False, code)
         code, j = cli("scan", "--pid", str(pid))
@@ -2806,6 +2919,15 @@ def build_parser():
     p.add_argument("--anchors", action="store_true", help="also report static anchors (names, rest bytes, ids)")
     p.add_argument("--wlane", action="store_true", help="also try the w-lane signature (male cloth; noisy in GRB)")
     p.add_argument("--geometric", action="store_true", help="always run the hot-page geometry pass")
+    p.add_argument("--slots", action="store_true",
+                   help="also sample slots 0, 1 and 3 of the cloth instances the locate found, on the same ticks "
+                        "(a `slots` block, as the slots command reports it)")
+    p.add_argument("--slots-instance", help="--slots: these instance address(es) instead of the locate's")
+    p.add_argument("--asset-cloth", action="append",
+                   help="after sampling, diff the resident cloth packages against this .data (repeatable; an "
+                        "`asset` block; stops once every reference has a framed copy)")
+    p.add_argument("--asset-timeout", type=float, default=60.0, help="seconds the --asset-cloth search may take")
+    p.add_argument("--asset-synthetic", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--no-early-stop", action="store_true",
                    help="scan all of memory in pass 1 even after the vtable path finds the kilt's slot 0")
     p.add_argument("--layouts", help=f"geometry layouts (default {','.join(DEFAULT_GEO_LAYOUTS)}; all: {','.join(LAYOUTS)})")

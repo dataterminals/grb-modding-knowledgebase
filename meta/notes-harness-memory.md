@@ -15,7 +15,7 @@ is [`docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md) and
 which the integrator owns.
 
 > **Status (2026-12-03):** working on vanilla, verified across two launches.
-> - The selftest passes 51/51, including the `asset` and `slots` commands (see
+> - The selftest passes 52/52, including the `asset` and `slots` commands (see
 >   [Which cloth data did the game load?](#which-cloth-data-did-the-game-load-s1-and-beyond)).
 > - **First launch** (SylDesk, the maintainer in game). The probe found the kilt's particle buffer,
 >   read it while the character stood, walked and crouched, and built three locators.
@@ -850,6 +850,102 @@ integrator's call. Without them, the fallback is noted per window.
 **Priority:** C first (the decisive one), then A (it's also the vanilla baseline), then B. B needs
 a male Ghost at character select. The path clicks "the character card", so the maintainer sets
 that up once.
+
+### The windows as run specs (2026-12-04, after M5; supersedes the extra-steps plan above)
+
+The orchestrator's `in_world` has three roles: prepare, probe and drive. So layer 3 now delivers
+every read from its **one probe call**:
+- `kilt --slots` samples slots 0, 1 and 3 of the instances its locate found, on the same ticks as
+  the hem. That gives a `slots` block, the same as the `slots` command's.
+- `kilt --asset-cloth F` (repeatable) runs the which-data-loaded diff after sampling. That gives an
+  `asset` block, which stops once every reference has a framed copy.
+
+The verdict path (`stats.ratio_to_rest.median`) and the ready-file semantics are unchanged. The
+probe just runs longer: locate (up to the limit), then the 60 s of samples, then the asset read
+(up to 60 s), so its `bound` grows. Selftest 52/52.
+
+Paths below are SylDesk's. `T1F` is `D:\GRB_Backups\2026-11-30_lane2a\T1_maxdist\DataPC_patch_01\1_-_Cloth_FTP_Kilt.data`,
+and `S1F` is `D:\GRB_Backups\2026-11-30_lane2a\S1_gravity\DataPC_patch_01\1_-_Cloth_FTP_Kilt.data`.
+
+| Window | Install | Spec to copy | `in_world.probe` | Reads (in the probe's JSON) |
+| --- | --- | --- | --- | --- |
+| **C: T1** (first) | **put-in**: T1 in both patch forges | `s1a-pad.run.json` → `t1-pad.run.json`, hooks `lane2a-t1.hooks.json` | `args: ["--mem-mb","1024","kilt","--seconds","60","--hz","10","--cloth",T1F,"--slots","--asset-cloth",T1F,"--asset-cloth",S1F]`, `ready_timeout: 75`, `bound: 240` | `asset.packages`: female LOD0 and LOD1 against T1 should be `identical` (0 bytes); against S1, 1,128 bytes over the two packages. Then the verdict. Then `slots[female0].by_height` (bands 3–4) and `by_kind` |
+| **A: R1 + R2 + vanilla baseline** | vanilla | `vanilla-pad.run.json` | `args: ["--mem-mb","1024","kilt","--seconds","60","--hz","10","--slots","--no-early-stop","--locate-timeout","75"]`, `ready_timeout: 90`, `bound: 240` | `stats` (the scripted vanilla baseline); `slots[female0].by_height` (R1); every other `slots[]` entry's distances, `slot0_to_slot1_m` and `w_nonzero` (R2) |
+| **B: R3** | vanilla | `vanilla-pad.run.json` (a copy, e.g. `vanilla-pad-male.run.json`) | `args: ["--mem-mb","1024","kilt","--seconds","60","--hz","10","--slots"]`, `ready_timeout: 75`, `bound: 200` | `slots[male0].by_kind["0"].spearman_vs_max03` and `by_height` |
+
+**What each needs first.**
+- **C:**
+  - **The maintainer repacks T1 with ATK**, as was done for S1 (`S1_repacked`). The harness copies
+    already-repacked forges and never runs ATK.
+  - That gives a `T1_repacked\` folder with a README block, "T1, already repacked by ATK", like
+    S1's.
+  - Then `lane2a-t1.hooks.json`: `lane2a-s1.hooks.json` with the put-in pointing at that block and
+    the `launch` checks set to T1's forge hashes. The start and end checks (vanilla) are unchanged.
+  - Back up before the repack (CLAUDE.md rule 1). This is the hub's lane.
+- **A:** nothing; it runs as `vanilla-pad`.
+  - `--no-early-stop` makes pass 1 collect every cloth instance for R2. That costs locate time
+    (20–60+ s), hence the 75/90 s.
+  - Under contention it may stop at 75 s with a partial list. R1 and the baseline don't need the
+    rest.
+- **B:** a male Ghost the path can pick at character select (it clicks "the character card"). The
+  maintainer sets that up once.
+
+**What counts.**
+- **C:**
+  - **Not loaded:** `asset` shows no framed copy identical to T1. That's `not-loaded`, not a null.
+  - **Loaded, hem rides up:** the verdict says `rides-up`, and the lower bands stray far beyond
+    2 cm. That makes kind 0 MaxDistance (0 = pinned): the hem was held.
+  - **Loaded, hem still hangs:** kind 0 isn't the pin, or GRB doesn't step with this per-vertex
+    data.
+  - In both loaded cases, `by_kind` within T1 also says whether freedom follows kind 0.
+- **A:** every band of female LOD0 within about 2 cm of slot 3, with no overshoot after stops,
+  means pinned in vanilla too. Any other cloth with large distances is R2's positive control. Its
+  w values say whether w is inverse mass.
+- **B:** a clearly positive Spearman for male LOD0 kind 0. Kind 0 runs 0.99 at the waist → 0 at the
+  hem, and the waistband is w-flagged.
+
+**Still the integrator's call, from the vanilla-pad run:** count standing rows by waist height
+(≥ 0.85 m) rather than by phase name. In that run, settle2 sat in a held lower stance (waist
+0.61 m).
+
+**S1a-pad with the full read** (the maintainer's next run, put-in of S1):
+
+```
+--mem-mb 1024 kilt --seconds 60 --hz 10 --slots --no-early-stop --locate-timeout 75
+  --asset-cloth D:\GRB_Backups\2026-11-30_lane2a\source\DataPC.forge\1733659031182_-_Cloth_FTP_Kilt.data
+  --asset-cloth D:\GRB_Backups\2026-11-30_lane2a\S1_gravity\DataPC_patch_01\1_-_Cloth_FTP_Kilt.data
+```
+
+This is one `args` list. Use `ready_timeout` 90 and `bound` 240.
+- **Asset references: female only.** The scan stops once every reference has a framed copy. A male
+  reference never resident would keep it running to `--asset-timeout`.
+- **Without R2,** drop `--no-early-stop --locate-timeout 75` and keep `ready_timeout` 60. The
+  locate then usually ends in 15–40 s.
+
+Reads:
+- the verdict (`stats`);
+- `asset.packages`: the female LODs against vanilla read 4 bytes each (the sign bytes, `41`);
+  against S1 they read `identical`;
+- `slots[female0]`: `gravity_obj180` should read +10 again, with `gravity_sign_byte` `41`;
+  `by_height` is R1 under S1;
+- the other `slots[]` entries are R2.
+
+The `slots` block now reports each instance's `gravity_obj180` and `gravity_sign_byte`, read from
+the header it re-reads every tick anyway.
+
+**Run time:**
+- locate: up to 75 s (15–40 s with the early stop);
+- sampling: 60 s;
+- asset: 10–45 s, capped at 60 s;
+- JSON: about 1 s.
+
+Worst case about 200 s, so the bound is 240 s. The ready file still comes right after the first
+valid hem sample: after the locate, before the slots and asset work.
+
+**Correction, on the vanilla-pad run's p10 of 0.653.** The slot-3 pick doesn't explain it: on
+the pinned kilt, slot 3 sits within about 1.5 cm of slot 0, about 0.03 in ratio. The 0.65 is the
+held lower stance. It began about 1.5 s into settle and lasted the remaining 47 s of the 60 s
+sampling, so about 79% of the rows sit at 0.65.
 
 ## What's left
 

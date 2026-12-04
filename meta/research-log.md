@@ -9664,6 +9664,26 @@ was hangs-normally (0.9469). From the run folder:
   - **Added:** pass 1 stops early once the kilt's slot 0 is found.
   - Selftest 51/51. This must be merged before T1, or T1 would read the target.
 
+**The windows as run specs (2026-12-04, after M5).** The orchestrator has one probe step, so
+`kilt` now carries every layer-3 read:
+- `--slots` samples slots 0/1/3 on the hem's ticks;
+- `--asset-cloth F` runs the which-data-loaded diff after sampling, stopping once every reference
+  has a framed copy.
+
+Selftest 52/52. The specs:
+- **C (T1):** put in `t1-pad`. Needs the maintainer's ATK repack of `T1_maxdist` and a
+  `lane2a-t1` hooks file.
+- **A (R1 + R2 + baseline):** `vanilla-pad` with `--slots --no-early-stop`.
+- **B (R3):** a vanilla run with a male operator.
+
+Probe args, timeouts and what counts are in `meta/notes-harness-memory.md`.
+
+**S1a-pad args (same day):** `kilt --slots --no-early-stop --locate-timeout 75` with two female
+`--asset-cloth` references, vanilla and S1. `ready_timeout` 90, `bound` 240. The `slots` block now
+also reports each instance's `obj+0x180` gravity. **Correction:** the vanilla-pad run's p10 of
+0.653 is the held lower stance (about 79% of the rows), not the slot-3 pick, which is worth at
+most about 0.03.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
