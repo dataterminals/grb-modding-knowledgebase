@@ -2332,6 +2332,27 @@ Next: W3, W4 and W6, with GRB, in the background.
   maintainer's window and picked theirs.
 - Selftest `--no-window`: 44 passed, 1 skipped (the background check now covers both keepers).
 
+**The second reader on the fix** (a read-only review subagent, given the code; all fixed):
+- **Confirmed: blind before any launch window.** With nothing listed yet, the launch keeper didn't follow
+  the maintainer's window at all, so it could give the front to a window they had left. Now it follows
+  their window from the start.
+- **Confirmed: a choice dropped on GRB's next window.** await-game lists windows every 0.5 s and the
+  keeper looks every 50 ms. When GRB's main window took the front from a splash the maintainer had
+  clicked, the keeper saw an unlisted window, forgot the choice, and sent GRB back. Now any GRB window
+  counts as GRB (`_grb_window`), for a choice and for a click. Connect's windows don't: the maintainer
+  may be using one.
+- **Plausible: give-backs with no limit.** Give-backs that GRB undoes now back off to 2, 4, then 8 s
+  apart, and reset after a quiet spell.
+- **Confirmed: their window gone.** When the window the keeper would give back to is gone (a dialog that
+  closed, say), it now falls back to their topmost window instead of leaving GRB in front. A minimised
+  window of theirs still leaves GRB there, as designed.
+- **The pick.** `_app_window` now skips off-screen windows, and skips owned popups only when the owner is
+  shown. A window disabled under a modal dialog gives the front to that dialog.
+- **The tail.** await-game's keeper keeps on 5 s after "ready", and the await loop no longer waits on a
+  give-back.
+- **The selftest** now runs the run's wiring through `_keeper_arm`, and tests a refused give-back and the
+  back-off. Four mutations, each putting back one old line, all fail the check.
+
 **To check at the next live window** (inferred risks, not seen yet). With the fix, GRB stays behind
 from its main window on:
 - does the title still come up with GRB behind? (Character select doesn't load there.)

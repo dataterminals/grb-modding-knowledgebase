@@ -10991,3 +10991,10 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   step looked 10 times over ~41 s and the card's popup never showed, so nothing was clicked. Then one
   non-injected mouse move with no movement, at exactly our pointer, stopped the run (`real_input`).
   No world; the front was given back (notes §3.4).
+- **Then (offline): the second reader on the keeper fix.** Four confirmed findings, all fixed:
+  - the launch keeper was blind before any launch window was listed;
+  - a choice of GRB was dropped when GRB's next window came up unlisted;
+  - a window of theirs that was gone left GRB in front;
+  - the selftest didn't test the run's wiring.
+  One plausible finding: give-backs had no limit, and now back off to 2, 4, then 8 s apart. Four
+  mutations of the old lines each fail the check (notes §3.4).
