@@ -10950,3 +10950,12 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
 - **NOT YET RUN:** the never-stick checks (window round: kill, stall, an exception in a blip) and W3, W4
   and W6. Both need a granted window, and a second reader reviews the swallow and blip code before the
   merge.
+- **Then the second reader's review of `687b6c2`:** swallow mode can't stick (confirmed). Four
+  should-fixes, all fixed and selftested (notes §3.4):
+  - the focus keeper remembers a choice until the front leaves GRB, counts Alt/Win ups, never restores
+    a minimised window, never adopts shell windows;
+  - a watchdog halts the run and gives the front back if a blip outlasts its swallow window; a refused
+    give-back pushes GRB behind and stops the run;
+  - no blip with a mouse button or modifier held;
+  - the up of a held-back down is held back too.
+  - Selftest 44 + 1 skip; replays 14/14 and 7/7.

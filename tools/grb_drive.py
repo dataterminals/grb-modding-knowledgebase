@@ -757,6 +757,39 @@ def _brief(hwnd):
     return {"hwnd": int(hwnd), "exe": os.path.basename(proc_image(pid.value) or ""), "class": cls.value}
 
 
+SHELL_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "MultitaskingViewFrame", "XamlExplorerHostIslandWindow",
+                 "TaskListThumbnailWnd", "Progman", "WorkerW", "ForegroundStaging", "Windows.UI.Core.CoreWindow",
+                 "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"}
+
+
+def _is_shell(hwnd):
+    """The taskbar, the Alt-Tab and task views, the desktop, Start: never 'the maintainer's window' to give
+    the front back to (the focus keeper)."""
+    cls = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(hwnd, cls, 128)
+    return cls.value in SHELL_CLASSES
+
+
+def _iconic(hwnd):
+    return bool(user32.IsIconic(hwnd))
+
+
+def _window_ok(hwnd):
+    return bool(user32.IsWindow(hwnd))
+
+
+def _buttons_held():
+    """A mouse button or a modifier held down right now (GetAsyncKeyState): a held button sends no events,
+    so a quiet gap can pass mid-drag; a blip then waits (review fix 3)."""
+    return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04, 0x05, 0x06,   # L R M X1 X2
+                                                               0x10, 0x11, 0x12, 0x5B, 0x5C))  # Shift Ctrl Alt Win
+
+
+def _push_bottom(hwnd):
+    """GRB to the bottom of the z-order without activating anything (a give-back Windows refused)."""
+    user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)        # HWND_BOTTOM; NOSIZE|NOMOVE|NOACTIVATE
+
+
 def take_focus(hwnd, timeout=1.5):
     """Bring hwnd to the front without injecting anything (AttachThreadInput route)."""
     if foreground() == hwnd:
@@ -989,7 +1022,6 @@ class Guard:
     MOVE_TRIP, MOVE_WINDOW_S = 3, 0.25
     MAX_KEEP = 50
     SWALLOW_MAX_S = 3.0                      # swallow mode never lasts longer than this (notes §3.4, D1)
-    _UPS = (0x0202, 0x0205, 0x0208, 0x020C)  # WM_[LRMX]BUTTONUP: never held back (a stuck button elsewhere)
 
     def __init__(self, mouse=True, foreign=True, observer=None):
         self.mouse, self.foreign = mouse, foreign
@@ -1004,6 +1036,7 @@ class Guard:
         self.swallowed = 0
         self.last_switch = 0.0                # the last real click or Alt/Win/Tab: how a person brings a window forward
         self.stall_s = 0.0                    # the never-stick selftest only: the keyboard hook stalls this long
+        self._held_back = set()               # keys and buttons whose down swallow mode held back (their up too)
         self.ok = False
         self._tid = None
         self._ready = threading.Event()
@@ -1079,12 +1112,13 @@ class Guard:
                     self.other += 1
                     if self.foreign or sw:
                         self._trip(_key_trip("key-injected", wp, k))
-                    if sw and not up:
+                    if self._hold(sw, ("k", int(k.vkCode)), not up):
                         self.swallowed += 1
                         return 1                                      # held back: it reaches no window
             else:
                 self.last_real = time.perf_counter()
-                if not up and k.vkCode in (0x09, 0x12, 0xA4, 0xA5, 0x5B, 0x5C):   # Tab, Alt, LAlt, RAlt, LWin, RWin
+                # how a person brings a window forward: Tab and Alt/Win, down or up (Alt-Tab switches on Alt's up)
+                if k.vkCode in (0x12, 0xA4, 0xA5, 0x5B, 0x5C) or (not up and k.vkCode == 0x09):
                     self.last_switch = self.last_real
                 if up and k.vkCode not in self._downs:
                     self.stale_ups += 1
@@ -1092,7 +1126,7 @@ class Guard:
                     if not up:
                         self._downs.add(k.vkCode)
                     self._trip(_key_trip("key", wp, k))
-                if sw and not up:
+                if self._hold(sw, ("k", int(k.vkCode)), not up):
                     self.swallowed += 1
                     return 1
         return user32.CallNextHookEx(None, n, wp, lp)
@@ -1110,13 +1144,21 @@ class Guard:
             if self.observer is not None:
                 return user32.CallNextHookEx(None, n, wp, lp)
             sw = time.perf_counter() < self.swallow_until           # swallow mode: a blip (deadline read here)
-            hold = sw and int(wp) not in self._UPS
+            btn = self._BTN.get(int(wp))
+            if btn and btn[0] == "X":                                 # XBUTTON1 or 2: the high word of mouseData
+                btn = ("X" + str((int(m.mouseData) >> 16) & 0xFFFF), btn[1])
+            ours = bool(m.flags & 0x01) and m.dwExtraInfo == MARK
+            if ours:
+                hold = False
+            elif btn:
+                hold = self._hold(sw, ("m", btn[0]), btn[1])          # a held-back down's up is held back too
+            else:
+                hold = sw                                             # a move or the wheel, in a blip
             if m.flags & 0x01:                                        # LLMHF_INJECTED
                 if m.dwExtraInfo == MARK:
                     self.ours += 1
                     self.ours_ms += 1
                     self.last_ours_pt = (m.pt.x, m.pt.y)
-                    hold = False
                 else:
                     self.other += 1
                     if (self.foreign and not move) or sw:
@@ -1191,7 +1233,8 @@ class Guard:
         """Swallow mode, for a blip (notes §3.4, the maintainer's D1): until max_s from now (never more than
         SWALLOW_MAX_S) the hooks hold back every real key-down, mouse button-down, wheel and mouse move, and
         everything injected by anyone else, so it reaches no window, and each one trips the guard (a single
-        move too), which aborts the blip. Ups always pass, so nothing elsewhere is left stuck down.
+        move too), which aborts the blip. The up of a down it held back is held back too (_hold); every other
+        up passes, so nothing elsewhere is left stuck down.
         The deadline is read inside the hook on every event: nothing outside the hook can stretch it. If
         this process dies, Windows removes its hooks with the thread; if the hook thread stalls, Windows
         skips the hook after LowLevelHooksTimeout. Either way input flows (selftest's window round)."""
@@ -1203,6 +1246,25 @@ class Guard:
 
     def swallowing(self):
         return time.perf_counter() < self.swallow_until
+
+    _BTN = {0x0201: ("L", True), 0x0202: ("L", False), 0x0204: ("R", True), 0x0205: ("R", False),
+            0x0207: ("M", True), 0x0208: ("M", False), 0x020B: ("X", True), 0x020C: ("X", False)}
+
+    def _hold(self, sw, code, down):
+        """Whether to hold back one key or button event that isn't ours. In swallow mode a down is held back
+        and marked; the up of a marked down is held back too, even after the swallow window, since no window
+        ever saw that down (a lone up of Del or a click would otherwise reach GRB). A later down of the same key
+        or button that passes clears the mark. Ups of anything else always pass: nothing is left stuck."""
+        if down:
+            if sw:
+                self._held_back.add(code)
+                return True
+            self._held_back.discard(code)
+            return False
+        if code in self._held_back:
+            self._held_back.discard(code)
+            return True
+        return False
 
     @property
     def tripped(self):
@@ -1340,6 +1402,8 @@ class Keys:
         self.keep_from = set()             # the focus keeper gives the front back when one of these takes it
         self._fg_mine, self._keep_last, self._keep_seen = None, 0.0, 0.0
         self._keep_lock = threading.Lock()   # the keeper and a blip's start never interleave
+        self._chosen = False                 # the maintainer brought GRB forward: until the front leaves it
+        self._blip_prev = None               # during a blip: the window to give the front back to
         if not dry:
             sys.setswitchinterval(min(sys.getswitchinterval(), 0.001))   # shorter GIL waits: check -> send gap
         _ACTIVE_KEYS.append(self)
@@ -1580,20 +1644,60 @@ class Keys:
             return
         with self._keep_lock:
             if self.in_blip:
+                self._blip_watch()                     # the blip's watchdog (review fix 2)
                 return
             now = time.perf_counter()
             if now - self._keep_seen < 0.04:
                 return
             self._keep_seen = now
             fg = foreground()
-            if fg and fg not in self.keep_from:
-                self._fg_mine = fg
+            if fg not in self.keep_from:
+                self._chosen = False                   # the front left GRB: forget that they chose it
+                if fg and not _is_shell(fg):           # never the taskbar, the Alt-Tab switcher, the desktop
+                    self._fg_mine = fg
                 return
-            chosen = (now - self.guard.last_switch) < 1.0
-            if fg in self.keep_from and self._fg_mine and not chosen and now - self._keep_last >= 1.0:
+            if self._chosen:
+                return                                 # they brought GRB forward: leave it until they leave it
+            if now - self.guard.last_switch < 1.0:     # a click or Alt/Win/Tab just before: their choice
+                self._chosen = True
+                self.note("grb_chosen")
+                return
+            mine = self._fg_mine
+            if not mine or not _window_ok(mine) or _iconic(mine):
+                self._chosen = True                    # minimised (or gone): GRB came up because of that; leave it
+                self.note("grb_left_in_front", why="their last window is minimised or gone")
+                return
+            if now - self._keep_last >= 1.0:
                 self._keep_last = now
-                back = take_focus(self._fg_mine, timeout=0.3)
-                self.note("focus_kept", back=back, to=_brief(self._fg_mine))
+                back = take_focus(mine, timeout=0.3)
+                self.note("focus_kept", back=back, to=_brief(mine))
+
+    def _blip_watch(self):
+        """The blip's watchdog, on the keeper thread: if the swallow window ends while a blip still holds the
+        front (the main thread late past 3 s: a slow gate, PrintWindow blocking on a hung GRB), the run is
+        halted and the front given back from here, so the maintainer's typing never goes into GRB."""
+        prev, g = self._blip_prev, self.guard
+        if prev is None or g is None or g.swallowing():
+            return
+        if self._halt is None:
+            self.halt(EXIT_NEG, "the blip outlasted its swallow window: the front was given back and the run "
+                      "stopped", "blip_overrun")
+        if foreground() in self.keep_from:
+            self._give_back(prev)
+
+    def _give_back(self, prev):
+        """The front back to prev after a blip. If Windows refuses (or prev is minimised or gone), GRB goes to
+        the bottom of the z-order without being activated, and the run stops (give_back_failed)."""
+        if self.dry or not prev or foreground() == prev:
+            return True
+        if _window_ok(prev) and not _iconic(prev) and take_focus(prev, timeout=BLIP_FOCUS_S):
+            return True
+        _push_bottom(self.hwnd)
+        if self._halt is None:
+            self.halt(EXIT_NEG, "the front couldn't be given back after a blip: GRB was pushed behind and the run "
+                      "stopped", "give_back_failed")
+        self.note("give_back_failed", to=_brief(prev), front=_brief(foreground()))
+        return False
 
     def keeper_start(self):
         """Background mode: run the focus keeper every 50 ms until stop (a daemon thread)."""
@@ -1620,21 +1724,26 @@ class Keys:
         if g is None or not hwnd:
             raise Abort(EXIT_INTERNAL, "a blip needs the guard and the game window", kind="internal")
         end = time.perf_counter() + wait_s
+
+        def quiet():                       # a gap, no button or modifier held down, and GRB not their choice
+            return (min(time.perf_counter() - g.last_real, idle_s()) >= BLIP_QUIET_S and not _buttons_held()
+                    and not self._chosen)
         while True:                                                     # 1. a quiet gap
             self.check(sending=False)
-            now = time.perf_counter()
-            if min(now - g.last_real, idle_s()) >= BLIP_QUIET_S:
-                break
-            if now >= end:
-                raise Abort(EXIT_NEG, f"no {BLIP_QUIET_S:g} s gap in the maintainer's input within {wait_s:g} s: "
-                            "nothing pressed", kind="no_quiet_gap")
+            if quiet():
+                with self._keep_lock:                                   # the keeper stands still from here
+                    if quiet():                                         # checked again under the lock
+                        prev, cur = foreground(), (None if self.dry else self._cursor())   # 2.
+                        t0 = time.perf_counter()
+                        g.forgive()
+                        g.swallow(max_s)                                # 3. (D1)
+                        self._blip_prev = prev
+                        self.in_blip = True
+                        break
+            if time.perf_counter() >= end:
+                raise Abort(EXIT_NEG, f"no {BLIP_QUIET_S:g} s gap in the maintainer's input (with no button or "
+                            f"modifier held) within {wait_s:g} s: nothing pressed", kind="no_quiet_gap")
             self.stop.wait(0.05)
-        with self._keep_lock:                                           # the keeper stands still from here
-            prev, cur = foreground(), (None if self.dry else self._cursor())   # 2.
-            t0 = time.perf_counter()
-            g.forgive()
-            g.swallow(max_s)                                            # 3. (D1)
-            self.in_blip = True
         why = None
         try:
             try:
@@ -1655,11 +1764,12 @@ class Keys:
                     self._move_unchecked(cur)
                 except Abort:
                     pass
-            if not self.dry and prev and foreground() != prev:
-                take_focus(prev, timeout=BLIP_FOCUS_S)
-            g.unswallow()                                               # 9.
-            g.forgive()
-            self.in_blip = False
+            with self._keep_lock:
+                self._give_back(prev)                                   # checked: refused -> GRB behind, halt
+                g.unswallow()                                           # 9.
+                g.forgive()
+                self._blip_prev = None
+                self.in_blip = False
             self.note("blip", ms=round((time.perf_counter() - t0) * 1000), aborted=why,
                       swallowed=g.swallowed, back_to=None if self.dry else _brief(foreground()))
 
@@ -2656,6 +2766,11 @@ def path_check(path, refs, input="keys", background=False):
             sends -= {"wait", "phase"}
             if sends and st.get("focus") != "blip":
                 bad(f"step {sid}: in background mode a step that sends anything must be \"focus\": \"blip\"")
+    if background:                                   # a popup's dismissal would send outside a blip
+        for rule in path.get("popups", []):
+            if {o[0] for o in seq([rule.get("send", "")], input)} - {"wait", "phase"}:
+                bad(f"popup {rule.get('state')!r}: in background mode a popup can't be dismissed by sending (no "
+                    "blip); make it a stop screen")
     for g, members in groups.items():
         if g in known:
             bad(f"group {g!r} has the name of a state")
@@ -2832,7 +2947,8 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
         blip a touch aborted is tried again at the next gap in the maintainer's input (up to BLIP_TRIES)."""
         blip = step.get("focus") == "blip" and keys.background
         ready_tries, ready_wait = int(step.get("ready_tries", 1)), float(step.get("ready_wait_s", 2.0))
-        t = tally.setdefault(sid, {"not_ready": 0, "blip_aborted": 0})
+        t = tally.setdefault(sid, {"not_ready": 0, "blip_aborted": 0})      # totals over the step's attempts
+        nr = ab = 0                                                          # this attempt's own budget
         while True:
             try:
                 if blip:
@@ -2841,11 +2957,13 @@ def run_path(path, refs, grab, keys, out_dir=None, poll_s=0.4, log=None, alive=N
                     keys.run(ops)
                 return
             except Abort as e:
-                if e.kind == "not_ready" and t["not_ready"] + 1 < ready_tries:
+                if e.kind == "not_ready" and nr + 1 < ready_tries:
+                    nr += 1
                     t["not_ready"] += 1
                     keys.sleep(ready_wait * 1000)
                     continue
-                if e.kind == "blip_aborted" and t["blip_aborted"] + 1 < BLIP_TRIES:
+                if e.kind == "blip_aborted" and ab + 1 < BLIP_TRIES:
+                    ab += 1
                     t["blip_aborted"] += 1
                     t.setdefault("trips", []).append({k: e.extra.get(k) for k in ("why", "real") if e.extra.get(k)})
                     continue
@@ -4135,8 +4253,11 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     def _take(h, timeout=1.5):
         fg_now["w"] = h
         return True
-    saved = {k: globals()[k] for k in ("foreground", "take_focus", "idle_s")}
-    globals().update(foreground=_fg, take_focus=_take, idle_s=lambda: 10.0)
+    stubs = {"foreground": _fg, "take_focus": _take, "idle_s": lambda: 10.0, "_window_ok": lambda h: h in (111, 600),
+             "_iconic": lambda h: False, "_is_shell": lambda h: False, "_buttons_held": lambda: False,
+             "_push_bottom": lambda h: None}
+    saved = {k: globals()[k] for k in stubs}
+    globals().update(stubs)
     try:
         bk, seen_in = _BlipKeys(), {}
 
@@ -4187,6 +4308,90 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        and outlast == ("blip_aborted", "deadline_blip") and refused == ["internal", None]
        and keeper_res == (True, None, True, True),
        happy=happy, touched=touched, outlast=outlast, refused=refused, keeper=keeper_res)
+
+    # the second reader's fixes (2026-12-04): the up of a held-back down; the keeper's memory, minimised and
+    # shell windows; the watchdog and a refused give-back; a held button
+    gh = Guard(mouse=False)                        # not started: _hold is the hooks' decision, pure logic
+    holds = [gh._hold(True, ("k", 0x2E), True), gh._hold(False, ("k", 0x2E), False),   # Del in a blip; its up after
+             gh._hold(False, ("k", 0x41), False),                                        # an unrelated up
+             gh._hold(True, ("m", "L"), True), gh._hold(False, ("m", "L"), True),       # a later down that passes...
+             gh._hold(False, ("m", "L"), False)]                                         # ...clears the mark
+    ok("swallow mode: the up of a down it held back is held back too, even after the swallow window; unrelated ups "
+       "pass; a later down that passes clears the mark", holds == [True, True, False, True, False, False],
+       holds=holds)
+    fgw, iconic, shell, pushed, held = {"w": 111}, set(), set(), [], {"b": False}
+
+    def _take2(h, timeout=1.5):
+        fgw["w"] = h
+        return True
+    stubs2 = {"foreground": lambda: fgw["w"], "take_focus": _take2, "idle_s": lambda: 10.0,
+              "_window_ok": lambda h: h in (111, 333), "_iconic": lambda h: h in iconic,
+              "_is_shell": lambda h: h in shell, "_buttons_held": lambda: held["b"], "_push_bottom": pushed.append}
+    saved2 = {k: globals()[k] for k in stubs2}
+    globals().update(stubs2)
+    try:
+        kk = _BlipKeys()
+        kk.keep_from = {222}
+
+        def tick():
+            kk._keep_seen = kk._keep_last = 0.0
+            kk._keep_focus()
+        tick()                                                   # their window: 111
+        kk.guard.last_switch, fgw["w"] = time.perf_counter(), 222
+        tick()
+        a1 = (fgw["w"], kk._chosen)                              # they clicked GRB: left there
+        kk.guard.last_switch = 0.0
+        tick()
+        a2 = fgw["w"]                                            # a while later: still their choice
+        fgw["w"] = 111
+        tick()
+        a3 = kk._chosen                                          # they left GRB: forgotten
+        fgw["w"] = 222
+        tick()
+        a4 = fgw["w"]                                            # GRB came up by itself: sent back
+        shell.add(333)
+        fgw["w"] = 333
+        tick()
+        a5 = kk._fg_mine                                         # the taskbar is never "theirs"
+        iconic.add(111)
+        fgw["w"], kk._chosen = 222, False
+        tick()
+        a6 = (fgw["w"], kk._chosen)                              # theirs minimised: never restored
+        iconic.clear()
+        kk._chosen = False
+        kk._blip_prev, kk.in_blip, kk.guard.swallow_until, fgw["w"] = 111, True, 0.0, 222
+        kk._keep_seen = 0.0
+        kk._keep_focus()
+        a7 = (fgw["w"], kk._halt and kk._halt[2])                # a blip past its swallow window: halted, given back
+        kk.in_blip, kk._blip_prev = False, None
+        k2 = _BlipKeys()
+        fgw["w"] = 222
+        a8 = (k2._give_back(999), pushed[-1:] == [222], k2._halt and k2._halt[2])   # refused: GRB behind, halted
+        held["b"] = True
+        fgw["w"] = 111
+        try:
+            _BlipKeys().blip(lambda: None, wait_s=0.2)
+            a9 = None
+        except Abort as e:
+            a9 = e.kind                                          # a button held: no blip
+        held["b"] = False
+    finally:
+        globals().update(saved2)
+    ok("the focus keeper remembers that they chose GRB until they leave it, sends a GRB that came up by itself "
+       "back, never adopts the taskbar, never restores a minimised window; the watchdog halts and gives the front "
+       "back when a blip outlasts its swallow window; a refused give-back pushes GRB behind and halts; a held "
+       "button or modifier keeps a blip from starting",
+       a1 == (222, True) and a2 == 222 and a3 is False and a4 == 111 and a5 == 111 and a6 == (222, True)
+       and a7 == (111, "blip_overrun") and a8 == (False, True, "give_back_failed") and a9 == "no_quiet_gap",
+       cases=[a1, a2, a3, a4, a5, a6, a7, a8, a9])
+
+    try:                                           # a popup dismissed by a press would send outside a blip
+        path_check({"steps": [{"id": "w", "expect": ["title"], "send": "wait:10", "until": ["menu"]}],
+                    "popups": [{"state": "menu", "send": "pad:B:100"}]}, refs, "pad", background=True)
+        popup_refused = False
+    except Abort as e:
+        popup_refused = e.kind == "usage"
+    ok("background: a path whose popup is dismissed by a press is refused", popup_refused)
 
     class _GateKeys(Keys):                         # the gate only; with background, the blip stood in for
         n, calls = 0, 0
@@ -5343,7 +5548,7 @@ def _never_stick(focus_child):
                         time.sleep(0.2)
                         raise RuntimeError("boom inside the blip")
                     try:
-                        k.blip(_boom, wait_s=20.0)
+                        k.blip(_boom, wait_s=20.0, cursor_back=False)   # a keyboard-only guard: leave the pointer
                     except RuntimeError:
                         pass
                     after = g.swallowing()

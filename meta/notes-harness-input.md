@@ -2164,6 +2164,56 @@ reach the window again:
 They need a real desktop: `--selftest` without `--no-window`, in a granted window, with the maintainer's
 keys held back for under 3 s each. Then W3, W4 and W6 live.
 
+**The second reader's review of `687b6c2`, and the fixes.**
+
+It confirmed that swallow mode can't stick:
+- the deadline is checked per event inside the hook;
+- process death removes the hooks;
+- a stalled hook times out and passes the event;
+- `unswallow` sits in the `finally`;
+- no injected down goes out between blips;
+- Delete is unreachable;
+- clicks can't land outside GRB.
+
+Four should-fix findings, all fixed:
+1. **The focus keeper fought the maintainer.** "Chosen" lasted only 1 s after a click or Alt/Tab/Win.
+   Releasing Alt late counted as nothing. Minimising their window brought GRB up, and the keeper then
+   restored the window they had just minimised. `_fg_mine` could be the taskbar or the Alt-Tab switcher.
+   - **Now:** a choice (a click, Alt or Win down **or up**, Tab down within 1 s before GRB came up) is
+     remembered until the front leaves GRB, and blips wait meanwhile.
+   - A minimised (or gone) window is never given the front back: GRB is left in front.
+   - Shell windows (`SHELL_CLASSES`) are never "theirs".
+2. **The give-back had no deadline or fallback.** A main thread late past 3 s would leave GRB holding the
+   keyboard after the swallow window ended. A refused `take_focus(prev)` went unnoticed.
+   - **Now:** a watchdog on the keeper thread (`_blip_watch`) halts the run (`blip_overrun`) and gives the
+     front back when a blip outlasts its swallow window.
+   - The give-back is checked (`_give_back`): refused, or `prev` minimised or gone, means GRB is pushed to
+     the bottom without activation (`SWP_NOACTIVATE`) and the run stops (`give_back_failed`).
+3. **A blip could start with a mouse button held** (a held button sends no events, so the gap passed
+   mid-drag). **Now** a blip needs every mouse button and modifier up (`GetAsyncKeyState`: L, R, M, X1,
+   X2, Shift, Ctrl, Alt, Win).
+4. **A held-back down's up still passed:** a lone left-up at the card, a lone Del-up, would reach GRB.
+   - **Now** (`Guard._hold`) the up of a down that swallow mode held back is held back too, even after
+     the window.
+   - A later down of the same key or button that passes clears the mark.
+   - It can't stick: the system never saw that down.
+
+The nits, also fixed:
+- the quiet gap is re-checked under the keeper's lock before the blip starts;
+- `path_check(background=True)` refuses a popup dismissed by a press;
+- the never-stick blip case leaves the pointer alone;
+- each step attempt has its own `not_ready` and blip budget (the tally keeps the totals).
+
+> **Verified (offline):**
+> - **Selftest 44 passed, 1 skipped**, new:
+>   - the up of a held-back down held back, unrelated ups passing, the mark cleared;
+>   - the keeper's memory of a choice, the self-raised GRB sent back, the taskbar never adopted, a
+>     minimised window never restored;
+>   - the watchdog's halt and give-back; a refused give-back pushing GRB behind; a held button blocking a
+>     blip;
+>   - a popup with a press refused in background mode.
+> - Record replay: 14 of 14. S1a's replay: 7 of 7.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's
