@@ -10396,3 +10396,43 @@ didn't crouch.
   `await-game` that never clicks Connect, a path v2 through character select, and the chain
   `prepare`, `kilt-motion`, `quit`, each with its smallest live window, then an interface for the
   orchestrator.
+
+**Then (offline): M2 and M3 built, toward the unattended run** (notes §3.3). The maintainer and the
+hub approved Connect as watch-only and a gated click at character select.
+- **`await-game`:** from a Steam launch until GRB's main window is up. Read-only, and it never clicks
+  Connect. A Connect screen other than its launch splash stops it, and so does Connect stuck up.
+- **Path v2,** `tools/paths/launch-to-world-pad.json`: pad A at the title, then one gated mouse click
+  on the character card, then the world. A pad path now waits 3 s after the plug.
+- **VERIFIED (offline):**
+  - Reference screens now carry their scale. `classify()` decimates a larger live frame first. S1a's
+    word-sized regions had read 0.27 on the record's half-size frames.
+  - A real bug in `compare()` is fixed: a region flat on one side only matched on its level, and a
+    black boot frame read "connecting".
+  - The new screen set reads the record's launch end to end, and S1a's full-size shots across the
+    scale.
+  - `await-game`: 6 selftest cases, and the record's own timeline.
+  - Path v2: 9 of 9 cases on a fake GRB made of the record's frames, B never sent.
+  - Selftest 32 passed, 1 skipped.
+- **INFERRED, until M3a's window:** that pad A passes the title, that character select looks the same
+  to its label regions in pad mode, and that the click acts the same in pad mode.
+
+**Then (offline): a second reader's review of M2/M3, and the fixes** (notes §3.3). A read-only
+reviewer, given the code and the rules, found no way for `await-game` to send input or touch Connect,
+and no stop that leaves anything held.
+- **Its main finding:** the click was gated on the screen, not on where GRB's cursor is. If GRB
+  didn't follow the move, the button could have gone down on another menu item, or on the hover
+  popup's Delete character.
+- **The fix:** the click is now gated on `charselect_hover`, GRB's hover popup beside the card,
+  which GRB shows only while the pointer rests there. No popup, no click.
+- **Also fixed:**
+  - the window under the point must be GRB's right before the button goes down (`click_blocked`);
+  - `await-game` never hands over GRB while a Connect screen waits on a person;
+  - no sending step may expect `unknown`;
+  - the pad settle watches only the guard.
+- **VERIFIED (offline):**
+  - hover frames read 1.0 on the new state and plain character select 0.28–0.39;
+  - `replay_record.py` 10/10, including a GRB that never follows the pointer: no click, the run
+    stops;
+  - selftest 32 passed, 1 skipped; S1a's replay 7/7.
+- **INFERRED, until M3a:** that GRB follows our pointer after the pad was used, and shows the popup.
+  M3a's `hover-check` proves it without a click.

@@ -51,6 +51,8 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G` | from GRB's title to the world on the virtual pad (§3.1): A at the title, nothing after. Saves each screen it meets (`seen_NN_<state>.png`); stops at neutral, unplugged, on any screen it doesn't know. **Not run live** | GRB's main window up and in front; ViGEmBus |
 | `record --run-dir D --granted G [--log-input] [--max-s 600]` | watches a launch done by hand, to build a path from (§3.2). It sends nothing and takes no focus. While GRB's or Ubisoft Connect's window is in front, it saves their windows' frames at ~3 Hz, half size, unchanged ones skipped; with another app in front, nothing. It stops at the world (HUD minimap held 3 s), the stop file `D/STOP`, or `--max-s`. `--log-input` adds what was pressed in those windows, scoped and redacted (§3.2). **Not run live** | nothing; the maintainer at the machine |
+| `await-game --run-dir D --granted G [--max-s 300]` | from a Steam launch until GRB's main window is up (§3.3), read-only: it sends nothing, takes no focus, never clicks Ubisoft Connect. A Connect screen other than its launch splash held 30 s stops it (`connect_screen`), Connect up 120 s stops it (`connect_stuck`); GRB's main window (not its splash) held two looks is ready, with `pid` and `hwnd` in the JSON. **Not run live** | GRB launching; nothing in front |
+| `run --script tools/paths/launch-to-world-pad.json --input pad --pid P --take-focus --run-dir D --granted G` | from GRB's title to the world (§3.3): pad A at the title; at character select the pointer onto the card until GRB's hover popup shows, then one click gated on that popup and on GRB's window being under the point; nothing else. Screens from the 2026-12-04 record (`grb-launch-screens.json`). Replayed 10 of 10 on the record's frames (`tools/paths/replay_record.py`), a GRB that doesn't follow the pointer included (no click). `launch-to-charselect-pad.json` stops at character select instead, pressing nothing there (M3a). **Not run live** | GRB's main window (from `await-game`); ViGEmBus; Steam Input off for GRB |
 | `release --granted G` | key-ups for whatever a killed run left held down (every input command does this first, by itself) | nothing in front |
 | `find`, `capture`, `where`, `ref`, `hem` | read-only window query, frames, screen check, reference screens, the metric | `capture --during` needs `--granted` |
 | `--selftest [--no-window]` | the offline selftest; `--no-window` skips the window, focus, input and capture parts | none |
@@ -1376,10 +1378,11 @@ of recording):
 | 29.7 s | GRB's splash, 466×310 | the logo | none |
 | 45.3 s | GRB's main window, 1584×861 | white | none |
 | 49.7–70.7 s | GRB | the title | at 70.5 s a click on the prompt (0.516, 0.592), then Space |
-| 72–75 s | GRB | the connecting dialog over the title | none |
-| ~76–96 s | GRB | loading | none |
-| ~97–112 s | GRB | **character select:** the character card, two empty "NEW" slots, Store, Ubisoft Connect, Options, FAQ, Log out, Quit to desktop; news tiles on the right | at 110.9 s a click on the character model (no effect); **at 112.3 s a click on the card (0.209, 0.159)** |
-| 113.3–~129 s | GRB | loading | none |
+| 71.7–80.7 s | GRB | the connecting dialog over the dimmed title | none |
+| 81.0–82.0 s | GRB | **the title again**, with a toast "You are now online. You are connected to Ubisoft servers." It moves on by itself | none |
+| 82.3–89.3 s | GRB | loading, then a dark second | none |
+| 90.3–112.7 s | GRB | **character select:** the character card, two empty "NEW" slots, Store, Ubisoft Connect, Options, FAQ, Log out, Quit to desktop; news tiles on the right | at 110.9 s a click on the character model (no effect); **at 112.3 s a click on the card (0.209, 0.159)** |
+| 113.7–129.7 s | GRB | loading (from 126 s a fade the screens read as unknown) | none |
 | 130.1 s | GRB | the world (minimap) | — |
 
 > **Verified (from the record):**
@@ -1443,6 +1446,139 @@ object.
 
 Preconditions are GRB closed and Steam Input off for GRB. The orchestrator keeps the pid across
 steps. Every step unplugs its pad and lets go of everything on any exit.
+
+**M2 and M3, built offline (2026-12-04, after the window).** Both were approved as proposed: Connect
+is watch-only, and character select gets (i), the click, until a pad-mode capture shows the pad's
+focus.
+
+- **Reference screens now carry their scale.**
+  - **The problem:** S1a's set was made on full-size frames from regions as small as one word, and
+    the record saves half-size frames. So the record's title read 0.27, not over 0.85.
+  - **The fix:** a set keeps its `frame_size`. `classify()` decimates a frame about k times larger by
+    k before comparing (`to_ref_scale`, the same `Frame.downscale` that `record` uses), and
+    `ref_add()` does the same before adding.
+- **A real bug fixed in `compare()`.** A region flat on one side only (a black boot frame against the
+  connecting dialog's dark box) matched on its mean level alone: corr 1.0, and a boot frame read
+  "connecting". Now only two flat regions can match by level.
+- **New screen sets, rebuilt by `tools/paths/build_launch_screens.py` from the record:**
+  - `grb-launch-screens.json` has title, connecting and loading (S1a's regions), and **charselect**:
+    the static labels Ubisoft Connect, Options and Quit to desktop. No region covers the character
+    card, which shows the name. The world uses the minimap detector.
+  - `connect-screens.json` has Connect's launch splash: the title bar and GRB's logo, not the
+    changing "Synchronizing" line.
+- **`await-game` (M2)**, as specified above.
+- **Path v2 (M3):**
+  - `tools/paths/launch-to-world-pad.json`: A at the title, then the connecting dialog, loading,
+    **one click on the card at (0.209, 0.159)**, loading, the world.
+  - `tools/paths/launch-to-charselect-pad.json` (M3a): the same up to character select, then it
+    stops there with nothing pressed, keeping the screen in pad mode.
+  - A path step may say `"input": "mouse"`. It then takes only `click:`, `wait:` and `#phase`; every
+    other step of a pad path stays pad-only. The click's button-down goes past the screen gate like a
+    press, and it is a marked SendInput click.
+  - A pad path waits 3 s after the plug before its first step (`PAD_SETTLE_MS`).
+
+> **Verified (offline):**
+> - **The new set reads the record's launch end to end:** title, connecting, the title again,
+>   loading, character select, loading, the world.
+> - **It reads S1a's full-size shots correctly** through the decimation: title, connecting, loading,
+>   the world. That is a cross-scale check.
+> - **The Connect set** reads every splash frame (23.0–27.0 s) as the splash, and no GRB frame as
+>   it.
+> - **`await-game`'s selftest** (a fake desktop on a fake clock) covers six cases:
+>   - a launch;
+>   - a Connect screen that isn't the splash (`connect_screen`);
+>   - Connect stuck on its splash (`connect_stuck`);
+>   - a launcher window left open before the start, which is ignored;
+>   - nothing arriving (`did_not_arrive`);
+>   - GRB's splash alone, which is never handed over.
+> - **On the record's own window timeline** with its real Connect frames: a half-drawn Connect frame
+>   (unknown), the splash, "Connect gone", GRB's splash seen and not handed over, then ready on the
+>   main window.
+> - **`tools/paths/replay_record.py`** plays a fake GRB made of the record's frames through the real
+>   engine, paths and screens. It ran 9 cases of 9 before the review; after it, the 10 cases listed
+>   further down pass:
+>   - the happy path: one A, one click;
+>   - a lost A: A again from the title only;
+>   - a lost click: one more click from character select only;
+>   - dead clicks: two clicks, then a stop;
+>   - a start during loading or at character select: no A;
+>   - a start in the world: nothing sent;
+>   - an unknown screen in character select's place: a stop, nothing clicked;
+>   - M3a: A, then a stop at character select, nothing clicked.
+>
+>   B is never sent. The script takes ~3.5 min. Character select's frames 00201–00203 are left out:
+>   there the maintainer's cursor rested on a menu label, which made the labels read unknown, and a
+>   run moves the cursor straight to the card.
+> - **The selftest:** 32 passed, 1 skipped, including both shipped paths checked against their
+>   shipped screens and the mouse-step refusals. S1a's replay is still 7 of 7.
+> - **A flaky check, made fair.** `pad repeat` counted resends, and under load (GRB running, other
+>   sessions working) a 16 ms sleep stretched past 30 ms. It now checks that held states are resent
+>   at all and that an abort ends at neutral, with no exact counts.
+
+> **Inferred, until a live window:**
+> - that pad A passes the title (the record used a click and Space);
+> - that character select in pad mode keeps the three labels as they are (a focus highlight on one
+>   would make the step wait, then stop);
+> - that GRB follows our absolute pointer move and shows its hover popup after the pad was used. If
+>   not, the run stops before any click: M3a's `hover-check` proves it either way;
+> - that the click acts the same with GRB in pad mode. If GRB spends the first click switching back
+>   to mouse mode, the `select` step's one retry clicks again while the popup still shows;
+> - that `await-game` sees a live launch as it saw the record's.
+>
+> M3a is the window that answers the first three.
+
+**A second reader's review, and what changed (2026-12-04).** A read-only reviewer had the code and
+the rules, not our conclusions. It found no way for `await-game` to send input, take focus or
+touch Connect, and no stop that leaves a key, a button or the stick held. Its findings, most severe
+first:
+
+1. **The click was gated on the screen, not on where GRB's cursor is.** If GRB didn't follow the
+   absolute move, the button could go down wherever its cursor sat, on Log out, a news tile, or the
+   hover popup's Delete character, and the gate (three menu labels) would still pass.
+   - **Now:** GRB shows its hover popup (Select, Delete character) only while the pointer rests on
+     the card, so it is the proof. A new state, `charselect_hover`, is the three labels plus the
+     popup's two rows. It never covers the popup's header, which shows the name. Hover frames read
+     1.0 on it and plain character select 0.28–0.39, and it refines `charselect`.
+   - The path points at the card already during the loading before character select, with
+     `point:fx,fy` (a marked pointer move, no button). At character select it points again and waits
+     for the popup. The click is a step of its own, `select`, whose gate requires `charselect_hover`
+     right before the button goes down.
+   - No popup, no click: the run stops.
+2. **`click_at` didn't check what was under the point.** A topmost toast or another app's popup
+   over the card would have taken the click.
+   - **Now:** right before the button goes down, `WindowFromPoint`, then its root, must be GRB's
+     window, or the run stops `click_blocked` with nothing clicked.
+3. **`await-game` could call GRB ready while a Connect sign-in sat beside it.**
+   - **Now:** nothing is ready while a new Connect window shows anything but its splash. That case
+     ends `connect_screen` instead (a selftest case).
+4. **`path_check` let a step that sends something expect `unknown`.**
+   - **Now:** refused, so every press and click is gated on a screen the step knows (selftest).
+5. **The 3 s pad settle stopped on a briefly hung window,** and the main window is still white just
+   after `await-game` hands it over.
+   - **Now:** the settle watches only the guard (a halt, a takeover). Waits inside a step's `send`
+     still need the window responsive and in front, since they sit between presses.
+6. **A light dimming overlay could still read as character select.** The click needs the hover
+   popup now, which a modal overlay would cover.
+
+The minor ones: `pad repeat` again checks that the stick segments are resent, without exact counts.
+A pointer resting on a menu label at character select is moved onto the card during loading.
+
+M3a's path (`launch-to-charselect-pad.json`) now ends with a `hover-check` step: after the pad-mode
+frames, it points at the card until the popup shows, and clicks nothing. That proves live, safely,
+that GRB follows the pointer.
+
+> **Verified (offline, after the review):**
+> - **Selftest:** 32 passed, 1 skipped. It covers a Connect sign-in beside GRB's window, `unknown`
+>   refused in a sending step, `point:` parsed and range-checked, and the shipped paths against the
+>   rebuilt screens.
+> - **`replay_record.py`** now moves a fake pointer: the hover frames show only while it is on the
+>   card. 10 of 10 pass (~4 min). S1a's replay is still 7 of 7. New cases:
+>   - `no_hover`: GRB doesn't follow the pointer. **No click at all**, and the run stops.
+>   - `pointer_elsewhere`: a start at character select with the pointer off the card. It moves, the
+>     popup shows, then one click.
+>   - M3a: it ends at the popup with no click.
+> - The window-under-point check needs a real desktop, so it rests on code reading and the live
+>   window.
 
 **Not covered yet:**
 - **Night.** `prepare` flags night, and `--need-day` stops on it. Setting the time of day would mean

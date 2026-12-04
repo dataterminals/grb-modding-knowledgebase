@@ -1,0 +1,130 @@
+{
+ "name": "launch-to-world-pad",
+ "about": "From GRB's main window (handed over by `await-game`) to the operator in the world: run --script tools/paths/launch-to-world-pad.json --input pad --take-focus. The pad presses A at the title. At character select one mouse click on the character card loads the character, and only once GRB's hover popup shows the pointer is on the card (charselect_hover): the click is gated on that, and on the window under the point being GRB's. Every screen is from the 2026-12-04 04:28 record of a launch by hand (notes §3.3); the pad-mode look of the title and character select is unseen until a live window. Any other screen times its step out and the run stops: pad neutral and unplugged, the frame saved.",
+ "refs": "grb-launch-screens.json",
+ "screens": {
+  "title": "'Press [key] to start' under the logo. Matched on the words, not the key glyph (it changes with the device) or the account name at the top left. It comes back for a few seconds after the connecting dialog, with 'You are now online', and moves on by itself: nothing is pressed then.",
+  "connecting": "the CONNECTING dialog over the dimmed title (~10 s in the record). Nothing pressed: on the pad, B would most likely cancel it.",
+  "loading": "a hint panel ending in 'NNN/NNN < > BROWSE HINTS'. Twice: before character select and after it.",
+  "charselect": "character select: the character card, empty NEW slots, Store, Ubisoft Connect, Options, FAQ, Log out, Quit to desktop; news tiles on the right. Matched on the static labels, never on the card (it shows the character's name). One click on the card (0.209, 0.159 of the window) loads the character. A popup beside the card (Select, Delete character) appears while the pointer rests on the card.",
+  "world": "the in-world HUD minimap (the minimap detector).",
+  "anything else": "an unknown screen: terms after a patch, a news or rewards card, a lost connection, the Ubisoft overlay. The step waiting there times out and the run stops.",
+  "charselect_hover": "character select with that popup showing: the pointer is on the card. Matched on the labels plus the popup's SELECT / DELETE CHARACTER rows, never its header (the name). The click is gated on this screen."
+ },
+ "steps": [
+  {
+   "id": "pass-title",
+   "expect": [
+    "title"
+   ],
+   "settle_s": 180,
+   "send": "wait:1000 pad:A:150",
+   "until": [
+    "connecting",
+    "loading",
+    "charsel",
+    "world"
+   ],
+   "timeout_s": 30,
+   "retries": 2,
+   "note": "settle_s 180 covers the white window and the boot screens before the title (record: title from +3.5 s after the main window). That pad A passes the title is inferred (the record used a click and Space). A retry presses A again only while the title is still showing"
+  },
+  {
+   "id": "connect",
+   "expect": [
+    "connecting"
+   ],
+   "send": "wait:500",
+   "until": [
+    "loading",
+    "charsel",
+    "world"
+   ],
+   "timeout_s": 120,
+   "note": "no key, never B. The title comes back for ~2 s with 'You are now online' and moves on by itself (record 81-82 s): the step just waits through it"
+  },
+  {
+   "id": "load",
+   "expect": [
+    "loading"
+   ],
+   "send": "point:0.209,0.159 wait:1000",
+   "until": [
+    "charsel",
+    "world"
+   ],
+   "timeout_s": 300,
+   "stable": 2,
+   "note": "no key. The pointer goes to the character card while GRB loads, so character select comes up with it there (a pointer resting on a menu label would hide the labels). Record: loading 82-89 s, a dark second, character select from 90 s",
+   "input": "mouse"
+  },
+  {
+   "id": "character",
+   "expect": [
+    "charsel"
+   ],
+   "input": "mouse",
+   "send": "wait:1000 point:0.2,0.15 wait:150 point:0.209,0.159",
+   "until": [
+    "charselect_hover",
+    "loading",
+    "world"
+   ],
+   "timeout_s": 10,
+   "retries": 1,
+   "stable": 2,
+   "note": "the pointer onto the card again (off and back, so GRB sees it move); GRB's hover popup proves it is there. No popup: no click, the run stops. loading and the world are here so a run that finds GRB already past character select skips this step; it only points, the click is the next step's"
+  },
+  {
+   "id": "select",
+   "expect": [
+    "charselect_hover"
+   ],
+   "input": "mouse",
+   "send": "click:0.209,0.159",
+   "until": [
+    "loading",
+    "world"
+   ],
+   "timeout_s": 30,
+   "retries": 1,
+   "stable": 2,
+   "note": "one click on the card, gated right before the button goes down on the popup still showing and on GRB's window being under the point. Record: the click at 112.3 s, loading by 113.7 s. A retry clicks again only while the popup still shows"
+  },
+  {
+   "id": "load-world",
+   "expect": [
+    "loading"
+   ],
+   "send": "wait:1000",
+   "until": [
+    "world"
+   ],
+   "timeout_s": 300,
+   "stable": 3,
+   "note": "no key. Record: loading 113.7-125.7 s, a fade, the world at 130 s. stable 3 keeps a fade from counting as arrival"
+  },
+  {
+   "id": "settle",
+   "expect": [
+    "world"
+   ],
+   "send": "wait:2000",
+   "until": [
+    "world"
+   ],
+   "timeout_s": 15,
+   "stable": 3,
+   "note": "no key: the world stays the world for 2 s more, so a card that shows up just after the load stops the run here, not in the next script"
+  }
+ ],
+ "groups": {
+  "charsel": [
+   "charselect",
+   "charselect_hover"
+  ]
+ },
+ "refines": {
+  "charselect_hover": "charselect"
+ }
+}

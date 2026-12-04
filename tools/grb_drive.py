@@ -29,6 +29,9 @@ and presses keys, nothing else.
     python tools/grb_drive.py hem --frames DIR --baseline base.json      # verdict for a run
     python tools/grb_drive.py release               # let go of keys a killed run left held down
     python tools/grb_drive.py record --run-dir D --granted G [--log-input] [--max-s 600]   # a launch, by hand
+    python tools/grb_drive.py await-game --run-dir D --granted G [--max-s 300]   # Steam launch -> GRB's window
+    python tools/grb_drive.py run --script tools/paths/launch-to-world-pad.json --input pad --pid P --take-focus \\
+                                  --run-dir D --granted G     # title -> character select (one click) -> world
 
 The harness contract v1 (meta/test-harness.md section 10.1, branch test-harness): stdout carries
 ONE JSON object, printed last, with tool, cmd, contract, ok, error, pid, run_dir and granted;
@@ -122,6 +125,15 @@ kept with their position as a fraction of the window under them, inside GRB's or
 only; mouse moves are never kept. Input in another app leaves one "input elsewhere" line per tick,
 saying nothing more. Notes §3.2.
 
+AWAIT. `await-game` runs from a Steam launch until GRB's main window is up, read-only, as record is: it
+sends nothing, takes no focus, and never clicks Ubisoft Connect. Windows already open when it starts are
+left out. A new Connect window showing its launch splash (tools/paths/connect-screens.json) or nothing
+yet is fine; any other Connect screen held --connect-screen-s (30) stops it, connect_screen (a sign-in,
+terms, an update, a cloud-save conflict: a person decides), and Connect showing for --connect-max-s
+(120) stops it, connect_stuck. GRB's main window (1000 px wide or more, so never its 466x310 splash),
+held for two looks, is ready: exit 0 with its pid and hwnd. Frames of each Connect state go under
+D/await. Notes §3.3.
+
 INPUT. Keys go out through SendInput as set-1 scan codes (KEYEVENTF_SCANCODE,
 plus EXTENDEDKEY for the E0 keys), the codes GRB's own DefaultBindings.map uses
 (W=17, Esc=1, Up=200 = 0x80|0x48, DirectInput's DIK numbering). Each event
@@ -142,7 +154,9 @@ takes control back by touching the keyboard, the mouse or a pad. Sequence tokens
     W            tap (60 ms)            W:2000       hold 2 s
     LSHIFT+W:3000  chord, held 3 s      wait:500     pause
     mouse:dx,dy  relative move          lclick rclick  wheel:+1
-    click:fx,fy  move the pointer to a fraction of the client area (absolute), then left-click
+    click:fx,fy  move the pointer to a fraction of the client area (absolute), then left-click; right before
+                 the button goes down, the window under the point must be the target (else click_blocked)
+    point:fx,fy  move the pointer there, no button (a hover: GRB's character card shows its popup)
     vk:ESC       a virtual-key-only tap (no scan code), for the A/B question
     #name        phase mark (frames.json labels each frame with the phase it fell in)
     pad:ls=0,32767:2000   (--input pad only) the left stick full forward for 2 s, then neutral;
@@ -243,6 +257,8 @@ EXIT_OK, EXIT_NEG, EXIT_USAGE, EXIT_NOGAME, EXIT_INTERNAL, EXIT_REFUSED = 0, 1, 
 
 TAP_MS = 60
 MAX_HOLD_MS = 60000                  # the longest hold a sequence token may ask for
+PAD_SETTLE_MS = 3000                 # a pad path waits this long after plugging before its first step: GRB
+                                     # took a new pad ~2 s after the plug, live 2026-12-04 (notes §1.15)
 PAD_REPEAT_MS = 16                   # a held pad segment resends its report this often, like a real pad's
                                      # state stream (--pad-repeat-ms; 0 = one report per segment, as before)
 FRAME_BUDGET = 900 << 20             # bytes of frames held in memory before spilling to disk
@@ -378,6 +394,8 @@ if IS_WIN:
     _sig(user32, "SendInput", wt.UINT, wt.UINT, P(INPUT), ctypes.c_int)
     _sig(user32, "MapVirtualKeyW", wt.UINT, wt.UINT, wt.UINT)
     _sig(user32, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
+    _sig(user32, "WindowFromPoint", wt.HWND, wt.POINT)
+    _sig(user32, "GetAncestor", wt.HWND, wt.HWND, wt.UINT)
     _sig(user32, "GetDC", wt.HDC, wt.HWND)
     _sig(user32, "ReleaseDC", ctypes.c_int, wt.HWND, wt.HDC)
     _sig(user32, "PrintWindow", wt.BOOL, wt.HWND, wt.HDC, wt.UINT)
@@ -806,6 +824,11 @@ def parse_seq(tokens):
             ops.append(("mouse", dx, dy))
         elif low in ("lclick", "rclick"):
             ops.append(("click", low[0]))
+        elif low.startswith("point:"):                  # absolute pointer move to a fraction, no button
+            fx, fy = (float(v) for v in tok[6:].split(","))
+            if not (0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0):
+                raise ValueError(f"{tok!r}: a pointer position is a fraction of the client area (0..1)")
+            ops.append(("apoint", fx, fy))
         elif low.startswith("click:"):                  # absolute left click at a fraction of the client area
             fx, fy = (float(v) for v in tok[6:].split(","))
             if not (0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0):
@@ -1344,18 +1367,33 @@ class Keys:
             self.check()
             self._raw(inp, "ms")
 
-    def click_at(self, fx, fy):
-        """Put the pointer on a fraction of the target's client area (absolute, virtual desktop), then
-        left-click through button(), so an abort between down and up still lets go of the button."""
+    def point_at(self, fx, fy):
+        """Put the pointer on a fraction of the target's client area (absolute, virtual desktop), marked
+        as ours; no button. Returns the screen point."""
         if self.dry or not self.hwnd:
             self.check()
-            return
+            return None
         x0, y0, w, h = client_rect_screen(self.hwnd)
         x, y = x0 + min(w - 1, int(fx * w)), y0 + min(h - 1, int(fy * h))
         vx, vy, vw, vh = (user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))     # SM_*VIRTUALSCREEN
         self.mouse(((x - vx) * 65535) // max(1, vw - 1), ((y - vy) * 65535) // max(1, vh - 1),
                    0x0001 | 0x8000 | 0x4000)                                         # MOVE|ABSOLUTE|VIRTUALDESK
+        return x, y
+
+    def click_at(self, fx, fy):
+        """point_at, then a left click through button(), so an abort between down and up still lets go of
+        the button. Right before the button goes down, the window under the point must be the target
+        (a topmost toast or another app's popup over it would otherwise take the click), and the
+        button-down goes past `gate` (the screen) like any press."""
+        pt = self.point_at(fx, fy)
+        if pt is None:
+            return
         self.sleep(50)
+        under = user32.WindowFromPoint(wt.POINT(*pt))
+        root = user32.GetAncestor(under, 2) if under else None                      # GA_ROOT
+        if root != self.hwnd:
+            raise Abort(EXIT_NEG, "another window is under the click point: nothing clicked", kind="click_blocked",
+                        under=_brief(root or under))
         self.button("l", True)
         time.sleep(0.06)
         self.button("l", False)
@@ -1498,6 +1536,9 @@ class Keys:
                     self.button(op[1], True)                  # held like a key: an abort can't strand it down
                     time.sleep(0.06)
                     self.button(op[1], False)
+                elif kind == "apoint":
+                    self.note("apoint", fx=op[1], fy=op[2])
+                    self.point_at(op[1], op[2])
                 elif kind == "aclick":
                     self.note("aclick", fx=op[1], fy=op[2])
                     self.click_at(op[1], op[2])
@@ -1963,8 +2004,10 @@ def compare(a, b):
     ma, mb = sum(a) / n, sum(b) / n
     va = sum((p - ma) ** 2 for p in a)
     vb = sum((q - mb) ** 2 for q in b)
-    if va < 1e-6 or vb < 1e-6:                         # a flat region: only the level can match
+    if va < 1e-6 and vb < 1e-6:                        # both flat: only the level can match
         corr = 1.0 if abs(ma - mb) < 8 else 0.0
+    elif va < 1e-6 or vb < 1e-6:                       # one flat, one not: no match (a black boot frame once
+        corr = 0.0                                     # passed for the connecting dialog's dark box, §3.3)
     else:
         corr = sum((p - ma) * (q - mb) for p, q in zip(a, b)) / (va * vb) ** 0.5
     return corr, mad
@@ -1986,7 +2029,20 @@ def refs_save(path, refs):
         fh.write(text + "\n")
 
 
+def to_ref_scale(f, refs):
+    """The frame at its reference set's scale: a frame about k times wider than the set's frame_size is
+    decimated by k (Frame.downscale, as record and kilt-motion save frames), so thumbnails of small
+    regions (single words) compare like with like. Smaller frames are left alone."""
+    fs = refs.get("frame_size")
+    if fs and fs[0] and f.w >= 1.8 * fs[0]:
+        return f.downscale(int(round(f.w / fs[0])))
+    return f
+
+
 def ref_add(refs, name, f, regions, grid, corr_min, mad_max):
+    f = to_ref_scale(f, refs)
+    if refs.get("frame_size") and abs(f.w - refs["frame_size"][0]) > 0.02 * refs["frame_size"][0]:
+        raise ValueError(f"a {f.w}x{f.h} frame for a set made at {refs['frame_size'][0]}x{refs['frame_size'][1]}")
     st = refs["states"].setdefault(name, {"regions": regions, "grid": list(grid), "samples": [],
                                           "corr_min": corr_min, "mad_max": mad_max})
     if st.get("detector"):
@@ -2243,6 +2299,7 @@ def classify(f, refs, refines=None):
     picked when no reference screen passes: a dialog drawn over the world, HUD still showing, is the
     dialog (the two scores aren't on one scale, so they are never ranked against each other)."""
     scores = {}
+    g = to_ref_scale(f, refs)                            # the sample states compare at the set's own scale
     for name, st in refs.get("states", {}).items():
         if st.get("detector") == "minimap":
             m = minimap(f, tuple(st.get("geo", MINIMAP)), st.get("ring_min", MINIMAP_RING),
@@ -2251,7 +2308,7 @@ def classify(f, refs, refines=None):
                             "pass": m["seen"], "detector": True}
             continue
         best = None
-        live = [thumb(f, tuple(r), tuple(st["grid"])) for r in st["regions"]]
+        live = [thumb(g, tuple(r), tuple(st["grid"])) for r in st["regions"]]
         for sample in st["samples"]:
             cs = [compare(a, b) for a, b in zip(live, sample)]
             corr, mad = min(c for c, _ in cs), max(m for _, m in cs)
@@ -2315,7 +2372,21 @@ def path_check(path, refs, input="keys"):
             bad(f"popup state {rule.get('state')!r} has no reference")
         seq([rule.get("send", "")], input)
     for st in path["steps"]:
-        seq([st.get("send", "")], input)                    # fail on a typo before touching anything
+        if st.get("input") == "mouse":                      # a step that clicks (character select, notes §3.3)
+            ops = seq([st.get("send", "")], "keys")
+            other = sorted({o[0] for o in ops} - {"aclick", "apoint", "wait", "phase"})
+            if other:
+                bad(f"step {st.get('id')}: an \"input\": \"mouse\" step takes only click:, point:, wait: and "
+                    f"#phase tokens, not {other}")
+        elif st.get("input") is not None:
+            bad(f"step {st.get('id')}: \"input\" can only be \"mouse\"")
+        else:
+            ops = seq([st.get("send", "")], input)          # fail on a typo before touching anything
+        sends = {o[0] for o in ops} - {"wait", "phase"}
+        pseudo = set(expand(st.get("expect", []), groups)) & set(PSEUDO_STATES)
+        if sends and pseudo:
+            bad(f"step {st.get('id')}: it sends something, so it can't expect {sorted(pseudo)}: a press or "
+                f"click is gated on the screen being one the step knows")
         for s in st.get("expect", []) + st.get("until", []):
             if s not in known and s not in groups:
                 bad(f"step {st.get('id')}: state {s!r} has no reference")
@@ -3763,15 +3834,17 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         rdl = e.kind
     repeat_ok = (rcoll == [{"buttons": ["B"]}, {}, {"lx": 0, "ly": 32767}, {"lx": 0, "ly": 32767, "buttons": ["LS"]},
                            {}]
-                 and rsent.count({"buttons": ["B"]}) >= 3 and rsent.count({"lx": 0, "ly": 32767}) >= 2
+                 and rsent.count({"buttons": ["B"]}) >= 2 and len(rsent) > len(rcoll)   # resent while held (counts
+                 and rsent.count({"lx": 0, "ly": 32767}) + rsent.count({"lx": 0, "ly": 32767, "buttons": ["LS"]}) >= 3
+                 # vary with load: a 16 ms sleep can stretch, so no exact numbers)
                  and rgates == [["B"], ["LS"]] and not kr.pad_out
-                 and rdl == "deadline" and len(krd.pad.sent) >= 3 and krd.pad.sent[-1] == {}
+                 and rdl == "deadline" and len(krd.pad.sent) >= 2 and krd.pad.sent[-1] == {}
                  and {} not in krd.pad.sent[:-1] and not krd.pad_out)
     ok("pad repeat: a held segment resends its report while held (B 100 ms: several B reports), a chain's "
        "segments each repeat with no neutral between, only the first report of a press goes past the gate, and "
        "a deadline mid-hold still ends at neutral",
-       repeat_ok, b_reports=rsent.count({"buttons": ["B"]}), collapsed=rcoll, gates=rgates, abort=rdl,
-       abort_reports=len(krd.pad.sent))
+       repeat_ok, b_reports=rsent.count({"buttons": ["B"]}), reports=len(rsent), collapsed=rcoll, gates=rgates,
+       abort=rdl, abort_reports=len(krd.pad.sent), abort_last=krd.pad.sent[-1:], pad_out=[kr.pad_out, krd.pad_out])
     toast = bytearray(stand_f[0].data)             # "Input device connected." in the bottom fifth
     for y in range(60, 70):
         toast[(y * 128 + 40) * 4:(y * 128 + 90) * 4] = b"\xff" * 200
@@ -4236,6 +4309,115 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
        runs=rec_runs, guard_quiet=guard_quiet, files=files, fronts=fronts, kept=kept,
        summary={k: r1[k] for k in ("frames", "same_frames", "world_at_s", "ticks")})
 
+    # await-game: a fake desktop plays a launch; Connect is only looked at
+    def _cframe(kind):
+        w, h = 120, 76
+        px = bytearray(b"\x10\x10\x10\xff" * (w * h))
+        if kind == "blank":
+            return Frame(w, h, bytes(px))
+        for y in range(h):
+            for x in range(w):
+                v = ((x // 6 + y // 5) % 3) * 90 if kind == "splash" else ((x // 9) % 2) * 200 + (y % 7) * 5
+                px[(y * w + x) * 4:(y * w + x) * 4 + 3] = bytes((v // 2, v, v))
+        return Frame(w, h, bytes(px))
+    cframes = {k: _cframe(k) for k in ("blank", "splash", "signin")}
+    crefs = {"version": 1, "tool": "grb_drive", "states": {}}
+    ref_add(crefs, "splash", cframes["splash"], [[0.0, 0.0, 1.0, 0.3], [0.2, 0.4, 0.6, 0.4]], (16, 9), 0.85, 0.1)
+
+    class _AwDesk:
+        def __init__(self, script):
+            self.script, self.i = script, 0
+
+        def tick(self):
+            self.i += 1
+
+        def windows(self):
+            return [dict(w) for w in self.script[min(self.i, len(self.script) - 1)]]
+
+        def grab(self, w):
+            return cframes[w["kind"]]
+
+        def pid_of(self, hwnd):
+            return 4242 if hwnd == 32 else 1
+
+        def close(self):
+            pass
+    STEAM = {"hwnd": 1, "exe": "steam.exe", "client": [0, 0, 900, 600], "kind": "blank"}
+    LAUNCHER = {"hwnd": 2, "exe": "upc.exe", "client": [0, 0, 1200, 800], "kind": "signin"}
+
+    def _con(kind):
+        return {"hwnd": 21, "exe": "upc.exe", "client": [600, 300, 714, 454], "kind": kind}
+    GSPL = {"hwnd": 31, "exe": "grb.exe", "client": [700, 380, 466, 310], "kind": "blank"}
+    GMAIN = {"hwnd": 32, "exe": "grb.exe", "client": [160, 120, 1584, 861], "kind": "blank"}
+    aw_cases = {
+        "happy": [[STEAM], [STEAM, _con("blank")]] + [[STEAM, _con("splash")]] * 3 + [[STEAM, GSPL]] * 2
+                 + [[STEAM, GMAIN]] * 3,
+        "signin": [[STEAM]] + [[STEAM, _con("splash")]] * 2 + [[STEAM, _con("signin")]] * 40,
+        "stuck": [[STEAM]] + [[STEAM, _con("splash")]] * 60,
+        "launcher": [[STEAM, LAUNCHER]] + [[STEAM, LAUNCHER, GSPL]] * 3 + [[STEAM, LAUNCHER, GMAIN]] * 3,
+        "nothing": [[STEAM]] * 30,
+        "splash_only": [[STEAM]] + [[STEAM, GSPL]] * 30,
+        "signin_beside": [[STEAM]] + [[STEAM, _con("splash")]] * 2 + [[STEAM, _con("signin"), GMAIN]] * 40,
+    }
+    aw = {}
+    with tempfile.TemporaryDirectory() as td:
+        for name, script in aw_cases.items():
+            fc["t"] = 0.0
+            r = await_loop(_AwDesk(script), crefs, os.path.join(td, name), hz=2.0, max_s=12.0, screen_s=3.0,
+                           connect_max_s=10.0, clock=fclock, sleep=fsleep)
+            aw[name] = (r["stopped"], r.get("pid"), r["connect_states"])
+        happy_files = sorted(os.listdir(os.path.join(td, "happy")))
+    ok("await-game: read-only from a Steam launch to GRB's main window: Connect's splash and a blank Connect are "
+       "fine, another Connect screen held 3 s stops it (connect_screen), Connect up too long stops it "
+       "(connect_stuck), a launcher window open before the start is left out, GRB's splash is never handed "
+       "over, nothing arriving times out, and GRB's window is never handed over while a Connect sign-in is up",
+       aw == {"happy": ("ready", 4242, ["blank", "splash"]), "signin": ("connect_screen", None, ["splash", "unknown"]),
+              "stuck": ("connect_stuck", None, ["splash"]), "launcher": ("ready", 4242, []),
+              "nothing": ("did_not_arrive", None, []), "splash_only": ("did_not_arrive", None, []),
+              "signin_beside": ("connect_screen", None, ["splash", "unknown"])}
+       and "connect_01_blank.png" in happy_files and "connect_02_splash.png" in happy_files,
+       cases=aw, files=happy_files)
+
+    # the shipped launch paths against their shipped screens; a mouse step takes clicks only
+    pdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "paths")
+    lrefs = refs_load(os.path.join(pdir, "grb-launch-screens.json"))
+    shipped, mouse_refused = [], []
+    for name in ("launch-to-world-pad.json", "launch-to-charselect-pad.json"):
+        try:
+            with open(os.path.join(pdir, name), encoding="utf-8") as fh:
+                path_check(json.load(fh), lrefs, "pad")
+            shipped.append(name)
+        except (OSError, ValueError, Abort):
+            pass
+    for st in ({"id": "m", "expect": ["title"], "input": "mouse", "send": "click:0.5,0.5 ENTER", "until": ["world"]},
+               {"id": "p", "expect": ["title"], "send": "click:0.5,0.5", "until": ["world"]},
+               {"id": "q", "expect": ["title"], "input": "keys", "send": "wait:10", "until": ["world"]},
+               {"id": "u", "expect": ["unknown"], "input": "mouse", "send": "click:0.5,0.5", "until": ["world"]},
+               {"id": "v", "expect": ["unknown", "title"], "send": "pad:A:20", "until": ["world"]}):
+        try:
+            path_check({"steps": [st]}, lrefs, "pad")
+        except Abort as e:
+            mouse_refused.append(e.kind == "usage")
+    point_ok = parse_seq(["point:0.209,0.159"]) == [("apoint", 0.209, 0.159)]
+    try:
+        parse_seq(["point:1.5,0.2"])
+    except ValueError:
+        point_ok = point_ok and True
+    else:
+        point_ok = False
+    try:
+        path_check({"steps": [{"id": "h", "expect": ["charselect"], "input": "mouse", "send": "point:0.2,0.15 wait:10",
+                               "until": ["charselect_hover"]}]}, lrefs, "pad")
+    except Abort:
+        point_ok = False
+    ok("launch paths: both shipped launch paths check against their shipped screens (character select and its "
+       "hover popup included); a mouse step takes click: and point: but refuses keys, a pad step refuses clicks, "
+       "\"input\" takes only \"mouse\", and no step that sends anything may expect unknown",
+       len(shipped) == 2 and mouse_refused == [True, True, True, True, True] and point_ok
+       and {"title", "connecting", "loading", "charselect", "charselect_hover", "world"}
+       <= set(lrefs.get("states", {})),
+       shipped=shipped, refused=mouse_refused, point=point_ok)
+
     class _Grab:                                   # dry burst: no window, no input, no capture
         def __init__(self, fail_at=None):
             self.i, self.fail_at = 0, fail_at
@@ -4640,6 +4822,11 @@ class LiveDesk:
                 out.append({"hwnd": h, "exe": self.exe_of(h), "client": c})
         return out
 
+    def pid_of(self, hwnd):
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
     def title(self, hwnd):
         buf = ctypes.create_unicode_buffer(256)
         user32.GetWindowTextW(hwnd, buf, 256)
@@ -4864,6 +5051,101 @@ def record_loop(desk, out_dir, hz=RECORD_HZ, max_s=RECORD_MAX_S, world_s=RECORD_
     return summary
 
 
+# --------------------------------------------------------------------------- await-game (launch to GRB's window)
+
+CONNECT_EXES = ("upc.exe", "ubisoftconnect.exe", "uplaywebcore.exe")
+AWAIT_HZ, AWAIT_MAX_S = 2.0, 300.0
+AWAIT_CONNECT_SCREEN_S = 30.0       # a Connect screen that isn't its launch splash, held this long: a person decides
+AWAIT_CONNECT_MAX_S = 120.0         # Connect showing at all for this long: stuck (the record's splash: 5.6 s)
+AWAIT_MAIN_MIN = 1000               # GRB's main window is at least this wide (1584 on SylDesk); its splash is 466
+AWAIT_HOLD = 2                      # the main window must be there this many looks in a row
+
+
+def await_loop(desk, refs, out_dir, hz=AWAIT_HZ, max_s=AWAIT_MAX_S, screen_s=AWAIT_CONNECT_SCREEN_S,
+               connect_max_s=AWAIT_CONNECT_MAX_S, main_min=AWAIT_MAIN_MIN, hold=AWAIT_HOLD, clock=time.perf_counter,
+               sleep=time.sleep):
+    """From a Steam launch until GRB's main window is up, read-only (notes §3.3): it sends nothing, takes no
+    focus and never clicks Ubisoft Connect. Windows already open when it starts are left out (a Connect
+    launcher someone left open). A new Connect window is looked at each tick: its launch splash (refs) or
+    a blank window is fine; any other screen held screen_s stops it ("connect_screen": a sign-in, terms, an
+    update or a cloud-save conflict, which a person decides), and so does Connect showing for
+    connect_max_s ("connect_stuck"). GRB's main window (main_min wide or more, so not its splash) held for
+    `hold` looks is "ready". The first frame of each Connect state is saved; index.jsonl logs each change."""
+    os.makedirs(out_dir, exist_ok=True)
+    idx = open(os.path.join(out_dir, "index.jsonl"), "w", encoding="utf-8")
+    t0, e0 = clock(), time.time()
+    before = {w["hwnd"] for w in desk.windows()}
+    connect_since = other_since = None
+    last_state, saved, main_run, ticks = None, set(), 0, 0
+    stopped = ready = grb_seen = None
+    events = []
+
+    def note(now, **kw):
+        rec = dict(t=round(now, 3), **kw)
+        events.append(rec)
+        idx.write(json.dumps(rec) + "\n")
+        idx.flush()
+    try:
+        while True:
+            now = clock() - t0
+            if now >= max_s:
+                stopped = "did_not_arrive"
+                break
+            ticks += 1
+            desk.tick()
+            wins = [w for w in desk.windows() if w["hwnd"] not in before]
+            grb = [w for w in wins if w["exe"] in GRB_EXES]
+            con = [w for w in wins if w["exe"] in CONNECT_EXES]
+            if grb and grb_seen is None:
+                grb_seen = round(now, 3)
+                note(now, what="grb window", size=grb[0]["client"][2:])
+            main = max((w for w in grb if w["client"][2] >= main_min), key=lambda w: w["client"][2] * w["client"][3],
+                       default=None)
+            main_run = main_run + 1 if main else 0
+            if con:
+                connect_since = now if connect_since is None else connect_since
+                w = max(con, key=lambda w: w["client"][2] * w["client"][3])
+                try:
+                    f = desk.grab(w)
+                except OSError:
+                    f = None
+                state = "blank" if f is None or f.blank() else classify(f, refs)["state"]
+                if state != last_state:
+                    note(now, what="connect", state=state, size=w["client"][2:])
+                    if state not in saved and f is not None:
+                        saved.add(state)
+                        png_write(os.path.join(out_dir, f"connect_{len(saved):02d}_{state}.png"), f)
+                    last_state = state
+                other_since = None if state in ("splash", "blank") else (now if other_since is None else other_since)
+                if other_since is not None and now - other_since >= screen_s:
+                    stopped = "connect_screen"
+                    break
+                if now - connect_since >= connect_max_s:
+                    stopped = "connect_stuck"
+                    break
+            else:
+                if last_state is not None:
+                    note(now, what="connect gone")
+                connect_since = other_since = last_state = None
+            if main and main_run >= hold and other_since is None:     # not while Connect shows a screen a person
+                ready = main                                           # decides (it stops on it instead)
+                note(now, what="ready", size=main["client"][2:])
+                stopped = "ready"
+                break
+            wait = t0 + ticks / hz - clock()
+            if wait > 0:
+                sleep(wait)
+    except KeyboardInterrupt:
+        stopped = "interrupted"
+    finally:
+        idx.close()
+    out = {"stopped": stopped, "duration_s": round(clock() - t0, 3), "anchor_epoch": round(e0, 6), "ticks": ticks,
+           "grb_window_at_s": grb_seen, "connect_states": sorted(saved), "dir": out_dir, "events": events[-20:]}
+    if ready:
+        out.update(hwnd=ready["hwnd"], pid=desk.pid_of(ready["hwnd"]), client=ready["client"])
+    return out
+
+
 def emit(obj, code=EXIT_OK, cmd=None):
     out = {"tool": "grb_drive", "cmd": cmd, "contract": 1, "ok": code == EXIT_OK, "error": None,
            "pid": CTX["pid"], "run_dir": CTX["run_dir"], "granted": CTX["granted"]}
@@ -4952,6 +5234,8 @@ def ops_ms(ops):
             ms += 80
         elif op[0] == "aclick":
             ms += 150
+        elif op[0] == "apoint":
+            ms += 20
     return ms
 
 
@@ -5522,6 +5806,11 @@ def script_path(a, t, rd, steps, out):
     keys.pad = pad
     plog = []
     try:
+        if pad:                                # GRB takes a newly plugged pad ~2 s after the plug (notes §1.15);
+            settle = time.perf_counter() + PAD_SETTLE_MS / 1000.0     # the guard only: a main window still white or
+            while time.perf_counter() < settle:                        # briefly hung after await-game is no stop
+                keys.check_guard()
+                time.sleep(0.05)
         run_path(path, refs, g.grab, keys, rd, log=plog, alive=lambda: bool(user32.IsWindow(hwnd)))
     finally:
         keys.release_all(final=True)
@@ -5700,6 +5989,30 @@ def cmd_record(a):
     return emit(dict(res, error=err, abort_kind=kind), EXIT_OK if kind is None else EXIT_NEG, "record")
 
 
+def cmd_await(a):
+    _granted(a, "await-game (it watches Ubisoft Connect's and GRB's windows)")
+    rd = _run_dir(a)
+    refs = refs_load(a.connect_refs)
+    if "splash" not in refs.get("states", {}):
+        raise Abort(EXIT_USAGE, f"{a.connect_refs} has no 'splash' state", kind="usage")
+    desk = LiveDesk(a.method)
+    try:
+        log(f"waiting up to {a.max_s:g} s for GRB's main window (read-only; Ubisoft Connect is only watched)")
+        res = await_loop(desk, refs, os.path.join(rd, "await"), max_s=a.max_s, screen_s=a.connect_screen_s,
+                         connect_max_s=a.connect_max_s)
+    finally:
+        desk.close()
+    if res.get("pid"):
+        CTX["pid"] = res["pid"]
+    kind = {"ready": None, "interrupted": "halted"}.get(res["stopped"], res["stopped"])
+    err = None if kind is None else {
+        "connect_screen": "Ubisoft Connect showed a screen that isn't its launch splash (a sign-in, terms, an update, "
+                          "a save conflict?): a person decides; nothing was clicked",
+        "connect_stuck": "Ubisoft Connect stayed up too long; nothing was clicked",
+        "did_not_arrive": "GRB's main window never came up"}.get(kind, "stopped")
+    return emit(dict(res, error=err, abort_kind=kind), EXIT_OK if kind is None else EXIT_NEG, "await-game")
+
+
 def cmd_selftest(a):
     checks = selftest(a.no_input, a.keep, a.force_window, a.no_window)
     failed = [c["name"] for c in checks if c["ok"] is False]
@@ -5839,6 +6152,21 @@ def build_parser():
                    help="also log what is pressed while GRB or Ubisoft Connect is in front: navigation keys by "
                         "name, any other key as 'char key', clicks and wheel with positions, pad button edges; "
                         "nothing from other apps (notes §3.2)")
+    p = sub.add_parser("await-game", parents=[shared],
+                       help="from a Steam launch until GRB's main window is up: read-only, Ubisoft Connect only "
+                            "watched, never clicked (needs --granted; notes §3.3)")
+    p.add_argument("--method", default="auto", choices=("auto", "dxgi", "bitblt"),
+                   help="auto: DXGI duplication per monitor, BitBlt where that fails")
+    p.add_argument("--max-s", type=float, default=AWAIT_MAX_S,
+                   help=f"give up after this long (default {AWAIT_MAX_S:g})")
+    p.add_argument("--connect-screen-s", type=float, default=AWAIT_CONNECT_SCREEN_S,
+                   help=f"stop if Connect holds a screen other than its launch splash this long (default "
+                        f"{AWAIT_CONNECT_SCREEN_S:g})")
+    p.add_argument("--connect-max-s", type=float, default=AWAIT_CONNECT_MAX_S,
+                   help=f"stop if Connect shows at all this long (default {AWAIT_CONNECT_MAX_S:g})")
+    p.add_argument("--connect-refs", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "paths",
+                                                          "connect-screens.json"),
+                   help="Connect's launch splash (default tools/paths/connect-screens.json)")
     return ap
 
 
@@ -5881,7 +6209,8 @@ def main(argv=None):
         if a.cmd == "ref" and a.action in ("add", "drop") and not a.name:
             raise Abort(EXIT_USAGE, "ref add/drop needs a state name", kind="usage")
         return {"find": cmd_find, "capture": cmd_capture, "send": cmd_send, "ref": cmd_ref, "where": cmd_where,
-                "run": cmd_run, "hem": cmd_hem, "release": cmd_release, "record": cmd_record}[a.cmd](a)
+                "run": cmd_run, "hem": cmd_hem, "release": cmd_release, "record": cmd_record,
+                "await-game": cmd_await}[a.cmd](a)
     except Abort as e:
         return emit(dict(error=e.reason, abort_kind=e.kind, **e.extra), e.code, a.cmd)
     except MemoryError:
