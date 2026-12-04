@@ -11,14 +11,16 @@ Live, GRB never shows that popup for our pointer (notes §3.3); here it stands i
 the card, which the path must still read as character select. 00201-00203 are left out (the maintainer's
 cursor rested on a menu label there, which the labels read as unknown). It advances one recorded frame per
 grab. The real run_path, path JSONs and reference screens are used; the timeouts are scaled down. A stand-in
-pad records every report; stand-ins for Keys.point_at and Keys.click_at move the fake pointer, and a click
-goes past the same gate a real click does. Cases:
+pad records every report; stand-ins for Keys.point_at, Keys.click_at and Keys.mouse move the fake pointer
+(nothing reaches the real desktop), and a click goes past the same gate a real click does. Cases:
 
   happy             A at the title, one click on the card at character select, the world
   a_lost            the first A is ignored: A again, from the title only
   busy              character select starts busy (its spinners, 00141-00151, for the first 12 grabs) and
                     ignores clicks meanwhile, as GRB did in M3b: a second click lands
   click_connecting  a click that lands shows the connecting dialog before loading (seen live at 08:05)
+  pad_mode          after pad A, GRB swallows the first click unless a relative mouse move woke its mouse
+                    mode first (inferred from M3b and the done run): the path's wiggle makes one click land
   click_lost        the first click is ignored: one more click, from character select only
   click_dead        clicks never land: four clicks, then the run stops (did_not_arrive)
   pointer_ignored   the pointer doesn't reach the card (GRB not following it): four clicks that land elsewhere,
@@ -56,7 +58,7 @@ BUSY, BUSY_GRABS = list(range(141, 152)), 12        # character select's first f
 
 class FakeGRB:
     def __init__(self, frames, start="boot", ignore_a=0, ignore_click=0, unknown_menu=False, follows=True,
-                 busy=False, connect_after_click=False):
+                 busy=False, connect_after_click=False, pad_mode=False):
         self.cache = frames
         self.seq = {n: [i for i in range(a, b + 1) if i not in SKIP] for n, a, b in SEGMENTS}
         self.seq["connecting2"] = self.seq["connecting"]
@@ -64,7 +66,11 @@ class FakeGRB:
         self.ignore_a, self.ignore_click, self.unknown_menu = ignore_a, ignore_click, unknown_menu
         self.follows, self.pointer = follows, None          # where GRB thinks the pointer is
         self.busy, self.connect_after_click, self.cs_grabs = busy, connect_after_click, 0
+        self.pad_mode, self.mouse_awake = pad_mode, True     # with pad_mode, a pad press puts the mouse to sleep
         self.grey = None
+
+    def nudge(self, dx, dy):
+        self.mouse_awake = True                             # relative motion (raw input) wakes the mouse mode
 
     def is_busy(self):
         return self.busy and self.state == "charselect" and self.cs_grabs <= BUSY_GRABS
@@ -86,6 +92,8 @@ class FakeGRB:
         self.state, self.n = state, 0
 
     def press(self, buttons):
+        if self.pad_mode:
+            self.mouse_awake = False
         if "A" in buttons and self.state == "title":
             if self.ignore_a:
                 self.ignore_a -= 1
@@ -94,6 +102,9 @@ class FakeGRB:
 
     def click(self, fx, fy):
         self.point(fx, fy)                                  # the click lands where GRB's pointer is
+        if not self.mouse_awake:                            # the click only wakes the mouse mode
+            self.mouse_awake = True
+            return
         if self.state == "charselect" and self.on_card() and not self.is_busy():
             if self.ignore_click:
                 self.ignore_click -= 1
@@ -138,13 +149,19 @@ class ReplayKeys(gd.Keys):
 
     def __init__(self, game):
         super().__init__(None, None, dry=False, deadline_s=300)
-        self.game, self.clicks, self.points = game, [], []
+        self.game, self.clicks, self.points, self.moves = game, [], [], []
 
     def point_at(self, fx, fy):
         self.check()
         self.points.append((fx, fy))
         self.game.point(fx, fy)
         return fx, fy
+
+    def mouse(self, dx=0, dy=0, flags=0x0001, data=0):
+        """A relative move: told to the fake game only. Never Keys.mouse, which would move the real cursor."""
+        self.check()
+        self.moves.append((dx, dy))
+        self.game.nudge(dx, dy)
 
     def click_at(self, fx, fy):
         self.point_at(fx, fy)
@@ -207,6 +224,7 @@ def main():
         "a_lost": (world, {"ignore_a": 1}, None, ok_all, [A, N, A, N], 1),
         "busy": (world, {"busy": True}, None, ok_all, [A, N], 2),
         "click_connecting": (world, {"connect_after_click": True}, None, ok_all, [A, N], 1),
+        "pad_mode": (world, {"pad_mode": True}, None, ok_all, [A, N], 1),
         "click_lost": (world, {"ignore_click": 1}, None, ok_all, [A, N], 2),
         "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 4),
         "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 4),
