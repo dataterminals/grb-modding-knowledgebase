@@ -9705,6 +9705,32 @@ operator, pid 56288, with two read-only `kilt --slots` reads of 60 s each.
 - A cloth legitimately far from its slot-3 target (T1) is never judged by the gate.
 - Selftest 57/57, including injected whole-buffer and partial tears.
 
+**What pins the hem, ranked (offline, "start 2", 2026-12-04).**
+- **VERIFIED (captures):**
+  - The hem drifts the same under +10 as under −10: S1 −0.085 mm/s, vanilla −0.078 and
+    −0.070 mm/s. No upward creep.
+  - Live w = 0 in slots 0 and 3 (W5).
+  - W5's per-particle slot 0 → slot 3 residual grows from 0.6 to 17.5 mm, waist to hem (Spearman
+    against depth 0.95). It shows no relation to the bare paint arrays.
+- **VERIFIED (files):**
+  - LOD0's sim maps to the LOD0 VIS mesh, and LOD1's to LOD1's.
+  - §4357 +34 reads −0.0 in both copies (BlendFactor, if ATK's order holds there).
+- **The constraint:** the offset's Z didn't flip between −10 and +10 (under 0.6 mm). So the hem is
+  pinned to within about 0.3 mm, or the solver doesn't apply this gravity.
+- **Ranked:**
+  1. MaxDistance 0 (per-vertex kind 0);
+  2. the solver's gravity isn't this field;
+  3. inverse mass 0 (w);
+  4. the bare paint arrays as the live MaxDistance;
+  5. an inverted blend (kind 2);
+  6. gravity scaling or damping: **killed** as the cause;
+  7. the sim LOD isn't the visible LOD: **killed**;
+  8. collision or stiffness alone: **killed**; likely the source of the residual.
+- **T1's outcomes are pre-registered:** O1 (rides up), O2 (free but hangs), O3 (unchanged), O4 (the
+  waistband frees too), O5 (not loaded). Bands 3–4 count as freed above a 50 mm confirmed maximum.
+  Don't use the Spearman against kind 0: vanilla's residual already follows depth.
+- Details are in `meta/notes-harness-memory.md`, under "The ranking, revisited".
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1

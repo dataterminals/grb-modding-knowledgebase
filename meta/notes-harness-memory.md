@@ -778,6 +778,81 @@ July's "MaxDistance → 255" null (research log, 2026-07-03) edited the **bare**
 arrays. The in-body per-vertex data (§4531 and the preset's §4445, quantizers in §4532/§4444)
 has **never been edited**.
 
+### The ranking, revisited with W5 and both windows (2026-12-04, "start 2")
+
+This supersedes the table above. It's offline only: the S1 window, the vanilla window, W5's
+`slots` reads, the vanilla-pad run, the hub's S1 kilt probe and the cloth files.
+
+**Five new offline checks:**
+
+> **Verified (captures, files):**
+> - **(a) Live w lanes.** 0 in slots 0 and 3 throughout W5 (`w_nonzero` null in both halves).
+> - **(b) Render mapping.** Female LOD0's sim maps to `FTP_Pants_Tactical_Kilt_LOD0_VIS_…` (§4386),
+>   and LOD1's to `…_LOD1_VIS_…`. A second mapping block per LOD (120 and 262 records) looks like
+>   the sim-LOD hand-over.
+> - **(c) §4357 +34** (BlendFactor in ATK's field order): `00000080` = −0.0 in both copies of
+>   both female LODs. Damping is 0.5 and SkinWidth 0.01. §4356 turns on BackStop, MaxDistance and
+>   Blend.
+> - **(d) No creep.** The hem drifts the same way under +10 as under −10. Linear slope over the
+>   whole read:
+>
+>   | Run | Gravity | Hem slope | Change |
+>   | --- | --- | ---: | ---: |
+>   | S1 | +10 | −0.085 mm/s | −2.4 mm over 40 s |
+>   | vanilla A1 | −10 | −0.078 mm/s | −2.1 mm |
+>   | vanilla W5-fg | −10 | −0.070 mm/s | −2.8 mm over 60 s |
+>
+> - **(e) The residual.** W5-fg's per-particle mean slot 0 → slot 3 grows smoothly from waist to
+>   hem: 0.6, 3.0, 5.8, 11.3, 17.5 mm by band. Spearman against depth is 0.95; against kind 2 it's
+>   −0.89, since kind 2 is high at the waist. Against the six bare 0/255 paint arrays, |Spearman| is
+>   below 0.09 for all of them.
+
+**The sharpest constraint.** A particle with any free range sits at the edge of that range, in
+gravity's direction. Flipping gravity −10 → +10 would flip the Z of its offset from slot 3 by up to
+twice that range.
+- Measured: the offset vectors matched between the vanilla and S1 windows to 0.2–1.6 mm, and their
+  Z to under 0.6 mm.
+- So either the hem's free range is under about 0.3 mm (it's pinned), or the solver doesn't apply
+  this gravity at all. The 0.6–17.5 mm residual doesn't depend on gravity: a static push such as
+  collision, BackStop or skin width (inferred).
+
+| Rank | Hypothesis | For | Against | Decided offline? | What decides the rest |
+| ---: | --- | --- | --- | --- | --- |
+| 1 | **MaxDistance 0.** Per-vertex kind 0 is MaxDistance, and it's 0 on every particle of the simulated LOD | Kind 0 is 0 on all 262 particles of female LOD0 only (the other LODs carry real gradients). §4356 MaxDistance is on. The gravity-invariant pin. | The kind's name comes from ATK's paint order (inferred). The residual isn't 0 (but it doesn't depend on gravity). | Not killed; the leading cause | **T1** (kind 0 freed) |
+| 2 | **Gravity isn't applied from this field** (the solver uses another gravity, or none) | No creep under +10 (d), even though `obj+0x180` = +10 | Can't be told from a pin on a pinned cloth | No: moot while pinned | **T1**: once the hem is free, which way does it go? |
+| 3 | **Inverse mass 0.** w = 0 makes every particle kinematic | w = 0 everywhere, live and in the rest file (a). It would pin just like rank 1. | The male rest file's w = −1 on the waistband reads as a flag, not a mass | No | **R2**: a visibly free cloth's w. If T1 frees the hem with w still 0, w isn't the pin |
+| 4 | **The bare 6×V paint arrays** are the live MaxDistance, not §4531 | July edited only those (confounded). Female LOD0's bare "MaxDistance" is 208 × 255 | No relation to the live residual (e) | No | A T1 null, then **T2**: edit the bare arrays |
+| 5 | **Blend or skinning override**: kind 2 as a blend weight, or §4357 BlendFactor | §4356 Blend is on; kind 2 runs 1.0 at the waist → 0.02 at the hem | BlendFactor reads −0.0 (if ATK's order holds at +34). With "1 = follow the skin", the hem at 0.02 would be free, so it can't be what holds the hem. Only an *inverted* blend (0 = skin) could. | Mostly: only the inverted reading survives | **T1** sets kind 2 = 1.0 everywhere. An inverted blend would free the waistband too |
+| 6 | **Gravity scaled or damped** (kind 2 as GravityScale, Damping 0.5, the +26 scalar) | Kind 2 is 0.02 at the hem | Scaling and damping change how fast a free particle moves, not where a pinned one sits. Hem particle 0 (kind 2 = 0.67) didn't respond either. | **Killed** as the cause; may still shape T1's magnitude | T1 sets kind 2 = 1.0 to remove it |
+| 7 | **The sim LOD isn't the visible LOD** | — | The hem we measure *is* the simulated buffer (slot 0), and it hangs. LOD0's sim drives LOD0's VIS mesh (b), and only LOD0 moved live. | **Killed** | — |
+| 8 | **Collision, BackStop, or stretch/bend stiffness alone** | Collision against primitives is on; the residual grows toward the legs | None of them anchors a hem against an upward pull: a skirt in an updraft still lifts | **Killed** as the cause; likely the source of the residual (inferred) | — |
+
+### What T1 should show under each hypothesis (one unattended run)
+
+T1 is S1 (+10 in all four copies). Female LOD0's kind 0 becomes a height gradient: the top 20%
+(80 of 262 particles) stays at 0, rising to 1.0. Kind 2 is 1.0 on both LODs. The probe call
+(`kilt --slots --asset-cloth T1F --asset-cloth S1F`) gives:
+- `asset`: did T1 load?
+- `stats`: the hem ratio, which is the verdict;
+- `slots[female0]`: `by_height`, the two-tick-confirmed maximum per band; `gravity_obj180`.
+
+**Caution:** don't use `by_kind`'s Spearman as a discriminator here. Vanilla's residual already
+grows with depth (Spearman 0.95), and so does T1's kind-0 gradient, so the correlation comes out
+positive whatever happens. Judge by magnitudes. Vanilla's lower bands (3–4) read means of
+11–18 mm, with confirmed maxima of at most 32 mm. So **"freed" means bands 3–4 with a confirmed
+maximum above 50 mm**.
+
+| Outcome | `asset` | Bands 3–4 (confirmed max) | Band 0 (waist) | Hem ratio (`stats`) | Reading |
+| --- | --- | --- | --- | --- | --- |
+| **O1** | T1 identical | > 50 mm, offset upward | ≤ ~10 mm | falls, ≤ 0.3 (`rides-up`), maybe negative | **Rank 1 confirmed** (kind 0 = MaxDistance, 0 = pinned), and the solver uses this gravity |
+| **O2** | T1 identical | > 50 mm, swinging with the drive, settling low | ≤ ~10 mm | hangs, ≥ 0.9 (a free hem hangs straighter: toward 1.0) | Rank 1 confirmed for the pin; **rank 2**: the solver's gravity isn't this field. Next: find the solver's gravity |
+| **O3** | T1 identical | ≤ ~32 mm, as in vanilla | ≤ ~10 mm | as vanilla, ~0.95 | Kind 0 isn't the pin, or §4531/§4445 aren't read. Next: **R2** (w), then **T2** (the bare arrays) |
+| **O4** | T1 identical | > 50 mm | **> 50 mm**; the kilt's rigid-waist check may drop samples | unclear | **Rank 5, inverted**: kind 2 is a blend toward the skin with 0 = follow. T1's 1.0 everywhere freed the waistband too |
+| **O5** | not T1 (S1 or vanilla) | — | — | — | `not-loaded`: the put-in failed. Redo it; no conclusion |
+
+`gravity_obj180` should read +10 in O1–O4. If it reads −10 with T1 identical, the instance didn't
+take the asset's gravity this time. That's new, and it would change rank 2.
+
 ### What a read could settle, and what needs a cloth edit
 
 Memory reads (read-only, a vanilla window, the maintainer moving):
