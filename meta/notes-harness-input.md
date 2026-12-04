@@ -1758,6 +1758,23 @@ loaded the character.
 Next: **M5**, the integrator's orchestrator, with the interface above: layer 1's launch, `await-game`,
 `launch-to-world-pad.json`, `prepare`, `kilt-motion`, `quit`, one report. Then the done run.
 
+**The maintainer's decision on driving without focus (2026-12-04, after M4).** `test-harness.md` §8 had
+left open how layer 2 may drive GRB. Asked "May the harness take focus and own the machine for the whole
+run?", the maintainer answered "Yes, it owns it". The harness may pull GRB to the front
+(`--take-focus`) and drive it by the virtual pad and the gated click for the whole run, about 5 min,
+with nobody at the machine. Recording it in §8 is the integrator's.
+
+**What the orchestrator lacks for M5 (read on `test-harness` at `eae4ade`).** `tools/grb_harness.py`
+runs a spec, and `s1a-pad.run.json` drives with layer 2 pinned at `050fa24`. Sent to the hub for the
+integrator:
+1. **No menu drive.** After the launch it waits for layer 1's world, so a person would click through
+   the title and character select. It needs `await-game`, then `launch-to-world-pad.json` with
+   `--take-focus`, bounded at 10 min or more (two 300 s load timeouts).
+2. **No `prepare`** before the probe and the drive.
+3. **The drive waits for the maintainer's click** (`--wait-focus 45` and a cue). It needs
+   `--take-focus`, and no cues.
+4. **The pin:** layer 2 at `3abfccf` or later, once merged.
+
 **Not covered yet:**
 - **Night.** `prepare` flags night, and `--need-day` stops on it. Setting the time of day would mean
   a bivouac menu path (deploy the bivouac, then change the time). That needs its own recording and
