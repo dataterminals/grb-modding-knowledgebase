@@ -169,8 +169,22 @@ does. In the open world they never settle.
   and far under a load. A world read while driving or flying may stream harder; then
   `load-timeout` takes it as the world instead ([§3.3](#33-hang-rules)).
 
+**A click-through skips `menu?` and `loading`.** The world edge first ran only from `loading`, and
+`loading` needs `menu?` first. On S1's run of 2026-12-04, the maintainer clicked through the title
+and the menu before reads settled, and the watch stayed at `boot` while GRB was in the world.
+- **Verified (that run's `samples.jsonl`):** `boot` from +30.9 s. Between 200 and 1,536 MB, the
+  quietest 20-s window still read 38.4 MB, so `menu?` (under 2 MB) never fired. 3,227.8 MB was read
+  by +120 s, then 9.6–15.3 MB per 20 s in the world. At +161 s the phase was still `boot`. With
+  `--kill-on-hang`, `boot-timeout` would have killed GRB in the world at about +316 s. The hub
+  stopped the watch by hand.
+- **Now:** the same edge (past `--world-min-mb`, under `--world-settle-mb`, the engine window up)
+  also applies from `boot`, `menu?`, `menu` and `loading-settled?`. The menu reads about 0.57 GB,
+  so a phase past 1.5 GB can only be a world.
+- **Verified (an offline replay):** on those samples, `world?` comes at +136.3 s, with 15.3 MB read
+  in the last 20 s.
+
 The watch's JSON says what made it `world?`: `world_signal` is `settle`, `stream`, `load-timeout`,
-`attached` (a `--pid` already past the world threshold) or `ref`.
+`boot-timeout`, `attached` (a `--pid` already past the world threshold) or `ref`.
 
 ### 3.3 Hang rules
 
@@ -182,7 +196,7 @@ Each rule is a reason in the report. **Only `--kill-on-hang` acts on one.**
 | `splash-timeout` | no engine window N s after the process started | 90 s | the `0`-header freezes (38 MB, minutes on the splash) |
 | `frozen` | from `boot` on, the picture hasn't changed **and** less than 2 MB was read for N s (never while minimized) | 120 s | a deadlock that still answers messages |
 | `stall-on-ref` | settled on a screen that matches a **`loading`** reference for N s | 120 s | the 34 % boot stall, once a reference exists |
-| `boot-timeout` | never settled N s after the process started | 300 s | a boot that crawls |
+| `boot-timeout` | never settled N s after the process started, **with less than `--world-min-mb` read** | 300 s | a boot that crawls |
 | `load-timeout` | `loading` for N s without settling, **with less than `--world-min-mb` read** | 300 s | a save load that crawls |
 
 **Past the world threshold, `load-timeout` never kills.** S1a's watch killed GRB in the world at
@@ -190,6 +204,11 @@ Each rule is a reason in the report. **Only `--kill-on-hang` acts on one.**
 N s with `--world-min-mb` read and a window that answers is taken as `world?`
 (`world_signal: load-timeout`, unconfirmed). A window that doesn't answer is left to
 `not-responding`.
+
+**`boot-timeout` follows the same rule (2026-12-04).** A process still in `boot` (or earlier) N s
+after it started, with `--world-min-mb` read, the engine window up and answering, is taken as
+`world?` (`world_signal: boot-timeout`, unconfirmed) and never killed. That covers a click-through
+into a world that streams harder than `--world-settle-mb`.
 
 A process that exits on its own is a **`crash`** if any of these hold:
 - the exit code isn't 0;
@@ -347,6 +366,14 @@ changes:
 
 ### 3.8 Verified by the selftest vs untested
 
+> **Updated after S1's click-through (2026-12-04):** the full `--selftest` has **98 checks**, all
+> passing; `--no-windows` is still 67, and the orchestrator's 354. There are three new stand-ins
+> that read straight from the boot into a streaming world, with no settle between:
+> - `click-through` becomes `world?` by `stream`, with no `menu?` or `loading`;
+> - `click-heavy`, past `--boot-timeout`, becomes `world?` by `boot-timeout` and is never killed;
+> - `boot-hang`, with the same reads under the world threshold, is still a `boot-timeout` hang,
+>   killed.
+>
 > **Updated after S1a's first runs (2026-12-03):** layer 1's `--selftest --no-windows` has **67
 > checks**, and the full `--selftest` **95**, all passing. The orchestrator's has **354**.
 > - New in layer 1: the default run root is outside `%LOCALAPPDATA%`; `cmd.exe` sees a file
@@ -666,7 +693,7 @@ first sketches; where a notes page disagrees, the notes page wins.
 | `hook pin HOOKS putin\|takeout` | the same, without `script`. It **prints** the new hash and never writes it into the file, so a person reviews it between `show` and `pin` | 0; 5 a block not found |
 | `check HOOKS start\|launch\|end` | `stage`, `results`: `[{kind, about, ok, detail}]` | 0 all pass; 1 any fails, **or the stage has no checks**, so an unverified install never counts as a start state |
 | `hook run HOOKS putin\|takeout --granted G` | `hook`, `sha256`, `exit_code`, `script`, `log` | 0 the block ran clean; 1 it failed; 5 a pin mismatch, GRB or ATK running, or a run folder `cmd.exe` can't see (then also `run_dir_visible: false`) |
-| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase`, `world_signal` (`settle`, `stream`, `load-timeout`, `attached`, `ref`, or null), `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
+| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase`, `world_signal` (`settle`, `stream`, `load-timeout`, `boot-timeout`, `attached`, `ref`, or null), `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
 | `watch --pid P --until exit --kill-on-hang --granted G --max-minutes M` | the same, and `alive`. The orchestrator reads `alive`, not `pid`, to know whether the game is up | 0 the game exited cleanly; 1 hang (killed if asked), crash, or still running at `M`; 3 no such pid |
 
 **With `--pid`, the watcher kills by PID,** never by image name. **A late attach doesn't time the
