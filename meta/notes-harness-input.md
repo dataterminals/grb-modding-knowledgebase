@@ -2214,6 +2214,43 @@ The nits, also fixed:
 >   - a popup with a press refused in background mode.
 > - Record replay: 14 of 14. S1a's replay: 7 of 7.
 
+**The reader's re-check of `d034f01`.** All four defects were fixed in substance, and the nits too. Two
+fixes had brought new problems; those, one hardening and the small items are now fixed as well:
+- **A, "chosen" was too sticky.** Any click anywhere, any Tab, or Alt/Win (AltGr typing included) within
+  1 s counted. GRB grabbing the front right after a click in the maintainer's editor would have kept the
+  keyboard, and blips would have waited forever.
+  - **Now a choice is only one of three things:**
+    - a click that **landed on GRB**, or on the taskbar (its button);
+    - **Alt+Tab** (Tab down with Alt held);
+    - the front coming **from a shell window** (the taskbar, the Alt-Tab switcher, task view).
+  - Where a click landed is read by `_top_at`: a z-order walk over window rects, which sends no
+    `WM_NCHITTEST` (so a hung window can't block it), within 50 ms of the click.
+  - AltGr typing is no choice.
+- **B, pushing GRB to the bottom left it active,** with the keyboard; and `SetWindowPos` on a hung GRB
+  could block while holding the keeper's lock.
+  - **Now a refused give-back minimises GRB** (`ShowWindowAsync`, `SW_MINIMIZE`: never blocks), so the
+    next window takes the keyboard, and the run stops.
+  - The keeper decides under its lock and makes every call into another thread's window outside it. A
+    blip's give-back also runs outside the lock.
+- **C, hardening: sticking is now impossible.** `_hold` never holds back an up the system has down
+  (`GetAsyncKeyState`): a down a re-hooked guard missed still gets its up.
+- **The watchdog** gives the front back at most once a second, so a deliberate click on GRB isn't yanked
+  back every 50 ms while the main thread is stuck.
+- **No front window at a blip's start** (`prev` 0): GRB is minimised on give-back.
+- **A `blip_overrun` halts the run**, it doesn't retry. That's on purpose: a main thread that late is a
+  problem to look at, not to repeat.
+
+> **Verified (offline):** selftest 44 passed, 1 skipped. The keeper's check now covers:
+> - a click in their own window, then GRB coming up by itself, sends GRB back;
+> - a click on GRB, Alt+Tab, and the switcher in front are each a choice, remembered until they leave;
+> - the taskbar is never "theirs";
+> - a minimised window is never restored;
+> - the watchdog gives back once within the second and halts;
+> - a refused give-back, or none to give to, minimises GRB;
+> - a held button blocks a blip;
+> - an up the system has down passes.
+> - Replays: record 14 of 14, S1a 7 of 7.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

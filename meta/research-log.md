@@ -10959,3 +10959,9 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   - no blip with a mouse button or modifier held;
   - the up of a held-back down is held back too.
   - Selftest 44 + 1 skip; replays 14/14 and 7/7.
+- **Then the reader's re-check of `d034f01`:** fixed A (a choice is only a click that landed on GRB or
+  the taskbar, Alt+Tab, or the front coming from the shell; AltGr typing is no choice), B (a refused
+  give-back minimises GRB, asynchronously, and no cross-thread window call runs under the keeper's
+  lock), C (an up the system has down is never held back), and the small items (the watchdog at most
+  once a second; no front window at a blip's start minimises GRB). `blip_overrun` halts the run, on
+  purpose. Selftest 44 + 1 skip; replays 14/14 and 7/7.
