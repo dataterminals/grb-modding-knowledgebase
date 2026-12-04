@@ -1349,6 +1349,106 @@ screen: its frames, how long it stayed, and what was pressed to leave it. Then:
 - extend `tools/paths/title-to-world-pad.json` back to the Steam launch, or write a sibling path;
 - replay it on the recorded frames, as `replay_s1a.py` does for S1a.
 
+### 3.3 What the recorded launch shows, and the plan for an unattended run (offline, 2026-12-04)
+
+**The goal** (the maintainer's, through the hub): from GRB closed, one command, with no input from
+the maintainer, runs these steps and then reports on each:
+1. Steam launches GRB.
+2. The pad gets through Ubisoft Connect, the title and the menus into the world.
+3. `prepare` sets the start.
+4. `kilt-motion` runs.
+5. GRB quits.
+
+The rules:
+- Steam Input stays off for GRB.
+- Nothing is injected into the game.
+- The guard stays.
+- Any login, terms or unknown screen stops the run, which reports why. Credentials are never typed
+  and agreements never accepted.
+
+**The recorded launch, 2026-12-04 04:28** (`record --log-input`, read offline; times from the start
+of recording):
+
+| Time | Window in front | Screen | Input kept |
+| --- | --- | --- | --- |
+| 21.7–27.3 s | Ubisoft Connect, 714×454 | its launch splash: GRB's key art, "Synchronizing your Achievements with the cloud", then "…your save games…", a spinner (15 frames) | none |
+| 27.3–29.7 s | another app | (not recorded, by design) | — |
+| 29.7 s | GRB's splash, 466×310 | the logo | none |
+| 45.3 s | GRB's main window, 1584×861 | white | none |
+| 49.7–70.7 s | GRB | the title | at 70.5 s a click on the prompt (0.516, 0.592), then Space |
+| 72–75 s | GRB | the connecting dialog over the title | none |
+| ~76–96 s | GRB | loading | none |
+| ~97–112 s | GRB | **character select:** the character card, two empty "NEW" slots, Store, Ubisoft Connect, Options, FAQ, Log out, Quit to desktop; news tiles on the right | at 110.9 s a click on the character model (no effect); **at 112.3 s a click on the card (0.209, 0.159)** |
+| 113.3–~129 s | GRB | loading | none |
+| 130.1 s | GRB | the world (minimap) | — |
+
+> **Verified (from the record):**
+> - **Ubisoft Connect needed no input.** Already signed in, it showed its launch splash for 5.6 s
+>   and closed itself, untouched.
+> - **GRB shows a character select between two loadings.** S1a's path assumed none. Its shots were
+>   seconds apart, so the menu probably fell between them (inferred). The path as it stands would stop there as an
+>   unknown screen.
+> - **One click on the character card loads the character.** A popup beside the card, showing
+>   Select and Delete character, appears on hover (at 111.7 s, before that click). The click on the
+>   card was followed by loading within a second.
+>
+> The card shows the character's name, which is tied to the maintainer's handle. No reference
+> screen samples that region, and the name appears in nothing committed.
+
+**Connect: watch only, never click.** Proposed before building:
+- **No input of any kind to Ubisoft Connect, ever.**
+- A read-only stage (`await-game`) watches from the Steam launch until GRB's main window exists.
+  It sends nothing and takes no focus.
+- It recognises Connect's launch splash from the record's frames. Any other Connect screen held for
+  more than 30 s, or Connect in front for more than 120 s, stops the run (`connect_screen` or
+  `connect_stuck`) with the frame. That covers a sign-in, terms, an update and a cloud-save
+  conflict: a person decides those.
+- It hands the orchestrator GRB's pid and window once the 466×310 splash has given way to the main
+  window, so the path never aims at the splash (§3.1).
+
+**Character select: two ways, chosen after one live capture.**
+- **(i) One mouse click at the card's fraction (0.209, 0.159).** This is exactly what the record
+  shows working.
+  - A path step may say `"input": "mouse"` (refused today: a pad path takes only `pad:` tokens).
+  - The click goes past the same screen gate as a press. It is a marked SendInput click, so the
+    guard knows it as ours.
+  - The step then expects loading. The popup's Delete is elsewhere, and only appears on hover.
+- **(ii) The pad: A on the focused card.** Where the pad's focus starts on this screen, and which
+  button Select and Delete take on the pad, are unseen. So this waits for a frame of the screen in
+  pad mode.
+
+I'd build (i) and capture (ii) in the same first window, then keep whichever is unambiguous.
+
+**Milestones.** Each has offline checks first and the smallest live window that proves it. Every
+window needs the maintainer's go, and a heads-up to the hub first.
+
+| # | What | Offline | Smallest live window |
+| --- | --- | --- | --- |
+| M1 | `prepare` stands her up with a sprint (§1.16) | **Done:** `16acb30`, selftest 30 + 1 skip, the speedometer replayed on D1–D3 and 05:12 | ~20 s, GRB in the world and her crouched: one `prepare` |
+| M2 | `await-game`: Steam launch to GRB's main window, read-only, Connect watched (above) | a fake desktop in the selftest (Connect's splash, a stuck Connect, a sign-in-sized window, the splash, the main window); a replay of this morning's window timeline | none of its own: it rides along with M3a, read-only |
+| M3 | path v2, title to world on the pad: A at the title (retries only while the title shows), the connecting dialog, loading, character select (i), loading, the world. **A 3 s pad settle after the plug before the first press**, since GRB takes a pad ~2 s after it is plugged (§1.15) | reference screens from the record's frames (title, connecting, loading, character select away from the card, the world); a replay against a fake GRB built from the record's frames (happy path, a lost A, a late start, an unknown popup, a stop at character select); S1a's replay kept | **M3a** (~3 min, mostly waiting): the hub launches; `await-game` and the path run to character select and stop there, saving it in pad mode (no press on it); the maintainer finishes by hand. **M3b** (~3 min): the full path, title to world |
+| M4 | `prepare` → `kilt-motion` → `quit`, back to back on the pad (each plugs its own pad and stands 3 s) | all built; check the handoffs and timings in one dry chain | ~1 min, right after M3b reaches the world |
+| M5 | the integrator's orchestrator: layer 1's launch, then M2–M4, then one report | the interface below | **the done run:** the maintainer says go, and touches nothing until the report |
+
+**The interface the orchestrator needs from layer 2.** Every command prints one contract-v1 JSON
+object.
+
+| Step | Command | Exit 0 means | Stops (exit 1) with |
+| --- | --- | --- | --- |
+| wait for GRB | `await-game --run-dir D --granted G [--max-s 300]` (to build) | GRB's main window is up; the JSON has its `pid` and `hwnd` | `connect_screen`, `connect_stuck`, `did_not_arrive` |
+| to the world | `run --script tools/paths/launch-to-world-pad.json --input pad --pid P --take-focus ...` (to build) | the world is up | `unknown_screen`, `stop_screen`, `screen_changed`, `did_not_arrive` |
+| start state | `run --script prepare --input pad --pid P --take-focus ...` | in the world, HUD, standing; night flagged | `not_in_world`, `stance_unclear`, `did_not_arrive`, `not_day` with `--need-day` |
+| the test | `run --script kilt-motion --input pad --pid P --take-focus ...` | the motion ran; `phases` in the JSON | `did_not_arrive` |
+| the end | `run --script quit --pid P ...` | GRB exited | `still_running` |
+
+Preconditions are GRB closed and Steam Input off for GRB. The orchestrator keeps the pid across
+steps. Every step unplugs its pad and lets go of everything on any exit.
+
+**Not covered yet:**
+- **Night.** `prepare` flags night, and `--need-day` stops on it. Setting the time of day would mean
+  a bivouac menu path (deploy the bivouac, then change the time). That needs its own recording and
+  is left out of the done run unless the maintainer wants it.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

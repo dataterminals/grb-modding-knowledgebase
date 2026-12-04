@@ -10383,3 +10383,16 @@ didn't crouch.
   crouch and from prone, and refused when GRB ignores LS. 30 passed, 1 skipped; replay 7/7.
 - **INFERRED, until a live run:** standing from prone or from standing, a ratio over 1.25 from a
   standing start, and open ground ahead.
+
+**Then (offline): what the morning's recorded launch shows** (notes §3.3).
+- **VERIFIED (from the record):** Ubisoft Connect, already signed in, needed no input. It showed its
+  launch splash ("Synchronizing your Achievements/save games with the cloud") for 5.6 s and closed
+  itself.
+- **VERIFIED (from the record):** GRB shows a **character select** between two loadings. The
+  title-to-world pad path didn't know it and would stop there. One mouse click on the character card
+  loaded the character.
+- **INFERRED:** S1a's launch had the same menu, between shots taken seconds apart.
+- **The plan** toward the maintainer's unattended run is M1–M5 in notes §3.3. In short: a read-only
+  `await-game` that never clicks Connect, a path v2 through character select, and the chain
+  `prepare`, `kilt-motion`, `quit`, each with its smallest live window, then an interface for the
+  orchestrator.
