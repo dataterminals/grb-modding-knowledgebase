@@ -1852,7 +1852,8 @@ def slots_state(insts):
     for o, h in insts:
         V = h["V"]
         st[o] = {"V": V, "valid": 0, "bad": 0, "reseated": 0, "slot0": h["slots"][0][0], "vt": h["vt"],
-                 "max03": [0.0] * V, "sum03": [0.0] * V, "max01": [0.0] * V, "n01": 0, "w": {}}
+                 "max03": [0.0] * V, "sum03": [0.0] * V, "max01": [0.0] * V, "n01": 0, "w": {},
+                 "crc0": None, "crc3": None, "chg0": 0, "chg3": 0}
     return st
 
 
@@ -1875,6 +1876,13 @@ def slots_tick(proc, insts, st):
         if b0 is None or b3 is None:
             s["bad"] += 1
             continue
+        # per-tick change: a resting sim leaves slot 0 still while the animated slot 3 moves; a paused
+        # game loop (e.g. in the background) leaves both still
+        c0, c3 = zlib.crc32(b0), zlib.crc32(b3)
+        if s["crc0"] is not None:
+            s["chg0"] += c0 != s["crc0"]
+            s["chg3"] += c3 != s["crc3"]
+        s["crc0"], s["crc3"] = c0, c3
         P0, P3 = struct.unpack(f"<{4 * V}f", b0), struct.unpack(f"<{4 * V}f", b3)
         if not (all(map(math.isfinite, P0)) and all(map(math.isfinite, P3))):
             s["bad"] += 1
@@ -1915,6 +1923,7 @@ def slots_report(o, h, s, ref):
     e = {"object": hexaddr(o), "V": V, "bc": round(h["bc"], 5),
          "gravity_obj180": [round(x, 4) if math.isfinite(x) else None for x in h["grav"]],
          "gravity_sign_byte": f"{h['grav_sign']:02x}", "samples": s["valid"], "bad": s["bad"],
+         "changed_ticks": {"slot0": s["chg0"], "slot3": s["chg3"], "of": max(0, s["valid"] - 1)},
          "reseated": s["reseated"], "slot0_to_slot3_m": {"per_particle_max": _qs(s["max03"]),
                                                          "per_particle_mean": _qs(mean03)},
          "slot0_to_slot1_m": {"per_particle_max": _qs(s["max01"]), "samples": s["n01"]} if s["n01"] else None,
@@ -2702,6 +2711,8 @@ def selftest():
             check("slots: w lanes reported (the pinned ring's -1), height bands rise to the hem, kind 0 correlates",
                   set(k.split(":")[1] for k in (se["w_nonzero"] or {})) == {"-1"}
                   and len(se["gravity_obj180"]) == 3 and len(se["gravity_sign_byte"]) == 2
+                  and se["changed_ticks"]["slot0"] >= se["changed_ticks"]["of"] // 2
+                  and se["changed_ticks"]["slot3"] == 0
                   and se["by_height"][0]["max03_max"] < 1e-4 and se["by_height"][-1]["max03_mean"] > 0.05
                   and (se["by_kind"]["0"]["spearman_vs_max03"] or 0) > 0.5,
                   {"w": se["w_nonzero"], "kind0": se["by_kind"]["0"], "bands": [b["max03_mean"] for b in se["by_height"]]})
