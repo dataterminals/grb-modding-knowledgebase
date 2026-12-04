@@ -63,7 +63,7 @@
     "charsel"
    ],
    "input": "mouse",
-   "send": "wait:1500 point:0.209,0.159 wait:200 mouse:4,0 wait:100 mouse:-4,0 wait:700 click:0.209,0.159",
+   "send": "wait:1500 point:0.209,0.159 wait:200 mouse:4,0 wait:100 mouse:-4,0 wait:700 click:0.209,0.159 wait:1500 click:0.209,0.159",
    "until": [
     "connecting",
     "loading",
@@ -72,7 +72,7 @@
    "timeout_s": 12,
    "retries": 2,
    "stable": 2,
-   "note": "The click waits for character select to be loaded (press_when charsel_loaded): no spinner ring on the operator's chest and the operator model up, on 3 looks in a row. It waits with looks only, nothing sent, up to 4 s a try and 15 tries (~60 s), then the pointer goes onto the card, the 4 px relative wiggle (GRB's mouse mode after pad A), and the click; the gate checks again right before the button goes down, and as before that the guard saw the move, the pointer is still there and GRB's window is under it (else click_blocked). Not the card's popup: GRB's hover follows its own cursor, and probe B (notes §3.4) never saw the popup on a loaded screen. Busy looks on record: the cyan ring (M3b, W, the blip checks) and no model at all (the 04:28 record). Each click's gate frame is kept (<n>_character_click<k>.png). A click that lands goes to connecting (seen 08:05, ~7 s) or straight to loading; if neither shows in 12 s, the step clicks again (at most twice more), each time on a loaded screen",
+   "note": "Two clicks on the card in one hold: a click loads only when the card's popup (Select, Delete character) is open, and otherwise just selects the card and opens it (live 2026-12-04, notes §3.4). Whichever click finds it open loads; if the first already did, the second's gate sees connecting or loading and presses nothing (arrival). Each click waits for character select to be loaded (press_when charsel_loaded: no spinner ring, the operator model up): first 3 looks in a row with looks only, nothing sent, up to 4 s a try and 15 tries (~60 s); then the pointer, the 4 px relative wiggle (GRB's mouse mode after pad A), and the clicks, each gated again right before the button (one look), and as before on the guard having seen the move, the pointer still there and GRB's window under it (else click_blocked). Each click's gate frame is kept (<n>_character_click<k>.png). No connecting or loading in 12 s: the step tries again (at most twice)",
    "ready_tries": 15,
    "ready_wait_s": 4.0,
    "press_when": [

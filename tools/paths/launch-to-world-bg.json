@@ -70,10 +70,10 @@
     "loading",
     "world"
    ],
-   "timeout_s": 12,
+   "timeout_s": 6,
    "retries": 2,
    "stable": 2,
-   "note": "a blip: the pointer onto the card, the wiggle, the click, every gate as in launch-to-world-pad.json. Sized to fit the blip's 3 s swallow window (~2 s). It first waits for character select to be loaded (press_when charsel_loaded) with looks only, from behind: no blip, nothing sent, up to 15 s a try and 20 tries (~5 min; loading behind is slow: done within ~16 min in probe B, not within 80 s in W4)",
+   "note": "a blip: the pointer onto the card, the wiggle, ONE click, every gate as in launch-to-world-pad.json; sized to the blip's 3 s swallow window (two gated clicks don't fit: classify costs ~0.8 s a frame). It first waits for character select to be loaded (press_when charsel_loaded) with looks only, from behind: no blip, nothing sent, up to 15 s a try and 20 tries (~5 min). A click loads only with the card's popup open; a first click selects the card and opens it, so the next try, a new blip after 6 s (timeout_s), clicks again on the open popup (it lasted ~1.5 min behind once, not ~4.5 min; notes §3.4). A gate that finds connecting or loading presses nothing (arrival)",
    "ready_tries": 20,
    "ready_wait_s": 15.0,
    "focus": "blip",

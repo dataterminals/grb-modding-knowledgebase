@@ -24,10 +24,12 @@ pad records every report; stand-ins for Keys.point_at, Keys.click_at and Keys.mo
   pad_mode          after pad A, GRB swallows the first click unless a relative mouse move woke its mouse
                     mode first (inferred from M3b and the done run): the path's wiggle makes one click land
   click_lost        the first click is ignored: one more click, from character select only
-  click_dead        clicks never land: three clicks (each on a loaded screen), then the run stops
+  click_dead        clicks never land: three tries of two clicks (each on a loaded screen), then the run stops
                     (did_not_arrive)
   pointer_ignored   the pointer doesn't reach the card (GRB not following it): the clicks don't land; three
-                    clicks, then the run stops
+                    tries of two clicks, then the run stops
+The pad path clicks twice in one hold; on the record's card one click loads, so the second's gate sees the fade
+(00209, unknown) or loading and presses nothing (moved_on or arrival), and each of those cases counts one click.
   bg_path           launch-to-world-bg.json (the background route's path, its blips run in the foreground
                     here) on a busy character select: one click
   late_loading      started during the first loading: no A, one click
@@ -41,9 +43,13 @@ ones read unknown):
 busy = the cyan ring with no model (m3a 07:00, M3b, W) then with the model up (the blip checks' 20 click
 frames); loaded = probe B's frames (no ring, the model up, no popup ever: GRB's hover follows its own cursor).
   today_busy        started at character select: busy (today's) for 25 grabs, clicks ignored meanwhile; then
-                    loaded with no popup: one click
+                    loaded, with today's two-click card (a first click selects it and opens its popup, a click
+                    with the popup open loads): two clicks in one hold
+  today_selected    the card already selected (its popup open): the first click loads, the second's gate sees
+                    the fade or loading and presses nothing (moved_on or arrival)
   today_stuck       busy forever: no click at all, the run stops (did_not_arrive)
-  today_bg          launch-to-world-bg.json on today's busy then loaded frames: one click
+  today_bg          launch-to-world-bg.json on today's busy then loaded frames, the two-click card: one click a
+                    blip, so two blips
 
 Exit 0 when every case behaves, 1 otherwise. stdlib only; reads PNGs, writes nothing. Memory is capped at
 1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB; --today adds 37 full-size ones,
@@ -73,7 +79,8 @@ BUSY, BUSY_GRABS = list(range(141, 152)), 12        # character select's first f
 
 class FakeGRB:
     def __init__(self, frames, start="boot", ignore_a=0, ignore_click=0, unknown_menu=False, follows=True,
-                 busy=False, connect_after_click=False, pad_mode=False, today=None, busy_grabs=BUSY_GRABS):
+                 busy=False, connect_after_click=False, pad_mode=False, today=None, busy_grabs=BUSY_GRABS,
+                 two_click=False, selected=False):
         self.cache = frames
         self.seq = {n: [i for i in range(a, b + 1) if i not in SKIP] for n, a, b in SEGMENTS}
         self.seq["connecting2"] = self.seq["connecting"]
@@ -83,7 +90,8 @@ class FakeGRB:
         self.busy, self.connect_after_click, self.cs_grabs = busy, connect_after_click, 0
         self.pad_mode, self.mouse_awake = pad_mode, True     # with pad_mode, a pad press puts the mouse to sleep
         self.grey = None
-        self.today, self.busy_grabs = today, busy_grabs     # today: {"busy": [keys], "clear": [keys]} or None
+        self.today, self.busy_grabs = today, busy_grabs     # today: {"busy", "clear", "selected": [keys]} or None
+        self.two_click, self.selected = two_click, selected  # today's card: a click loads only once it's selected
 
     def nudge(self, dx, dy):
         self.mouse_awake = True                             # relative motion (raw input) wakes the mouse mode
@@ -125,6 +133,9 @@ class FakeGRB:
             if self.ignore_click:
                 self.ignore_click -= 1
                 return
+            if self.two_click and not self.selected:
+                self.selected = True                        # the first click selects the card: its popup opens
+                return
             self._go("connecting2" if self.connect_after_click else "loading2")
 
     def grab(self):
@@ -139,7 +150,7 @@ class FakeGRB:
                 busy = self.today["busy"] if self.today else BUSY
                 return self.frame(busy[min(self.cs_grabs, len(busy)) - 1])
         if self.state == "charselect" and self.today:
-            seq = self.today["clear"]                       # no popup ever (probe B)
+            seq = self.today["selected"] if self.selected else self.today["clear"]   # the popup: only once selected
         else:
             seq = (HOVER if self.on_card() else PLAIN) if self.state == "charselect" else self.seq[self.state]
         f = self.frame(seq[self.n % len(seq)])
@@ -216,7 +227,9 @@ def case(path, refs, frames, **kw):
     runs = [x for i, x in enumerate(sent) if i == 0 or x != sent[i - 1]]
     return {"abort": err, "steps": [(s["step"], s["result"]) for s in log], "pad": runs, "clicks": len(keys.clicks),
             "pad_out": keys.pad_out, "not_ready": sum(s.get("not_ready", 0) for s in log),
-            "never_ready": any(s.get("result") == "stopped: never ready" for s in log)}
+            "never_ready": any(s.get("result") == "stopped: never ready" for s in log),
+            "arrived_early": sum(s.get("arrived_early", 0) for s in log),
+            "moved_on": sum(s.get("moved_on", 0) for s in log)}
 
 
 def main():
@@ -249,8 +262,11 @@ def main():
             [os.path.join(r, "20261204-123435_blips", "path", f"03_character_click{i}.png") for i in range(1, 21)]
         clear = sorted(glob.glob(os.path.join(r, "20261204-hold-b", "path", "00_character_click*.png"))) + \
             sorted(glob.glob(os.path.join(r, "20261204-hold-b", "hold_*.png")))
-        today = {"busy": [], "clear": []}
-        for kind, files in (("busy", busy), ("clear", clear)):
+        selected = [os.path.join(r, "20261204-retest-gate", "path", "00_stuck.png"),
+                    os.path.join(r, "20261204-retest-click2", "path", "00_stuck.png"),
+                    os.path.join(r, "20261204-retest-2clicks", "path", "00_character_click1.png")]
+        today = {"busy": [], "clear": [], "selected": []}
+        for kind, files in (("busy", busy), ("clear", clear), ("selected", selected)):
             for i, fp in enumerate(files):
                 f = gd.png_read(fp)                         # full size: halved, the busy ones read unknown
                 want_busy = kind == "busy"
@@ -268,8 +284,8 @@ def main():
         "click_connecting": (world, {"connect_after_click": True}, None, ok_all, [A, N], 1),
         "pad_mode": (world, {"pad_mode": True}, None, ok_all, [A, N], 1),
         "click_lost": (world, {"ignore_click": 1}, None, ok_all, [A, N], 2),
-        "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 3),
-        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 3),
+        "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 6),
+        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 6),
         "bg_path": (bg, {"busy": True}, None, ok_all, [A, N], 1),
         "late_loading": (world, {"start": "loading1"}, None,
                          [("pass-title", "already there"), ("connect", "already there"), ("load", "ok"),
@@ -288,16 +304,20 @@ def main():
              ("character", "ok"), ("load-world", "ok"), ("settle", "ok")]
     if today:
         want.update({
-            "today_busy": (world, {"start": "charselect", "today": today, "busy": True, "busy_grabs": 25}, None,
-                           at_cs, [], 1),
+            "today_busy": (world, {"start": "charselect", "today": today, "busy": True, "busy_grabs": 25,
+                                   "two_click": True}, None, at_cs, [], 2),
+            "today_selected": (world, {"start": "charselect", "today": today, "two_click": True, "selected": True},
+                               None, at_cs, [], 1),
             "today_stuck": (world, {"start": "charselect", "today": today, "busy": True, "busy_grabs": 10 ** 9},
                             "did_not_arrive", None, [], 0),
-            "today_bg": (bg, {"start": "charselect", "today": today, "busy": True, "busy_grabs": 25}, None,
-                         at_cs, [], 1),
+            "today_bg": (bg, {"start": "charselect", "today": today, "busy": True, "busy_grabs": 25,
+                              "two_click": True}, None, at_cs, [], 2),
         })
     waited = {"busy": lambda r: r["not_ready"] > 0, "bg_path": lambda r: r["not_ready"] > 0,   # the gate saw busy
               "today_busy": lambda r: r["not_ready"] > 0, "today_bg": lambda r: r["not_ready"] > 0,
-              "today_stuck": lambda r: r["never_ready"]}
+              "today_stuck": lambda r: r["never_ready"],
+              "today_selected": lambda r: r["arrived_early"] + r["moved_on"] == 1,      # the second click
+              "happy": lambda r: r["arrived_early"] + r["moved_on"] == 1}                 # refused by its gate
     bad = 0
     for name, (path, kw, abort, steps, pad, clicks) in want.items():
         r = case(path, refs, frames, **kw)

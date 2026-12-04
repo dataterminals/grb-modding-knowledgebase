@@ -2579,6 +2579,50 @@ gate, no retry. Run dir `D:\GRB_Backups\harness-runs\20261204-retest-2clicks`.
 - **Kept:** the spinner gate and every click gate. The step's retries, each a new hold or blip, stay as
   the fallback.
 
+**The two-click step (built, offline; the maintainer: "Yes, build it").** Built from the proposal above,
+with one finding that reshaped it.
+- **`classify` costs ~0.8 s per full-size frame** (timed on 2026-12-04's frames; `charsel_busy` ~24 ms).
+  That's most of a blip's 1.7–2.8 s (the blip checks).
+  - **A bug, caught before any live background run:** the spinner gate's in-blip check took 3 looks
+    (~2.7 s), which would have overrun the blip's 3 s swallow window every time.
+  - **Two gated clicks don't fit in one blip** (~0.5 s settle + ~0.4 s of moves + 2 × ~0.9 s gates is
+    ~2.7 s before any pause).
+- **The gate's hold:** one look, not three, when the step's ready wait (3 looks from behind, nothing
+  sent) passed within `READY_FRESH_S` (5 s), and always inside a blip. Otherwise three, as before.
+- **Arrival:** a gate that finds the screen already on one of the step's `until` screens (connecting,
+  loading) presses nothing and counts it as arrival (kind `arrived`, `arrived_early` in the step's log). The
+  step then looks for its goal as usual.
+- **Moved on (found by the replays):** right after a click that loads, the first frame is a fade
+  (`unknown`; the record's 00209, with `loading` from 00210). If an earlier press of the same try already
+  went out, a gate that sees the screen changed presses nothing and leaves it to the step's look for its
+  goal (kind `moved_on`). The first press of a try still stops on a changed screen, as before.
+- **A ready run finishes (found by the replays):** a look costs ~0.8 s, so 3 ready looks in a row may not
+  fit a try's window, and the count started over each try, so a ready screen could miss forever. A run in
+  progress now finishes past the window (at most 2 more looks).
+- **`launch-to-world-pad.json`:** two clicks on the card in one hold, `click … wait:1500 click`. Whichever
+  click finds the popup open loads.
+- **`launch-to-world-bg.json`:** one click per blip. The next try, a new blip, comes after 6 s
+  (`timeout_s`, was 12) and clicks again while the popup is likely still open. That it stays open for 6 s
+  behind is **inferred** (it lasted ~1.5 min once and not ~4.5 min once); the live background run will tell.
+- **Tested (offline):**
+  - **Selftest:** 47 passed, 1 skipped. The press_when check covers:
+    - the one-look gate; the 3-look gate when the wait is stale; one look in a blip;
+    - two clicks while the screen stays;
+    - arrival when the first click already loaded;
+    - `moved_on` after a fade;
+    - a ready run finishing past a short window.
+  - **Mutations:** arrival, the fresh shortcut, the in-blip shortcut, `moved_on` and the run finishing each
+    fail the check.
+  - **Replays:** `replay_record.py --today` 18/18 (the second click refused by `moved_on` where the record
+    fades); `replay_s1a.py` 7/7.
+  - **The replays' fake GRB** now has today's two-click card (`two_click`, today's popup frames). The
+    cases:
+    - `today_busy`: busy, then two clicks in one hold; loads;
+    - `today_selected`: the popup already open; one click loads, and the second's gate arrives;
+    - `today_bg`: two blips, one click each;
+    - on the record's one-click card, the second click's gate arrives (`happy` checks it);
+    - `click_dead` and `pointer_ignored`: three tries of two clicks.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

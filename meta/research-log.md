@@ -11029,3 +11029,12 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   loaded with GRB behind. A click loads when the card's popup is open, and only opens it otherwise.
   Proposal: two clicks in one hold (one blip), and the gate counts a screen already on `until` as arrival
   (notes §3.4).
+- **Then (offline): the two-click step.** classify costs ~0.8 s per full-size frame. So the spinner gate's
+  3-look check inside a blip would have overrun the 3 s window (a bug caught before any live background
+  run), and two gated clicks can't share one blip. Now:
+  - the gate takes one look right after a fresh ready wait, and always in a blip;
+  - a gate that finds connecting or loading counts it as arrival;
+  - the pad path clicks twice in one hold;
+  - the background path clicks once per blip and tries again after 6 s.
+
+  Replays and the selftest cover today's two-click card (notes §3.4).
