@@ -1,13 +1,32 @@
 {
  "name": "lane2b-hill",
- "about": "Lane 2B's Hill test (the Hill backpack's straps rig, BP_wStraps_Hill_MEDIUMVEST, edited), staged on SylDesk in D:\\GRB_Backups\\2026-11-29_poncho-rig\\. The take-out is the 'Take out, after every test' block of lane 2B's put-in/take-out runbook in meta/next-session.md (lane 2, STEP 2, block 4), with the $G/$F/$XR/$ST lines of the 'Put in, take out' block (block 3) as its prelude, extracted at run time and pinned by SHA-256. start = the runbook's clean start plus the backup the take-out copies back and the staged file against SHA256SUMS.txt; launch = the file landed (IN SYNC, its hash in the unpack folder); end = the vanilla forge and IN SYNC (an extra file left in the folder reads NOT IN SYNC). There is no put-in hook yet: the runbook's put-in is a copy and an ATK GUI repack, so the orchestrator cannot run this file until a put-in of file copies is staged (meta/test-harness.md section 3.5). Paths are SylDesk's.",
+ "about": "Lane 2B's Hill test (the Hill backpack's straps rig, BP_wStraps_Hill_MEDIUMVEST, edited), staged on SylDesk in D:\\GRB_Backups\\2026-11-29_poncho-rig\\. The take-out is the 'Take out, after every test' block of lane 2B's put-in/take-out runbook in meta/next-session.md (lane 2, STEP 2, block 4), with the $G/$F/$XR/$ST lines of the 'Put in, take out' block (block 3) as its prelude, extracted at run time and pinned by SHA-256. start = the runbook's clean start plus the backup the take-out copies back and the staged file against SHA256SUMS.txt; launch = the file landed (IN SYNC, its hash in the unpack folder); end = the vanilla forge and IN SYNC (an extra file left in the folder reads NOT IN SYNC). The put-in is the block in H_hill_repacked\\README.md (heading 'H_hill, already repacked'): it copies the forge as layer 4's headless repack wrote it (4bc5104, from the 8C295AFD... backup, saved 2026-12-04) and the staged file into the unpack folder; its prelude is the same block-3 variables, from next-session.md (schema 2: prelude.runbook). start also refuses while $XR is the pre-update folder (runbook step 0). Paths are SylDesk's.",
  "machine": "SylDesk",
+ "schema": 2,
  "hooks": {
+  "putin": {
+   "runbook": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\H_hill_repacked\\README.md",
+   "heading": "H_hill, already repacked",
+   "block": 0,
+   "prelude": {
+    "runbook": "<repo>\\meta\\next-session.md",
+    "heading": "STEP 2 — the real work",
+    "block": 3,
+    "assignments_only": true
+   },
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "B45EDB4AB8C69B9CF9C3C8A87FEFCAEEC2A2948859EE6B81FF8CC0A9E691B167"
+  },
   "takeout": {
    "runbook": "<repo>\\meta\\next-session.md",
    "heading": "STEP 2 — the real work",
    "block": 4,
-   "prelude": {"heading": "STEP 2 — the real work", "block": 3, "assignments_only": true},
+   "prelude": {
+    "heading": "STEP 2 — the real work",
+    "block": 3,
+    "assignments_only": true
+   },
    "cwd": "<repo>",
    "timeout": 900,
    "sha256": "04BDFEABD3F74F01B171E6F6C48A0BC7ADD5F6F610AD333BE8A4C5A9375A1624"
@@ -15,34 +34,77 @@
  },
  "checks": {
   "start": [
-   {"kind": "sha256", "about": "clean start: the vanilla DataPC_Resources_patch_01 (8C295AFD..., 2026-11-29)",
+   {
+    "kind": "cmd",
+    "about": "runbook step 0: the pre-update unpack folder has been moved aside (DataPC_Resources_patch_01.forge.stale-pre-2026-10-08 exists); until then $XR is the pre-update folder and the run stops here, before anything goes in. Moving it and re-extracting is an install write: the hub's, with the maintainer. The IN SYNC check below is what proves the fresh unpack",
+    "argv": [
+     "python",
+     "-I",
+     "-c",
+     "import os,sys; sys.exit(0 if os.path.isdir(sys.argv[1]) else 1)",
+     "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge.stale-pre-2026-10-08"
+    ],
+    "cwd": "<repo>",
+    "expect_exit": 0
+   },
+   {
+    "kind": "sha256",
+    "about": "clean start: the vanilla DataPC_Resources_patch_01 (8C295AFD..., 2026-11-29)",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
-    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"},
-   {"kind": "sync", "about": "clean start: IN SYNC with the fresh unpack (the pre-update folder moved aside)",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sync",
+    "about": "clean start: IN SYNC with the fresh unpack (the pre-update folder moved aside)",
     "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
-    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"},
-   {"kind": "sha256", "about": "the backup the take-out copies back is there and vanilla",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   },
+   {
+    "kind": "sha256",
+    "about": "the backup the take-out copies back is there and vanilla",
     "path": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\live_backup\\DataPC_Resources_patch_01.forge",
-    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"},
-   {"kind": "sha256", "about": "the staged Hill file (SHA256SUMS.txt)",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sha256",
+    "about": "the staged Hill file (SHA256SUMS.txt)",
     "path": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\H_hill\\1_-_BP_wStraps_Hill_MEDIUMVEST.data",
-    "expect": "BED130816F2AC4F2C4570379A9E474E7051B3704C15DB7E85097010C00751F8C"}
+    "expect": "BED130816F2AC4F2C4570379A9E474E7051B3704C15DB7E85097010C00751F8C"
+   }
   ],
   "launch": [
-   {"kind": "sha256", "about": "the Hill file is in the unpack folder",
+   {
+    "kind": "sha256",
+    "about": "the H_hill forge, as layer 4 repacked it (H_hill_repacked README)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "expect": "2FA5794A53F2BA3B0809075A3CB560E7AA32DF1A9D16D57CE8D552D6A4BA33A0"
+   },
+   {
+    "kind": "sha256",
+    "about": "the Hill file is in the unpack folder",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge\\1_-_BP_wStraps_Hill_MEDIUMVEST.data",
-    "expect": "BED130816F2AC4F2C4570379A9E474E7051B3704C15DB7E85097010C00751F8C"},
-   {"kind": "sync", "about": "IN SYNC: the repacked forge is exactly the folder, so the file landed",
+    "expect": "BED130816F2AC4F2C4570379A9E474E7051B3704C15DB7E85097010C00751F8C"
+   },
+   {
+    "kind": "sync",
+    "about": "IN SYNC, 1,438 entries: the forge is exactly the fresh folder plus the file",
     "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
-    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"}
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   }
   ],
   "end": [
-   {"kind": "sha256", "about": "clean end: the vanilla DataPC_Resources_patch_01 again",
+   {
+    "kind": "sha256",
+    "about": "clean end: the vanilla DataPC_Resources_patch_01 again",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
-    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"},
-   {"kind": "sync", "about": "clean end: IN SYNC (none of the three 2B files left in the folder)",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sync",
+    "about": "clean end: IN SYNC (none of the three 2B files left in the folder)",
     "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
-    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"}
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   }
   ]
  }
 }

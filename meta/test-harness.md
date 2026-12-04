@@ -294,8 +294,8 @@ names three things:
 | 2A, S1 (`lane2a-s1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\S1_repacked\README.md`, its one block. It copies the two forges as ATK repacked them on 2026-12-03 and keeps both unpack folders in step. **Take-out:** the lane README's *Take a test out* | the lane README's *Variables* block (`prelude.runbook`, one folder up) | start: both vanilla forges, both IN SYNC. Launch: S1's forges `69B41D46…5BA5` and `EBAFF45E…7AB4`, IN SYNC at 2,411 and 117. End: as the 2A row |
 | 2A, T1 (`lane2a-t1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\T1_repacked\README.md`, its one block ("T1, already repacked"). It copies the two forges as layer 4's headless repack wrote them on 2026-12-04, and the two cloth files and the 145 table into each unpack folder. **Take-out:** S1's, the lane README's *Take a test out* | the lane README's *Variables* block, as S1's | start and end: as S1's. Launch: T1's forges `BBF604C4…0551` and `93466483…C877`, IN SYNC at 2,411 and 117 |
 | 2A (`lane2a`, a put-in through ATK's GUI) | *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
-| 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | start (added 2026-12-04): step 1 (the vanilla forge, IN SYNC 2,409, the vanilla DB `.data`) and the backup and DB `.data` the take-out copies back. Launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9). No put-in hook yet (§11.3) |
-| 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the step's file in the unpack folder, IN SYNC (R2's mesh file not yet). End: `8C295AFD…`, IN SYNC. No put-in hook yet (§11.3) |
+| 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | start (added 2026-12-04): step 1 (the vanilla forge, IN SYNC 2,409, the vanilla DB `.data`) and the backup and DB `.data` the take-out copies back. Launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9). **Put-in** (2026-12-04): `omniscience_repacked\README.md`'s block, from layer 4's headless repack; launch adds its forge and container hashes (§11.3) |
+| 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the repacked forge's hash (Hill, R1), the step's file in the unpack folder, IN SYNC 1,438. End: `8C295AFD…`, IN SYNC. Start refuses first while `$XR` is the pre-update folder (step 0). **Put-in** (Hill, R1; 2026-12-04): `<step>_repacked\README.md`'s block; R2 has none yet (§11.3) |
 
 - **Pinned 2026-12-03:**
 
@@ -305,6 +305,8 @@ names three things:
   | S1's put-in | `40072D61…F47C` |
   | lane 4 take-out | `4985E209…8C7F`, the same on main's `next-session.md` at `6cd01a8` |
   | T1's put-in | `2757C387…F94A`, pinned 2026-12-04; lane 2A's take-out re-checked (`940B654B…5522`) |
+  | lane 2B put-ins: Hill, R1 | `B45EDB4A…B167`, `6D0FD7E4…CD2C`, pinned 2026-12-04 |
+  | lane 4 put-in | `054DEE09…25BA`, pinned 2026-12-04 |
   | lane 2B take-out (all three steps) | `04BDFEAB…1624`, pinned 2026-12-04 from main's `next-session.md` at `8614bf1`; lane 4's re-checked |
 
   The session that wrote the harness pinned them after reading each extracted script line by line
@@ -1337,7 +1339,7 @@ its second reader, with the never-stick checks 56/56 live). The specs are `s1a-b
 > showed what it rests on: covered capture, focus round-trips, the cloth simulating in the
 > background (layer 3: 0.944 behind, 0.921 in front), and a background quit.
 
-### 11.3 Lane 2B and lane 4 on the pad route (2026-12-04, not runnable yet)
+### 11.3 Lane 2B and lane 4 on the pad route (2026-12-04)
 
 **What they are.** The other staged keyboard tests, written to ride the unattended route (§11.1):
 - `lane2b-hill-pad`, `lane2b-r1-pad` and `lane2b-r2-pad`: the poncho rig's tests, in order (next-session
@@ -1374,42 +1376,61 @@ Each uses S1a-pad's route and S1a-pad's layer-2 pins (`d865acf`): `await-game`, 
 
 The selftest checks all of this on the shipped files.
 
-**What blocks them: no put-in a hook can run.** §3.5's rule is that the put-in is a hook only when it
-is file copies.
-- Lane 4 puts in by ATK GUI steps: unpack the DB container, repack it, repack the forge (steps 3–6).
-- Lane 2B needs:
-  - a fresh ATK unpack of the Resources patch, once;
-  - an ATK repack per step;
-  - for R2, the mesh `.data` made in ATK's GUI, and the prefetch call is still open.
-- Nothing pre-repacked is staged yet. The start checks hash both backups, so a run refuses before
-  anything goes in.
-  - Lane 2B's `live_backup\DataPC_Resources_patch_01.forge` exists since 2026-12-04 (176,390,144 B,
-    `8C295AFD…`, re-hashed here), where the take-out and the checks already point.
-  - Lane 4's `backup\` does not exist yet.
-- **Decided by the hub (2026-12-04): lane 2A's S1 pattern.**
-  1. Each step is repacked once, without a launch, and saved as `<step>_repacked\`: the forge plus
-     the unpack-folder files, with their hashes.
-  2. A README "copy in" block puts them in, and the hooks pin it. Its hashes become the launch
-     checks.
-  3. Who repacks: layer 4, headless, with the maintainer's yes. It is building `unpack-data` /
-     `repack-data` and a per-step wrapper that write lane 4's and 2B's Hill and R1 `<step>_repacked\`
-     folders into `D:\GRB_Backups`. R2's mesh stays an import in ATK's GUI.
-  4. The README blocks are written once those folders exist.
-- **Until then,** `plan` reports one problem for each of the four specs: there is no `hooks.putin`.
+**The put-in: copied in from layer 4's headless repacks.** §3.5's rule is that the put-in is a hook
+only when it is file copies, and the runbooks put in through ATK's GUI. The hub decided on lane 2A's
+S1 pattern on 2026-12-04:
+- Each step is repacked once, without a launch, into `<step>_repacked\`.
+- A README "copy in" block puts it in, the hooks pin that block, and its hashes become the launch
+  checks.
+- Layer 4 built the folders headlessly (`4bc5104`, `stage_repack.py`; its hand-over is
+  `harness-repack-2026-12-04.md` in the shared notes).
+
+| Step | Folder | Put-in block copies | Pinned | Launch checks |
+| --- | --- | --- | --- | --- |
+| Hill | `2026-11-29_poncho-rig\H_hill_repacked\` | the forge to `$G`; `H_hill\`'s file to `$XR` | `B45EDB4A…B167` | the forge `2FA5794A…33A0`, the file's hash in `$XR`, IN SYNC 1,438 |
+| R1 | `2026-11-29_poncho-rig\R1_rig_repacked\` | the forge to `$G`; `R1_rig\`'s file to `$XR` | `6D0FD7E4…CD2C` | the forge `882DBE84…1C30`, the file's hash in `$XR`, IN SYNC 1,438 |
+| lane 4 | `2026-11-30_lane4-omniscience\omniscience_repacked\` | the forge to `$G`; the DB container to `$X` | `054DEE09…25BA` | the forge `FB88AABC…9658`, the container `07797A2E…E8F3`, IN SYNC, `db_patch --compare` "changed 0" |
+
+- **The prelude stays in the repo.** Each block is in a README on `D:`, but its variables come from
+  `next-session.md` (schema 2's `prelude.runbook`). For 2B that is block 3 of STEP 2; for lane 4,
+  step 2's block.
+- **Lane 4's pins are one build's.** ATK's `SignatureBlock` stamps the write time into a container
+  repack, so a rebuild hashes differently. Hill and R1 are forge-only and reproducible.
+- **Lane 4's copy-in replaces runbook steps 3–6.** The GUI route would stop at step 3: ATK's container
+  unpack loses 317 record names, which layer 4's `--keep-names` keeps.
+- **Lane 4's take-out on this route.** Its last line removes the edit from `$DB`, which this route
+  never creates. It prints "cannot find path", and the hook still exits 0. (Tested here:
+  `powershell -File` exits 0 on that error.)
+
+**What still stops a run, before anything goes in:**
+- **Lane 2B: the install's Resources unpack folder is the pre-update one.**
+  - Runbook step 0 moves it aside and re-extracts the live forge. That is an install write, so it is
+    the hub's job, with the maintainer.
+  - Each 2B hooks file's first start check refuses until `…\DataPC_Resources_patch_01.forge.stale-pre-2026-10-08`
+    exists. It exits 1 today. The IN SYNC check after it proves the fresh unpack.
+  - It sits in `check start`, the last pre-flight step, so the run stops there as `preflight-failed`,
+    with nothing put in.
+- **Lane 4: `backup\DataPC_patch_01.forge` doesn't exist yet.** The take-out copies it back, so the
+  start check that hashes it refuses until it is there at `754F960E…`.
+- **R2** has no put-in until its mesh `.data` comes out of ATK's GUI import. Layer 4 has its
+  PrefetchInfo staged and pinned.
 
 **The background route** (§11.2) can replace the pad route once it is merged and live.
 - Lane 4 switches with no loss.
 - Lane 2B would keep only the load verdict. The background route takes no focus, so there is no
   `kilt-motion` and no frames, until layer 2 has a background motion script.
 
-> **Verified (2026-12-04, offline):** lane 4's take-out pin (`4985E209…8C7F`) still matches
-> `next-session.md`. Lane 2B's take-out is pinned at `04BDFEAB…1624`, after reading the extracted
-> script line by line against the runbook. The orchestrator's selftest has 488 checks, all passing,
-> including fake runs of both shapes and a drive that stops. On a scratch copy with layer 2's
-> `d865acf` files, `plan` shows every tool pin matching, and the missing put-in is its only problem
-> for these four.
+> **Verified (2026-12-04, offline):**
+> - Lane 4's take-out pin (`4985E209…8C7F`) still matches `next-session.md`. Lane 2B's take-out is
+>   pinned at `04BDFEAB…1624`, after reading the extracted script line by line against the runbook.
+> - Every file in the three `<step>_repacked\` folders hashes as its `SHA256SUMS.txt` says.
+> - The three put-ins were pinned after reading each extracted script against its README.
+> - The orchestrator's selftest has 499 checks, all passing, including fake runs of both shapes and
+>   a drive that stops.
+> - On a scratch copy with layer 2's `d865acf` files, `plan` has no problems for Hill, R1 and lane 4.
+>   R2's only problem is its missing put-in.
 >
-> **Not run:** any of them.
+> **Not run:** any of them. A run from main also waits for layer 2's `d865acf` (§11.4).
 
 ### 11.4 T1 on the pad route (2026-12-04)
 

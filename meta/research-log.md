@@ -11154,3 +11154,51 @@ maintainer's choice. Nothing here touched it, and nothing was launched.
 
 ### Not run
 - T1.
+
+## Entry — 2026-12-04 (ninth) — Lane 2B (Hill, R1) and lane 4 get put-ins from layer 4's headless repacks
+
+**Trigger:** the hub, once layer 4 had built `H_hill_repacked\`, `R1_rig_repacked\` and
+`omniscience_repacked\` (`4bc5104`). Built offline on `test-harness`, nothing launched. GRB was
+running in the world by the maintainer's choice, and nothing here touched it.
+
+### What was built
+- **Three "copy in" READMEs on `D:`,** in S1's shape.
+  - **Hill and R1:** the forge into the install, and the staged step file into `$XR`, as the
+    runbook's own put-in does.
+  - **Lane 4:** the forge, and the repacked DB container beside it in `$X`.
+  - Each block shows its hashes and IN SYNC, and gives the variables from `next-session.md`.
+- **The hooks:**
+  - `lane2b-hill` and `lane2b-r1` gained their put-ins and the repacked forge's hash at launch.
+  - `lane4` gained its put-in, and the forge's and container's hashes at launch.
+  - The three put-ins are pinned at `B45EDB4A…B167`, `6D0FD7E4…CD2C` and `054DEE09…25BA`.
+- **A step-0 check on all three 2B files:** check start refuses until the pre-update Resources unpack
+  folder has been moved aside as `…stale-pre-2026-10-08`.
+- **The selftest** checks each put-in's shape, prelude and launch pin, and the step-0 check. It now
+  has 499 checks.
+
+### VERIFIED (offline)
+- **Every file in the three folders** hashes as its `SHA256SUMS.txt` says:
+  - Hill: 176,455,680 B, `2FA5794A…33A0`;
+  - R1: 176,455,680 B, `882DBE84…1C30`;
+  - lane 4: the forge, 831,291,392 B, `FB88AABC…9658`, and the container, 13,908,173 B,
+    `07797A2E…E8F3`.
+- **Each extracted put-in** is its README block, with the right prelude.
+- **The step-0 check exits 1 today:** no stale folder exists, so `$XR` is still the pre-update one.
+- **`powershell -File` exits 0** when a `Remove-Item` of a missing path is its last line. So lane 4's
+  take-out passes on this route, where `$DB` never exists. Tested in scratch.
+- **`plan`** on a scratch copy with layer 2 at `d865acf`:
+  - no problems for `lane2b-hill-pad`, `lane2b-r1-pad`, `lane4-pad`, `t1-pad` and `s1a-pad`;
+  - `lane2b-r2-pad`'s only problem is its missing put-in.
+
+### Before a run (not ours to do)
+- **2B, runbook step 0:** move the pre-update `$XR` aside and re-extract the live forge. That is an
+  install write, so it falls to the hub and the maintainer.
+- **Lane 4:** `backup\DataPC_patch_01.forge` must exist at `754F960E…`. The take-out copies it back,
+  and check start refuses until it does.
+- **Layer 2 at `d865acf` merged,** for a run from main.
+- **R2:** the mesh `.data` from ATK's GUI.
+
+### INFERRED, not checked
+- After step 0, a GUI unpack of the live forge plus the step file reads IN SYNC against layer 4's
+  forge (1,438). Layer 4 checked it against its own unpack, at 1,437 plus 1. The launch check settles
+  it at run time.

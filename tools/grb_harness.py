@@ -2887,6 +2887,29 @@ def selftest():
                and not (sha_on(t1h, "launch", ".forge") & sha_on(s1h, "launch", ".forge")),
                "lane2a-t1 is lane2a-s1 with its own put-in block and launch hashes: the same take-out, start and end "
                "checks and prelude, and launch hashes S1's never match")
+        # the copy-in put-ins from layer 4's <step>_repacked folders: their variables come from the runbook
+        # in the repo, and check launch pins the exact forge the block copies in
+        for hf, fx in (("lane2b-hill.hooks.json", "\\datapc_resources_patch_01.forge"),
+                       ("lane2b-r1.hooks.json", "\\datapc_resources_patch_01.forge"),
+                       ("lane4.hooks.json", "\\datapc_patch_01.forge")):
+            d = hooks_of(hf)
+            if not d or "putin" not in (d.get("hooks") or {}):
+                continue
+            pu = d["hooks"]["putin"]
+            ok(pu["runbook"].lower().endswith("_repacked\\readme.md")
+               and (pu.get("prelude") or {}).get("runbook") == "<repo>\\meta\\next-session.md"
+               and pu["prelude"].get("assignments_only") is True and len(sha_on(d, "launch", fx)) == 1
+               and not (sha_on(d, "launch", fx) & sha_on(d, "start", fx)),
+               f"{hf}: the put-in is a <step>_repacked README block with next-session.md's variables, and check "
+               f"launch pins one forge hash that is not the start's")
+        for s_ in ("hill", "r1", "r2"):
+            d = hooks_of(f"lane2b-{s_}.hooks.json")
+            if d:
+                c0 = (d["checks"].get("start") or [{}])[0]
+                ok(c0.get("kind") == "cmd" and "runbook step 0" in c0.get("about", "")
+                   and c0["argv"][-1].endswith("DataPC_Resources_patch_01.forge.stale-pre-2026-10-08"),
+                   f"lane2b-{s_}: check start first refuses while the install's Resources unpack folder is the "
+                   f"pre-update one (runbook step 0)")
         b2h = [hooks_of(f"lane2b-{s_}.hooks.json") for s_ in ("hill", "r1", "r2")]
         if all(b2h):
             fr = "\\datapc_resources_patch_01.forge"

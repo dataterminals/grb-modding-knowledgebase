@@ -1,13 +1,32 @@
 {
  "name": "lane4",
- "about": "Lane 4's first write test (MK1 riflemen get Miter_Omniscience), staged on SylDesk in D:\\GRB_Backups\\2026-11-30_lane4-omniscience\\. The take-out is step 8 of lane 4 in meta/next-session.md (the 'Undo, always' block), with the variable lines of step 2's block as its prelude, extracted at run time and pinned by SHA-256. start = step 1 plus the two files the take-out copies back (so it refuses while another test, such as lane 2A's S1, is in DataPC_patch_01); launch = step 6; end = step 9. There is no put-in hook: steps 3-6 are ATK GUI repacks, so the orchestrator cannot run this file until a put-in of file copies is staged (meta/test-harness.md section 3.5). Paths are SylDesk's.",
+ "about": "Lane 4's first write test (MK1 riflemen get Miter_Omniscience), staged on SylDesk in D:\\GRB_Backups\\2026-11-30_lane4-omniscience\\. The take-out is step 8 of lane 4 in meta/next-session.md (the 'Undo, always' block), with the variable lines of step 2's block as its prelude, extracted at run time and pinned by SHA-256. start = step 1 plus the two files the take-out copies back (so it refuses while another test, such as lane 2A's S1, is in DataPC_patch_01); launch = step 6; end = step 9. The put-in is the block in omniscience_repacked\\README.md (heading 'Omniscience, already repacked'): it copies the forge and the DB container as layer 4's headless repack wrote them (4bc5104, saved 2026-12-04; one build's hashes, since ATK's SignatureBlock stamps the write time) and replaces runbook steps 3-6, whose GUI route would stop at step 3 on the 317 record names ATK's unpack loses. Its prelude is step 2's variables (schema 2: prelude.runbook). The take-out's last line (Remove-Item in $DB, which this route never creates) prints a harmless error; the hook exits 0. Paths are SylDesk's.",
  "machine": "SylDesk",
+ "schema": 2,
  "hooks": {
+  "putin": {
+   "runbook": "D:\\GRB_Backups\\2026-11-30_lane4-omniscience\\omniscience_repacked\\README.md",
+   "heading": "Omniscience, already repacked",
+   "block": 0,
+   "prelude": {
+    "runbook": "<repo>\\meta\\next-session.md",
+    "heading": "Lane 4 — the gameplay / AI database",
+    "block": 0,
+    "assignments_only": true
+   },
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "054DEE098D77C26D91A61736053BB2957AC2592E8F258F01EE9934B4829A25BA"
+  },
   "takeout": {
    "runbook": "<repo>\\meta\\next-session.md",
    "heading": "Lane 4 — the gameplay / AI database",
    "block": 1,
-   "prelude": {"heading": "Lane 4 — the gameplay / AI database", "block": 0, "assignments_only": true},
+   "prelude": {
+    "heading": "Lane 4 — the gameplay / AI database",
+    "block": 0,
+    "assignments_only": true
+   },
    "cwd": "<repo>",
    "timeout": 900,
    "sha256": "4985E2098BD435894217E5AAA516FB54987003483960E6487B018DED41638C7F"
@@ -15,42 +34,90 @@
  },
  "checks": {
   "start": [
-   {"kind": "sha256", "about": "step 1: the vanilla DataPC_patch_01 (a different hash: another test, maybe lane 2A's, is still in)",
+   {
+    "kind": "sha256",
+    "about": "step 1: the vanilla DataPC_patch_01 (a different hash: another test, maybe lane 2A's, is still in)",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
-    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"},
-   {"kind": "sync", "about": "step 1: IN SYNC, 2,409 entries",
+    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"
+   },
+   {
+    "kind": "sync",
+    "about": "step 1: IN SYNC, 2,409 entries",
     "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
-    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"},
-   {"kind": "sha256", "about": "step 1: the vanilla DB .data in the unpack folder (another hash: the database moved, restage)",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"
+   },
+   {
+    "kind": "sha256",
+    "about": "step 1: the vanilla DB .data in the unpack folder (another hash: the database moved, restage)",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge\\1_-_DBContainerEntry_0X104634F921.data",
-    "expect": "D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624"},
-   {"kind": "sha256", "about": "step 2: the backup the take-out copies back is there and vanilla",
+    "expect": "D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624"
+   },
+   {
+    "kind": "sha256",
+    "about": "step 2: the backup the take-out copies back is there and vanilla",
     "path": "D:\\GRB_Backups\\2026-11-30_lane4-omniscience\\backup\\DataPC_patch_01.forge",
-    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"},
-   {"kind": "sha256", "about": "the vanilla DB .data the take-out copies back (SHA256SUMS.txt)",
+    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"
+   },
+   {
+    "kind": "sha256",
+    "about": "the vanilla DB .data the take-out copies back (SHA256SUMS.txt)",
     "path": "D:\\GRB_Backups\\2026-11-30_lane4-omniscience\\vanilla\\1_-_DBContainerEntry_0X104634F921.data",
-    "expect": "D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624"}
+    "expect": "D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624"
+   }
   ],
   "launch": [
-   {"kind": "sync", "about": "step 6: the forge is exactly the unpack folder (IN SYNC)",
+   {
+    "kind": "sha256",
+    "about": "the omniscience forge, as layer 4 repacked it (omniscience_repacked README)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "expect": "FB88AABC807F5B5B6A53AE0ABAD7E66587A7E2248DAF602431FF8981178C9658"
+   },
+   {
+    "kind": "sha256",
+    "about": "the repacked DB container in the unpack folder",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge\\1_-_DBContainerEntry_0X104634F921.data",
+    "expect": "07797A2EAA6C33D34B7FE5995D85387C5F2931226A9A1D9B35B2838C0144E8F3"
+   },
+   {
+    "kind": "sync",
+    "about": "step 6: the forge is exactly the unpack folder (IN SYNC)",
     "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
-    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"},
-   {"kind": "cmd", "about": "step 6: the repacked DB container is in the forge (changed 0)",
-    "argv": ["python", "tools\\db_patch.py", "--compare",
-             "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge\\1_-_DBContainerEntry_0X104634F921.data",
-             "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge"],
-    "cwd": "<repo>", "expect_exit": 0, "expect_regex": "\\| changed 0 \\("}
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"
+   },
+   {
+    "kind": "cmd",
+    "about": "step 6: the repacked DB container is in the forge (changed 0)",
+    "argv": [
+     "python",
+     "tools\\db_patch.py",
+     "--compare",
+     "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge\\1_-_DBContainerEntry_0X104634F921.data",
+     "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge"
+    ],
+    "cwd": "<repo>",
+    "expect_exit": 0,
+    "expect_regex": "\\| changed 0 \\("
+   }
   ],
   "end": [
-   {"kind": "sha256", "about": "step 9: the vanilla DataPC_patch_01",
+   {
+    "kind": "sha256",
+    "about": "step 9: the vanilla DataPC_patch_01",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
-    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"},
-   {"kind": "sha256", "about": "step 8: the vanilla DB .data back in the unpack folder",
+    "expect": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75"
+   },
+   {
+    "kind": "sha256",
+    "about": "step 8: the vanilla DB .data back in the unpack folder",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge\\1_-_DBContainerEntry_0X104634F921.data",
-    "expect": "D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624"},
-   {"kind": "sync", "about": "step 9: IN SYNC, 2,409 entries, as lane 2A's step 0 expects",
+    "expect": "D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624"
+   },
+   {
+    "kind": "sync",
+    "about": "step 9: IN SYNC, 2,409 entries, as lane 2A's step 0 expects",
     "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
-    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"}
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge"
+   }
   ]
  }
 }
