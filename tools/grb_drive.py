@@ -2149,7 +2149,8 @@ def stance_verdict(shifts, t=STANCE_SHIFT, most=STANCE_PRESSES, match=STANCE_MAT
     -> ("press", None) | ("standing", how) | ("unclear", why)."""
     if shifts and abs(shifts[-1]) < t:
         return "unclear", (f"press {len(shifts)} moved the operator {shifts[-1]:+.3f} of the picture's height "
-                           f"against the scene, under {t}: B didn't change the stance (a vehicle, water, a menu?), "
+                           f"against the scene, under {t}: the crouch press didn't change the stance (not GRB's "
+                           f"crouch button, a vehicle, water, a menu?), "
                            f"or the picture was too soft to match (op_sharp under {STANCE_SHARP})")
     if len(shifts) >= 2 and shifts[-2] >= t and shifts[-1] <= -t:
         ratio = shifts[-2] / -shifts[-1]
@@ -5180,7 +5181,8 @@ def script_prepare(a, t, rd, steps, out):
     the pad goes neutral and unplugs. Frames of every move are kept under D/prepare."""
     if a.input != "pad":
         raise Abort(EXIT_USAGE, "prepare drives the virtual pad: add --input pad", kind="usage")
-    nudge, press = seq([PREPARE_NUDGE], "pad"), seq([PREPARE_PRESS], "pad")
+    btn = getattr(a, "stance_button", None) or "B"                 # --stance-button: GRB's crouch on the pad
+    nudge, press = seq([PREPARE_NUDGE], "pad"), seq([PREPARE_PRESS.replace("pad:B:", f"pad:{btn}:")], "pad")
     items = out["prepare"] = {}
     pdir = os.path.join(rd, "prepare")
     os.makedirs(pdir, exist_ok=True)
@@ -5628,6 +5630,10 @@ def build_parser():
     p.add_argument("--refs", help="reference screens for a path JSON")
     p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
     p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion, prepare: frame interval (default 100)")
+    p.add_argument("--stance-button", default="B", choices=("A", "B", "X", "Y", "LB", "RB", "LS", "RS", "UP", "DOWN",
+                                                              "LEFT", "RIGHT"),
+                   help="prepare: the pad button that toggles crouch (default B, from launch-era lists; live on "
+                        "2026-12-04 B was 'back' in a menu but did not crouch in the world)")
     p.add_argument("--need-day", action="store_true",
                    help="prepare: stop (exit 1, not_day) unless GRB shows daylight; without it, night is only flagged")
     p.add_argument("--sequence", help="kilt-motion: override the motion sequence")
