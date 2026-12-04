@@ -10369,3 +10369,64 @@ didn't crouch.
 - **For the hem metric:** the 05:12 sprint run is a vanilla burst in daylight, with walk, sprint and
   turn: a candidate first vanilla baseline. It is at
   `D:\GRB_Backups\harness-runs\20261204-051201_sprint1-hold\motion`.
+
+---
+
+## Entry — 2026-12-04 (fourth) — Character select is not the world: a higher threshold, `select?`, and the HUD minimap as the world signal
+
+**Trigger:** the hub's report on M3a (pid 40720, `C:\Users\<user>\grb_harness\runs\20261204-m3a\watch`).
+Layer 1 said `world?` at +118.6 s ("reads settled at 1605.8 MB"). Layer 2's frames showed GRB still
+at character select. The fix is on the `test-harness` branch. It reads only saved run folders;
+nothing touched the install or launched the game.
+
+### VERIFIED (saved watches on SylDesk, read offline)
+- **Character select reads about 1.6 GB, and the world twice that.**
+  - From the `samples.jsonl` of five watches, character select read 1,601.5 MB (restart),
+    1,602.4 MB (record-launch) and 1,605.8 MB (M3a).
+  - The worlds read 3,236–3,365 MB: S1a 2026-12-03, S1's click-through, record-launch, restart.
+  - In record-launch and restart, layer 2's pad path waited at character select under 20 s (a flat
+    1,602 MB from +82 s to +98.7 s), so no settle fired and the load ran on into the world. M3a
+    waited longer: 0.5 MB in the last 20 s, past the old 1,536 MB threshold, so `world?`.
+- **GRB's HUD minimap separates them by picture.** I ran layer 2's `minimap()` (`grb_drive.py`)
+  over all 56 PNG shots layer 1 saved in S1a, record-launch, restart and M3a. They are the
+  1584×861 client area, the size layer 2 fitted it on.
+  - Every in-world frame read **seen**: ring 0.82–0.95, arrow 0.19–0.20, around 0.
+  - No frame before the world did: splash, boot, menu, loading, and M3a's character select at
+    +118.6 s (ring 0.281, arrow 0). The highest of them read ring 0.292, arrow 0.011.
+  - The minimap showed 15–20 s before the reads eased: S1a +93.8 s against +113.6 s,
+    record-launch +122.3 against +139.4, restart +133.3 against +148.2.
+- **Importing `grb_drive.py` from layer 1 has no side effects that matter.** Its DPI awareness is
+  set only in its `main()`, and its atexit hook releases only what it holds, which here is
+  nothing.
+- **Selftests:**
+  - layer 1 `--no-windows` 70/70; the orchestrator 354/354.
+  - One full round: 103 of 104. The one failure was `load-hang`: its stand-in now eases inside the
+    character-select band, so it is `select?` by design. The test was fixed afterwards.
+  - That round ran while GRB (pid 40720, M3a's) was still up. I hadn't checked first; the hub was
+    told. The stand-ins are off-screen Python windows, followed, captured and killed by their own
+    pids, so nothing reached GRB.
+  - The rerun waits for GRB to be closed.
+
+### What changed (layer 1)
+- **The world by its HUD minimap.**
+  - From `boot` on, each frame layer 1 already grabs goes through layer 2's detector. Two frames
+    in a row make it `world` (no question mark), `world_signal: minimap`.
+  - `--no-minimap`, a missing `grb_drive.py`, the HUD off or a black capture leave it to the
+    reads. The JSON's `minimap_used` and each sample's `minimap` say which.
+- **`--world-min-mb` is 2,560** (was 1,536).
+- **New `select?`.** A load that settles, or eases under `--world-settle-mb`, between
+  `--select-min-mb` (1,200) and the world threshold is character select. Reads resuming from it
+  (or from `loading-settled?`) are the second load, back to `loading`. An eased load in that band is
+  never a `load-timeout`.
+- **A stand-in that settles at "character select", loads again and draws a minimap** at layer 2's
+  geometry. Through layer 1's PrintWindow capture, layer 2's detector finds it.
+
+### INFERRED
+- **2,560 MB is a midpoint between two plateaus,** fitted to one install and one character's spawn
+  points. A world loaded in under 2.5 GB with the HUD off would stay `select?`, never `world?`. No
+  such world is known.
+- **The minimap's fit is for GRB windowed at 1584×861.** Another size reads as no minimap, which
+  fails closed.
+
+### Files
+- `tools/grb_launch_watch.py`, `meta/test-harness.md` §3.2, §3.8, §10.2.

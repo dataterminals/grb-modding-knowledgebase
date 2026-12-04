@@ -143,16 +143,55 @@ has the full usage. Its commands and JSON keys, as the orchestrator calls them, 
 
 ### 3.2 Phases
 
-`starting → splash → boot → menu? → loading → world?`
+`starting → splash → boot → menu? → loading → select? → loading → world?` (or `world`, by the
+HUD minimap)
 
 | Phase | Entered when | Default |
 | --- | --- | --- |
 | `splash` | the splash window exists, the engine window doesn't | — |
 | `boot` | the engine window appears | vanilla: ~8 s after the splash (ReShade log) |
 | `menu?` | ≥ `--boot-min-mb` read, then < `--settle-mb` read over `--settle-secs` | 200 MB, 2 MB, 20 s |
-| `loading` | reads resume `--resume-mb` past the settle point: a save load | 50 MB |
-| `world?` | ≥ `--world-min-mb` read in total, then reads under `--world-settle-mb` over `--settle-secs` (an open world streams), or settled under `--settle-mb` | 1,536 MB (menu ~0.57 GB, world 3.96 GB); 25 MB per 20 s |
-| `loading-settled?` | settled again **under** that threshold: a load stall, or a quick return to the menu | — |
+| `loading` | reads resume `--resume-mb` past the settle point: a save load, or from `select?` the second load | 50 MB |
+| `select?` | a load settles, or eases under `--world-settle-mb`, between `--select-min-mb` and `--world-min-mb` read: character select | 1,200 MB (character select read 1,601.5–1,605.8 MB) |
+| `world?` | ≥ `--world-min-mb` read in total, then reads under `--world-settle-mb` over `--settle-secs` (an open world streams), or settled under `--settle-mb` | **2,560 MB** (since 2026-12-04; was 1,536) (worlds read 3,236–3,365 MB); 25 MB per 20 s |
+| `world` | GRB's HUD minimap on two grabbed frames in a row (layer 2's detector), or a `world` reference | — |
+| `loading-settled?` | settled again **under** `--select-min-mb`: a load stall, or a quick return to the menu | — |
+
+**The world by its HUD minimap (2026-12-04).** From `boot` on, layer 1 runs layer 2's `minimap()`
+from `grb_drive.py` over every frame it already grabs. Two frames in a row with the minimap make it
+`world`, without a question mark (`world_signal: minimap`). `--no-minimap` turns this off, and so
+does a missing or broken `grb_drive.py`. Then, as with the HUD off or a black capture, the read
+volume decides, as below. The JSON's `minimap_used` says which.
+- **Verified (offline, layer 2's detector on every screenshot layer 1 saved in four runs):**
+  - S1a 2026-12-03, record-launch, restart and M3a on 2026-12-04: 56 shots at GRB's 1584×861
+    client size.
+  - Every in-world frame read **minimap** (ring 0.82–0.95, arrow 0.19–0.20).
+  - No other frame did: splash, boot, menu, loading, and M3a's character select (ring ≤ 0.292,
+    arrow ≤ 0.011).
+  - The minimap showed 15–20 s before the reads eased: S1a +93.8 s against +113.6 s, record-launch
+    +122.3 against +139.4, restart +133.3 against +148.2.
+- **Inferred:** the detector's geometry is layer 2's fit for GRB windowed at 1584×861. Another
+  window size, a HUD turned off, or a map full of the arrow's blue (water?) reads as no minimap,
+  and the reads still decide. That fails closed.
+
+**Character select is not the world (M3a, 2026-12-04).** GRB reads about 1.6 GB before character
+select and settles there while it waits. With `--world-min-mb` at 1,536, M3a's watch called that
+`world?` ("reads settled at 1605.8 MB"), and layer 2's frames showed the path still waiting at
+character select. An unattended run would have started its in-world steps there.
+- **Verified (the watches' `samples.jsonl`):**
+  - Character select read **1,601.5–1,605.8 MB** in record-launch, restart and M3a.
+  - In the first two, the pad path waited there under 20 s, so no settle fired. M3a waited longer:
+    0.5 MB in the last 20 s.
+  - Every world read **3,236–3,365 MB** (S1a, S1's click-through, record-launch, restart).
+- **Now:**
+  - `--world-min-mb` is 2,560.
+  - A load that settles, or eases under `--world-settle-mb`, between `--select-min-mb` (1,200) and
+    that is `select?`. Reads that resume from it are the second load, back to `loading`.
+  - An easing load in that band is never a `load-timeout`. Waiting at character select is not a
+    hang.
+- **Inferred:** 2,560 MB sits 1.6× above character select and 0.65 GB under the smallest world
+  seen. A world that loads in under 2.5 GB, reached with the HUD off, would end up `select?` and
+  the watch would run to `--max-minutes`, not `world?`. No such world is known.
 
 A phase ending in `?` is a read-volume guess. A reference match turns `menu?` into `menu` and
 `world?` into `world` ([§3.4](#34-references-how-menu-loses-its-question-mark)). Since S1a, a
@@ -183,8 +222,9 @@ and the menu before reads settled, and the watch stayed at `boot` while GRB was 
 - **Verified (an offline replay):** on those samples, `world?` comes at +136.3 s, with 15.3 MB read
   in the last 20 s.
 
-The watch's JSON says what made it `world?`: `world_signal` is `settle`, `stream`, `load-timeout`,
-`boot-timeout`, `attached` (a `--pid` already past the world threshold) or `ref`.
+The watch's JSON says what made it `world?` or `world`: `world_signal` is `minimap`, `settle`,
+`stream`, `load-timeout`, `boot-timeout`, `attached` (a `--pid` already past the world threshold)
+or `ref`.
 
 ### 3.3 Hang rules
 
@@ -366,6 +406,20 @@ changes:
 
 ### 3.8 Verified by the selftest vs untested
 
+> **Updated after M3a's character select (2026-12-04):** `--no-windows` has **70 checks**, all
+> passing. The orchestrator's has 354, unchanged.
+> - The new unit checks: layer 2's detector loads; it sees a synthetic HUD minimap at 1584×861 and
+>   not the same frame without one; the defaults put character select between the two thresholds.
+> - The full `--selftest` adds three stand-in jobs:
+>   - `select-world`: the stand-in settles at "character select", loads again and draws a HUD
+>     minimap. That gives `select?` and then `world` by `minimap`, through layer 1's own
+>     PrintWindow capture.
+>   - `select-reads`: the same with `--no-minimap` gives `select?`, then `world?` by `stream`.
+>   - `select-band`: an eased load in the band stays `select?`, never killed.
+> - The last full round passed all but `load-hang`. That test's stand-in now eases inside the band,
+>   so it is `select?` by design; the band is now emptied for it. The rerun waits for GRB to be
+>   closed.
+>
 > **Updated after S1's click-through (2026-12-04):** the full `--selftest` has **98 checks**, all
 > passing; `--no-windows` is still 67, and the orchestrator's 354. There are three new stand-ins
 > that read straight from the boot into a streaming world, with no settle between:
@@ -693,7 +747,7 @@ first sketches; where a notes page disagrees, the notes page wins.
 | `hook pin HOOKS putin\|takeout` | the same, without `script`. It **prints** the new hash and never writes it into the file, so a person reviews it between `show` and `pin` | 0; 5 a block not found |
 | `check HOOKS start\|launch\|end` | `stage`, `results`: `[{kind, about, ok, detail}]` | 0 all pass; 1 any fails, **or the stage has no checks**, so an unverified install never counts as a start state |
 | `hook run HOOKS putin\|takeout --granted G` | `hook`, `sha256`, `exit_code`, `script`, `log` | 0 the block ran clean; 1 it failed; 5 a pin mismatch, GRB or ATK running, or a run folder `cmd.exe` can't see (then also `run_dir_visible: false`) |
-| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase`, `world_signal` (`settle`, `stream`, `load-timeout`, `boot-timeout`, `attached`, `ref`, or null), `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
+| `watch --label L --launch steam\|none --until world --granted G --kill-on-hang --takeout-after never` | `outcome`, `phase` (`world` by the HUD minimap, `world?` by reads; `select?` is character select, rank 5, short of the world), `world_signal` (`minimap`, `settle`, `stream`, `load-timeout`, `boot-timeout`, `attached`, `ref`, or null), `minimap_used`, `hang_rule`, `exit_code`, `killed`, `report`, `shots` | 0 reached `--until` with the game alive; 1 hang, crash, exit or timeout; 3 no process; 5 refused |
 | `watch --pid P --until exit --kill-on-hang --granted G --max-minutes M` | the same, and `alive`. The orchestrator reads `alive`, not `pid`, to know whether the game is up | 0 the game exited cleanly; 1 hang (killed if asked), crash, or still running at `M`; 3 no such pid |
 
 **With `--pid`, the watcher kills by PID,** never by image name. **A late attach doesn't time the
