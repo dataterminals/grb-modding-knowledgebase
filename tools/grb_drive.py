@@ -15,7 +15,8 @@ and presses keys, nothing else.
     python tools/grb_drive.py send --granted G ESC wait:800 "W:1500"        # GRB must be in front
     python tools/grb_drive.py run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]
     python tools/grb_drive.py run --script kilt-motion --input pad --pid P --run-dir D --granted G
-    python tools/grb_drive.py run --script prepare --input pad --pid P --run-dir D --granted G [--need-day]
+    python tools/grb_drive.py run --script prepare --input pad --pid P --run-dir D --granted G [--need-day] \\
+                                  [--stand-by sprint|crouch] [--stance-button B]
     python tools/grb_drive.py run --script quit --pid P --run-dir D --granted G [--wait-exit 90]
     python tools/grb_drive.py run --script path.json --refs refs.json --pid P --run-dir D --granted G
     python tools/grb_drive.py run --script tools/paths/title-to-world-pad.json --input pad --pid P \\
@@ -90,14 +91,20 @@ Named scripts for `run`:
                  not_in_world); the HUD (kept on: the world check needs it); the light (day, dusk or
                  night from the picture's bright tail; night is flagged, --need-day stops on it,
                  not_day); a 2 s walk forward that must move the picture (GRB acts on the pad, else
-                 did_not_arrive) and leaves the camera behind the operator; then the stance, by
-                 toggle and watch: press B (crouch), measure how far the operator moved against the
-                 scene, repeat; a press that lowered them followed by one that raised them proves they
-                 now stand (2 presses from standing, 3 from a crouch, 4 from prone; else
-                 stance_unclear). Third person is what makes that work, so it is observed with it.
-                 Frames of every move under D/prepare. ~14 s from standing, ~25 s from prone (plus
-                 the 10 s focus wait at worst). Untested live: the operator's spot
-                 (STANCE_OP) and the shift threshold need one live calibration (notes §1.14).
+                 did_not_arrive) and leaves the camera behind the operator; then the stance.
+                 --stand-by sprint (the default): kilt-motion's held sprint (stick, then LS held from
+                 0.6 s to 3 s) and a stop. The minimap's ground speed (ground_speed: the map's shift
+                 over pairs of frames 1 s apart) must be at least 1.25x the walk's (LS ignored: 0.85-1.00
+                 on D1-D3; the sprint of 2026-12-04: 1.58), else stance_unclear. GRB ends a sprint
+                 standing, also at rest afterwards (seen live from a crouch; from prone, inferred), so
+                 the stance is "set"; third person is flagged, not checked. ~13 s. Needs Steam Input
+                 off for GRB: with it on, no pad button reaches it (notes §1.15).
+                 --stand-by crouch: toggle and watch with --stance-button (default B): press it,
+                 measure how far the operator moved against the scene, repeat; a press that lowered
+                 them followed by one that raised them proves they now stand (2 presses from standing,
+                 3 from a crouch, 4 from prone; else stance_unclear). Live on 2026-12-04 neither B nor
+                 RS changed the stance, so this waits for GRB's crouch button (notes §1.15).
+                 Frames of every move under D/prepare, with each burst's frames.json.
     quit         posts WM_CLOSE to the game window (what its title-bar X does), then waits for
                  the process to exit. No focus or keys needed (--confirm-key adds one press).
 
@@ -2052,6 +2059,70 @@ def minimap(f, geo=MINIMAP, ring_min=MINIMAP_RING, arrow_min=MINIMAP_ARROW, arou
             "seen": ring_s >= ring_min and arrow_s >= arrow_min and around_s <= around_max}
 
 
+def _minimap_patch(f, cx, cy, box):
+    """The green channel around the minimap's centre, 2x2 box-blurred: (2 * box - 1) rows."""
+    n, x0, y0, d, w = 2 * box, int(round(cx)) - box, int(round(cy)) - box, f.data, f.w
+    g = [[d[((y0 + y) * w + x0 + x) * 4 + 1] for x in range(n)] for y in range(n)]
+    return [[(g[y][x] + g[y][x + 1] + g[y + 1][x] + g[y + 1][x + 1]) / 4 for x in range(n - 1)] for y in range(n - 1)]
+
+
+def minimap_shift(a, b, geo=MINIMAP):
+    """How far the minimap's picture moved from frame a to frame b, in px: (dx, dy, fit). The map scrolls
+    under a fixed arrow at a fixed scale, so this is ground covered, whatever the 3D scene does. A patch
+    of half the radius around the arrow (the arrow masked) is matched over shifts of up to 0.29 of the
+    radius, by least mean absolute difference (green, 2x2 blurred), coarse then fine, then a parabolic
+    sub-pixel step. At half size on SylDesk: radius 56 px, patch 28, search 16, mask 9 (notes §1.12)."""
+    fx, fy, rf = geo
+    r = rf * a.h
+    R, maxs, mask = max(4, round(0.5 * r)), max(3, round(0.29 * r)), max(2, round(0.16 * r))
+    box = R + maxs + 1
+    pa = _minimap_patch(a, fx * a.w, fy * a.h, box)
+    pb = _minimap_patch(b, fx * b.w, fy * b.h, box)
+    step, c = (2 if R >= 16 else 1), box
+
+    def cost(dx, dy):
+        tot = cnt = 0
+        for y in range(c - R, c + R, step):
+            ra, rb = pa[y], pb[y + dy]
+            for x in range(c - R, c + R, step):
+                if abs(x - c) < mask and abs(y - c) < mask:
+                    continue
+                tot += abs(ra[x] - rb[x + dx])
+                cnt += 1
+        return tot / cnt
+    _c, bx, by = min((cost(dx, dy), dx, dy) for dy in range(-maxs, maxs + 1, 2) for dx in range(-maxs, maxs + 1, 2))
+    c0, bx, by = min((cost(dx, dy), dx, dy) for dy in range(by - 2, by + 3) for dx in range(bx - 2, bx + 3)
+                     if abs(dx) <= maxs and abs(dy) <= maxs)
+
+    def sub(cm, cp):
+        den = cm - 2 * c0 + cp
+        return 0.0 if den <= 0 else 0.5 * (cm - cp) / den
+    sx = sub(cost(bx - 1, by), cost(bx + 1, by)) if abs(bx) < maxs else 0.0
+    sy = sub(cost(bx, by - 1), cost(bx, by + 1)) if abs(by) < maxs else 0.0
+    return bx + sx, by + sy, c0
+
+
+def ground_speed(frames, recs, t0_ms, t1_ms, gap_ms=1000, step_ms=250):
+    """Ground speed from the minimap between t0_ms and t1_ms of a burst: the median of its shift over
+    frame pairs gap_ms apart, starting every step_ms, in px/s at the frames' scale. Only ratios of two
+    speeds from the same run mean anything (sprint / walk). None when the span holds no pair."""
+    if not frames:
+        return None
+    rows, t = [], t0_ms
+    near = (lambda tt: min(range(len(recs)), key=lambda i: abs(recs[i]["t_ms"] - tt)))
+    while t + gap_ms <= t1_ms + 1:
+        i, j = near(t), near(t + gap_ms)
+        dt = (recs[j]["t_ms"] - recs[i]["t_ms"]) / 1000.0
+        if dt > 0 and frames[i].data and frames[j].data:
+            sx, sy, c0 = minimap_shift(frames[i], frames[j])
+            rows.append((math.hypot(sx, sy) / dt, c0))
+        t += step_ms
+    if not rows:
+        return None
+    return {"px_per_s": round(statistics.median(r[0] for r in rows), 2),
+            "fit": round(statistics.median(r[1] for r in rows), 2), "pairs": len(rows)}
+
+
 LIGHT_DAY, LIGHT_NIGHT = 80, 30   # the picture's 90th-percentile luma: daylight runs read >= 97, night <= 17
 
 
@@ -3879,24 +3950,41 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
             elif abs(x - mcx) < mr * 0.06 + 0.6 and abs(y - mcy) < mr * 0.08 + 0.6:
                 hud_px.append(((y * gw + x) * 4, b"\xeb\xaa\x28\xff"))
 
+    # the map fills a square behind the ring, as wide as the speedometer's search reaches (its corners
+    # would otherwise hold the scene, which scrolls far faster here than GRB's does under its minimap)
+    map_px = [((y * gw + x) * 4, x - int(mcx), y - int(mcy)) for y in range(gh) for x in range(gw)
+              if abs(x - mcx) <= mr * 1.2 and abs(y - mcy) <= mr * 1.2]
+
+    def _mix(i, j):                                # a well-mixed hash: a linear one tiles, and a tiled map
+        h = (i * 374761393 + j * 668265263) & 0xFFFFFFFF   # can't say how far it moved
+        h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+        return h ^ (h >> 16)
+
     class _FakeGRB:
         TOP = {"stand": 0.33, "crouch": 0.42, "prone": 0.55}          # the operator's head, of the height
         CAM = {"stand": 0, "crouch": 3, "prone": 6}                     # px the scene moves up as the camera drops
+        MAP_WALK, MAP_SPRINT = 12.0, 20.0                               # the minimap's scroll, px/s
 
-        def __init__(self, stance="stand", inert=False, hud=True, walks=True, dialog_after=None):
+        def __init__(self, stance="stand", inert=False, hud=True, walks=True, dialog_after=None, sprints=True):
             self.stance, self.inert, self.hud, self.walks = stance, inert, hud, walks
             self.cam_x, self.walking, self.prev_b, self.t = 0.0, False, False, time.perf_counter()
             self.dialog_after, self.grabs = dialog_after, 0
+            self.sprints, self.sprinting, self.map_d = sprints, False, 0.0
 
         def _tick(self):
             now = time.perf_counter()
             if self.walking:
                 self.cam_x += 80 * (now - self.t)
+                self.map_d += (self.MAP_SPRINT if self.sprinting else self.MAP_WALK) * (now - self.t)
             self.t = now
 
         def pad(self, **kw):
             self._tick()
             self.walking = self.walks and kw.get("ly", 0) > 10000
+            if self.walking and self.sprints and "LS" in kw.get("buttons", []):
+                self.sprinting, self.stance = True, "stand"            # a sprint stands the operator up
+            elif not self.walking:
+                self.sprinting = False
             b = "B" in kw.get("buttons", [])
             if b and not self.prev_b and not self.inert:
                 self.stance = {"stand": "crouch", "crouch": "stand", "prone": "crouch"}[self.stance]
@@ -3917,6 +4005,12 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
                         10 + ((((y - top) // 4) * 97 + (x // 5) * 53) * 2654435761 >> 9) % 80 for x in range(x0, x1)))
                 px += row
             if self.hud:
+                md = int(self.map_d)
+                fr = self.map_d - md
+                for k, mx, my in map_px:                  # the map, moving down as the operator goes forward,
+                    v = int((40 + _mix((my - md) // 2, mx // 2) % 120) * (1 - fr)    # by fractions of a px too
+                            + (40 + _mix((my - md - 1) // 2, mx // 2) % 120) * fr)
+                    px[k:k + 4] = bytes((v // 2, v, v // 2, 255))
                 for k, c in hud_px:
                     px[k:k + 4] = c
             return Frame(gw, gh, bytes(px), time.perf_counter())
@@ -3951,23 +4045,31 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         def __init__(self, game):
             self.grab, self.close = game.grab, (lambda: None)
     saved = {k: globals()[k] for k in ("PREPARE_NUDGE", "PREPARE_PRESS", "PREPARE_SETTLE_MS", "PREPARE_ONSET_MS",
+                                       "PREPARE_SPRINT", "PREPARE_SPEED_GAP_MS", "PREPARE_SPEED_STEP_MS",
+                                       "PREPARE_WALK_FROM_MS", "PREPARE_SPRINT_FROM_MS",
                                        "_arm", "_plug_pad", "open_grabber")}
     prep = []
     try:
         globals().update(PREPARE_NUDGE="#stand wait:300 #walk pad:ls=0,32767:400 #stop wait:300",
                          PREPARE_PRESS="#before wait:250 #press pad:B:50 #after wait:450",
-                         PREPARE_SETTLE_MS=200, PREPARE_ONSET_MS=100)
+                         PREPARE_SETTLE_MS=200, PREPARE_ONSET_MS=100,
+                         PREPARE_SPRINT="#sprint pad:ls=0,32767:150/ls=0,32767+LS:550 #settle wait:300",
+                         PREPARE_SPEED_GAP_MS=200, PREPARE_SPEED_STEP_MS=50, PREPARE_WALK_FROM_MS=100,
+                         PREPARE_SPRINT_FROM_MS=250)
         for kw in ({}, {"stance": "crouch"}, {"inert": True}, {"hud": False}, {"walks": False},
-                   {"dialog_after": 31}, {"deadline_s": 1.0}):
+                   {"dialog_after": 31}, {"deadline_s": 1.0},
+                   {"stance": "crouch", "stand_by": "sprint"}, {"stance": "prone", "stand_by": "sprint"},
+                   {"stance": "crouch", "sprints": False, "stand_by": "sprint"}):
             kw = dict(kw)
             dls = kw.pop("deadline_s", None)
+            sby = kw.pop("stand_by", "crouch")
             game = _FakeGRB(**kw)
             box = {}
             globals().update(_arm=lambda t, a: box.setdefault("guard", _GuardStub()),
                              _plug_pad=lambda guard, steps, out: box.setdefault("pad", _PadStub(game)),
                              open_grabber=lambda method, t: (_PrepGrab(game), []))
             sa = argparse.Namespace(input="pad", interval_ms=50, scale=1, method="fake", need_day=False,
-                                    deadline_s=dls)
+                                    deadline_s=dls, stand_by=sby)
             with tempfile.TemporaryDirectory() as td:
                 pout, psteps = {}, []
                 try:
@@ -3983,6 +4085,9 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
                          "end": game.stance,
                          "neutral": not pad_sent or pad_sent[-1] == {}, "unplugged": pout.get("pad_unplugged"),
                          "guard_stopped": box["guard"].stopped,
+                         "ls": sum(1 for i, s in enumerate(pad_sent) if "LS" in s.get("buttons", [])
+                                   and (i == 0 or "LS" not in pad_sent[i - 1].get("buttons", []))),
+                         "sprint": pout.get("stand_sprint"),
                          "nudge": next(({k: v for k, v in st.items() if k in ("ok", "ratio", "why")} for st in psteps
                                         if st.get("name") == "nudge"), None)})
         sf = _FakeGRB().grab()
@@ -3990,6 +4095,18 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         same = stance_shift([sf], [up6])
     finally:
         globals().update(saved)
+    sprep, prep = prep[7:], prep[:7]
+    ok("prepare's sprint stand-up on a fake GRB: from a crouch and from prone a held sprint is confirmed on the "
+       "minimap (sprint / walk over the line) and ends standing, with no crouch press; a GRB that ignores LS "
+       "stops the run (stance_unclear), neutral and unplugged",
+       [p["abort"] for p in sprep] == [None, None, "stance_unclear"]
+       and [p["stance"] for p in sprep] == ["set", "set", "failed"]
+       and [p["end"] for p in sprep] == ["stand", "stand", "crouch"]
+       and [p["b"] for p in sprep] == [0, 0, 0] and [p["ls"] for p in sprep] == [1, 1, 1]
+       and all(p["sprint"] and p["sprint"]["ratio"] and p["sprint"]["ratio"] >= PREPARE_SPRINT_MIN for p in sprep[:2])
+       and sprep[2]["sprint"] and (sprep[2]["sprint"]["ratio"] or 0) < PREPARE_SPRINT_MIN
+       and all(p["neutral"] and p["unplugged"] and p["guard_stopped"] for p in sprep),
+       runs=[{k: p[k] for k in ("abort", "stance", "end", "b", "ls", "sprint")} for p in sprep])
     ok("prepare on a fake GRB: from standing 2 crouch presses (observed), from a crouch 3 (set), both end "
        "standing; B that does nothing, no HUD, a pad GRB ignores, a dialog between the world check and B, or "
        "the --deadline-s running out over the moves each stop the run, neutral and unplugged; both patches "
@@ -5124,6 +5241,15 @@ PREPARE_NUDGE = "#stand wait:3000 #walk pad:ls=0,32767:2000 #stop wait:1000"
 # and the 0.9 s walk that moved her (1.98).
 PREPARE_NUDGE_MIN = 1.2
 PREPARE_PRESS = "#before wait:500 #press pad:B:150 #after wait:1600"
+# The sprint stand-up (--stand-by sprint, the default): kilt-motion's held sprint, then a stop. Live on
+# 2026-12-04 the held LS sprinted (1.69x the walk on the minimap) and left her standing, also at rest
+# afterwards; no pad button for crouch was found (B and R3 did nothing in the world). The sprint is
+# confirmed by the minimap's ground speed against the nudge's walk: pairs 1 s apart, from 0.7 s into the
+# walk (GRB takes ~0.45 s to start) and from 1 s into the sprint (LS goes down at 0.6 s).
+PREPARE_SPRINT = f"#sprint {SPRINT_HOLD} #settle wait:2500"
+PREPARE_SPRINT_MIN = 1.25         # sprint / walk on the minimap: LS ignored 0.83-0.98 (D1, D2), sprint 1.69
+PREPARE_SPEED_GAP_MS, PREPARE_SPEED_STEP_MS = 1000, 250
+PREPARE_WALK_FROM_MS, PREPARE_SPRINT_FROM_MS = 700, 1000
 PREPARE_SETTLE_MS = 1000          # after-press frames count from this long after the press
 PREPARE_ONSET_MS = 500            # nudge frames count as moved from this long after the stick goes forward
 
@@ -5178,7 +5304,11 @@ def script_prepare(a, t, rd, steps, out):
     """Before driving, establish a known start, on the pad. out["prepare"] has one entry per item, each
     {"status": observed | set | flagged, "value", "how"}: world, hud, light, input, camera_behind,
     third_person, stance. An item that can't be established stops the run (exit 1) with its reason, and
-    the pad goes neutral and unplugs. Frames of every move are kept under D/prepare."""
+    the pad goes neutral and unplugs. Frames of every move are kept under D/prepare.
+
+    The stance, two ways (--stand-by). sprint (the default): a held sprint, confirmed by the minimap's
+    ground speed against the walk's, and GRB ends a sprint standing (live 2026-12-04, from a crouch).
+    crouch: toggle-and-watch with --stance-button, for when GRB's crouch button is known."""
     if a.input != "pad":
         raise Abort(EXIT_USAGE, "prepare drives the virtual pad: add --input pad", kind="usage")
     btn = getattr(a, "stance_button", None) or "B"                 # --stance-button: GRB's crouch on the pad
@@ -5224,6 +5354,34 @@ def script_prepare(a, t, rd, steps, out):
                           f"({mc['why']})"}
         items["camera_behind"] = {"status": "set", "value": True, "how": "the 2 s walk forward turned the "
                                   "operator to face where the camera looks"}
+
+        if (getattr(a, "stand_by", None) or "sprint") == "sprint":
+            ws = ground_speed(frames, recs, walk + PREPARE_WALK_FROM_MS, max(r["t_ms"] for r in recs if r["phase"]
+                              == "walk"), PREPARE_SPEED_GAP_MS, PREPARE_SPEED_STEP_MS)
+            _in_world(g, a, "the sprint")
+            frames, recs, ilog = _prepare_burst("sprint", seq([PREPARE_SPRINT], "pad"), g, a, t, guard, pad, pdir,
+                                                steps, end)
+            sprint_at = next(e["t_ms"] for e in ilog if e.get("phase") == "sprint")
+            ss = ground_speed(frames, recs, sprint_at + PREPARE_SPRINT_FROM_MS,
+                              max(r["t_ms"] for r in recs if r["phase"] == "sprint"), PREPARE_SPEED_GAP_MS,
+                              PREPARE_SPEED_STEP_MS)
+            ratio = round(ss["px_per_s"] / ws["px_per_s"], 2) if ws and ss and ws["px_per_s"] > 0 else None
+            out["stand_sprint"] = {"walk": ws, "sprint": ss, "ratio": ratio, "min_ratio": PREPARE_SPRINT_MIN}
+            sprinted = ratio is not None and ratio >= PREPARE_SPRINT_MIN
+            _step(steps, "sprint", sprinted, os.path.join(pdir, "sprint", recs[-1]["file"]), ratio=ratio,
+                  walk_px_s=ws and ws["px_per_s"], sprint_px_s=ss and ss["px_per_s"])
+            if not sprinted:
+                why = ("the minimap gave no speed to compare" if ratio is None else
+                       f"the sprint covered ground {ratio}x as fast as the walk, under {PREPARE_SPRINT_MIN}")
+                items["stance"] = {"status": "failed", "value": None, "how": f"{why}: LS didn't sprint (with Steam "
+                                   "Input on for GRB, no pad button reaches it: notes §1.15)"}
+                raise Abort(EXIT_NEG, f"stance: {items['stance']['how']}", kind="stance_unclear")
+            items["stance"] = {"status": "set", "value": "standing",
+                               "how": f"a held sprint ({ratio}x the walk's ground speed on the minimap); GRB ends a "
+                                      "sprint standing (seen live 2026-12-04 from a crouch; from prone, inferred)"}
+            items["third_person"] = {"status": "flagged", "value": None, "how": "not checked on the sprint route "
+                                     "(GRB's default camera is third person)"}
+            return None
 
         shifts, detail = [], []
         while True:
@@ -5630,6 +5788,9 @@ def build_parser():
     p.add_argument("--refs", help="reference screens for a path JSON")
     p.add_argument("--baseline", help="kilt-motion: the vanilla hem baseline, for a verdict")
     p.add_argument("--interval-ms", type=int, default=100, help="kilt-motion, prepare: frame interval (default 100)")
+    p.add_argument("--stand-by", default="sprint", choices=("sprint", "crouch"),
+                   help="prepare: how to make sure the operator stands. sprint (default): a held sprint, checked "
+                        "on the minimap (GRB ends a sprint standing); crouch: toggle --stance-button and watch")
     p.add_argument("--stance-button", default="B", choices=("A", "B", "X", "Y", "LB", "RB", "LS", "RS", "UP", "DOWN",
                                                               "LEFT", "RIGHT"),
                    help="prepare: the pad button that toggles crouch (default B, from launch-era lists; live on "

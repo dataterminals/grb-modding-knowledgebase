@@ -25,7 +25,7 @@ install was written. The offline parts ran against a test window of the tool's o
 | Which key numbering does GRB use? | DirectInput's `DIK_` codes: W = 17, Esc = 1, Up = 200 (0x80 \| 0x48) | **verified** (file) | `DefaultBindings.map` in the install, read-only |
 | Which capture works on GRB? | All three: DXGI duplication, BitBlt and PrintWindow each read GRB, also with GRB in the background, and a background GRB keeps rendering | **verified** (live) | §5, run A |
 | Can a run get from the title to the world with nobody at the machine? | **Built, not run.** On the pad: A at the title, then nothing through the connecting dialog and loading, with the world recognised by its HUD minimap. Any other screen stops the run, neutral and unplugged. Replayed on S1a's own launch screenshots, 7 cases of 7, late starts (on the dialog, in loading, in the world) included | **verified offline**; inferred live | §3.1 |
-| Can a run make sure the operator stands, in third person, camera behind, before driving? | **Partly, live.** In the world, HUD, light, the pad acting and the camera behind were all established live (2026-12-04). **The stance was not:** neither B nor R3 changed it. She was crouched, though, and a sprint stood her up for good, a candidate "stand up" for `prepare` (§1.15). As built: `prepare` walks 2 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); the stance **not established** live | §1.14, §1.15 |
+| Can a run make sure the operator stands, in third person, camera behind, before driving? | **Partly, live.** In the world, HUD, light, the pad acting and the camera behind were all established live (2026-12-04). **The stance was not:** neither B nor R3 changed it. She was crouched, though, and a sprint stood her up for good. `prepare` now stands her up that way by default, checked on the minimap (§1.16): **built, not run live**. As built: `prepare` walks 2 s on the pad (GRB acts on it; the camera ends behind), then presses crouch and watches the operator move against the scene: a press down then a press up means standing. Light is read and night flagged. The HUD stays on. Anything it can't establish stops the run, neutral and unplugged | **verified offline** (a fake GRB; real still frames read 0); the stance **not established** live | §1.14, §1.15 |
 | Can we see every screen from the Steam launch to the world, and what gets past each? | **Ran once, live** (2026-12-04): 264 frames of Connect, the splash and GRB, and the presses in them; it saw the world at +130 s but was stopped by its STOP file, since another app came to the front before the 3 s hold. `record` watches a launch done by hand: frames of GRB's and Connect's windows only, and with `--log-input` the presses in them, redacted. It stops at the world by itself | **verified offline** (fake desktop and hooks); the capture and the world reading **verified live** | §3.2, §1.15 |
 | Does `WM_CLOSE` quit GRB? | Yes. It exited 3.0 s after the post, with no dialog and no confirm key | **verified** (live) | §5, run Q |
 | Windowed or borderless? | GRB runs windowed on SylDesk: `ScimitarEngineWindowClass`, caption style, client 1584×861 | **verified** (window query) | `grb_drive.py find` while a GRB session was up, 2026-12-03 12:0x |
@@ -46,7 +46,7 @@ The tool follows the harness contract v1, pinned by layer 1 in [`test-harness.md
 | --- | --- | --- |
 | `run --script kilt-motion --pid P --run-dir D --granted G [--baseline B]` | the in-world step: stand, walk, stop, sprint, settle, a camera swing and back (~17 s). Half-size frames go under `D/motion`, labelled by phase; with a baseline, the hem verdict. A motion check exits 1 `did_not_arrive` when the picture didn't move (§1.7; since §1.11 median-based and brightness-free) | GRB in front |
 | `run --script kilt-motion --input pad --pid P --run-dir D --granted G` | the same step, phases and JSON, driven by a virtual Xbox 360 pad instead of keys (§1.9). Adds `input`, `pad_index` and `pad_unplugged` to the JSON, and a `pad` step. No ViGEm bus: exit 4 `pad_unavailable`, nothing sent. **Ran live 5 times with its own sequence** (and 4 times as a probe with `--sequence`, §1.15). A1 (§1.9): all phases ran, but at night the motion check of the time gave a false `did_not_arrive` (§1.11's check reads the same frames as moved, 4.21). D1–D3 (§1.12), in daylight: exit 0 `moved`, turn filmed, but the sprint phase didn't sprint. Since §1.13 the sprint holds `LS` once moving, in a chain. **It sprinted live** on 2026-12-04 at 05:12 with Steam Input off for GRB (sprint ÷ walk 1.69, §1.15). `--pad-repeat-ms` sets how often a held report is resent (default 16; 0 = once) | GRB in front; ViGEmBus; Steam Input off for GRB |
-| `run --script prepare --input pad --pid P --run-dir D --granted G [--need-day]` | a known start before driving (§1.14): in the world, HUD, light (night flagged; `--need-day` stops on it), GRB acting on the pad, camera behind, standing, third person. Each item in the JSON's `prepare` as observed, set or flagged; `stance_presses` has each press's measure. Frames under `D/prepare`, with each burst's `frames.json`. ~17–28 s. `--stance-button` picks the crouch press (default B). **Ran live 5 times** (§1.15): all but the stance established; the stance never was | GRB in front, in the world; ViGEmBus |
+| `run --script prepare --input pad --pid P --run-dir D --granted G [--need-day]` | a known start before driving (§1.14): in the world, HUD, light (night flagged; `--need-day` stops on it), GRB acting on the pad, camera behind, standing, third person. Each item in the JSON's `prepare` as observed, set or flagged; `stance_presses` has each press's measure. Frames under `D/prepare`, with each burst's `frames.json`. ~17–28 s. `--stand-by sprint` (the default) stands her up with a held sprint checked on the minimap (§1.16; built, not run live); `--stand-by crouch` toggles `--stance-button` (default B). **Ran live 5 times** on the crouch route (§1.15): all but the stance established; the stance never was | GRB in front, in the world; ViGEmBus |
 | `run --script quit --pid P --run-dir D --granted G [--wait-exit 90]` | the end step: `WM_CLOSE` to the game window, then a bounded wait for the process. **Verified on GRB** (2026-12-03): it exited after 3.0 s with no dialog, so `--confirm-key` isn't needed | nothing in front |
 | `run --script path.json --refs refs.json ...` | a menu path, step by step, each step checked by screen | GRB in front |
 | `run --script tools/paths/title-to-world-pad.json --input pad --pid P --run-dir D --granted G` | from GRB's title to the world on the virtual pad (§3.1): A at the title, nothing after. Saves each screen it meets (`seen_NN_<state>.png`); stops at neutral, unplugged, on any screen it doesn't know. **Not run live** | GRB's main window up and in front; ViGEmBus |
@@ -883,8 +883,8 @@ the pad at its end, and nothing was written to the install or the saves.
 > - **Which button changes the stance.** In the world, neither B (twice) nor R3 changed it, and R3
 >   did nothing visible at all. GRB's bindings aren't readable on disk (`DefaultBindings.map` is a
 >   device map), so it waits for the maintainer to read Settings > Controls > Controller.
-> - **A sprint as `prepare`'s "stand up".** It is viable on this evidence: the held LS works, and
->   it left her standing. That is one sample, from a crouch, on open ground.
+> - **A sprint as `prepare`'s "stand up".** Built since, as the default route (§1.16). It is viable
+>   on this evidence: the held LS works, and it left her standing. That is one sample, from a crouch, on open ground.
 >   - Inferred: from prone and from standing it also ends standing.
 >   - Inferred: a ~1 s LS hold is enough. Run 1 held it 2.4 s.
 >   - A sprint moves her several metres, so it needs open ground ahead.
@@ -904,6 +904,68 @@ passed, and 1 skipped):
   (from 04:56 on through `--pad-repeat-ms 0`), so the resend mode is still untested live.
 - `84cec5a`: `--take-focus` watches for 2 s of idle through the whole wait, not only at its start.
 - `a20c0ed`: `--stance-button` (default B).
+
+### 1.16 `prepare` stands her up with a sprint (offline, 2026-12-04, after the window)
+
+The window found no pad button that changes the stance, but it did show that a held sprint stands the
+operator up for good (§1.15). So `prepare` now has two routes to "standing":
+
+```
+run --script prepare --input pad ... [--stand-by sprint|crouch] [--stance-button B]
+```
+
+- **`--stand-by sprint`, the default.**
+  - After the walk, `kilt-motion`'s held sprint: the stick, then LS held from 0.6 s to 3 s
+    (`SPRINT_HOLD`, the variant that sprinted live). Then a 2.5 s stop. The burst is saved under
+    `D/prepare/sprint`, and LS goes past the same world check as any press.
+  - The minimap's ground speed is measured over the sprint and over the walk:
+    - pairs of frames 1 s apart, starting every 250 ms;
+    - for the walk, from 0.7 s in (GRB takes ~0.45 s to start);
+    - for the sprint, from 1 s in (LS goes down at 0.6 s).
+  - If the sprint covered ground at least **1.25×** as fast as the walk, the stance is set to
+    standing. The JSON's `stand_sprint` holds both speeds and the ratio.
+  - Otherwise the run stops `stance_unclear`, and the reason names Steam Input, the likely cause.
+  - Third person is flagged, not checked, on this route. It takes ~13 s.
+- **`--stand-by crouch`:** the toggle-and-watch of §1.14, with `--stance-button`. It is kept for when
+  GRB's crouch button is known.
+
+**The speedometer** is now `ground_speed()` and `minimap_shift()` in the tool, ported from §1.12's
+script.
+- Its patch, its search and its arrow mask are fractions of the minimap's radius, taken from the
+  detector's geometry. At half size on SylDesk they come to §1.12's 28, 16 and 9 px.
+- The patch is centred on the detector's fitted centre, (662, 326), one pixel from the script's.
+
+> **Verified (offline, on the recorded runs):**
+>
+> | Run | LS | Walk px/s | Sprint px/s | Sprint ÷ walk |
+> | --- | --- | ---: | ---: | ---: |
+> | D1 (2026-12-03, Steam Input on) | ignored | 2.15 | 1.85 | 0.86 |
+> | D2 | ignored | 2.31 | 2.32 | 1.00 |
+> | D3 (ferns over the minimap) | ignored | 17.56 | 14.91 | 0.85 |
+> | 2026-12-04 05:12 (Steam Input off) | sprinted | 2.69 | 4.24 | 1.58 |
+>
+> Standing still reads 0.04. 1.25 sits at the middle, as a ratio, of 1.00 and 1.58. D3's speeds are
+> wrong (ferns show through the semi-transparent minimap), but its ratio still reads "no sprint".
+>
+> **Verified (selftest):** a fake GRB now has a minimap of its own, which scrolls 12 px/s walking and
+> 20 px/s sprinting. LS while moving stands the operator up. Three cases:
+> - from a crouch: the sprint is confirmed, the stance is set, she ends standing, and no crouch press
+>   goes out;
+> - from prone: the same;
+> - a GRB that ignores LS: `stance_unclear` (about 0.97), neutral and unplugged.
+>
+> Over three runs the fake read walk 11.4–12.2 and sprint 19.6–20.6 px/s. 30 passed, 1 skipped.
+>
+> Getting there took two fixes to the fake, not to the tool:
+> - its map texture was a linear hash, which tiles, and a tiled map can't say how far it moved: a 1 px
+>   shift read (−1.6, −5);
+> - its map moved in whole pixels, so a walk read either 10 or 15 px/s.
+
+> **Inferred, until a live run:**
+> - that a sprint ends standing from prone and from standing, as it did from a crouch;
+> - that sprint ÷ walk stays over 1.25 when she starts standing (then the walk is a standing jog, not
+>   a crouched walk);
+> - that there is open ground ahead for ~3 s of sprint.
 
 ## 2. Capture
 

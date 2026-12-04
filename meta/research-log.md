@@ -10369,3 +10369,17 @@ didn't crouch.
 - **For the hem metric:** the 05:12 sprint run is a vanilla burst in daylight, with walk, sprint and
   turn: a candidate first vanilla baseline. It is at
   `D:\GRB_Backups\harness-runs\20261204-051201_sprint1-hold\motion`.
+
+**Then (offline): `prepare` stands her up with a sprint.** The maintainer asked to build it in. Notes
+§1.16 has the details.
+- `--stand-by sprint` is now the default. After the walk comes the held sprint and a stop. The
+  minimap's ground speed must reach 1.25× the walk's, or the run stops `stance_unclear`, naming Steam
+  Input as the likely cause.
+- The stance is then set to standing: GRB ends a sprint standing (seen live from a crouch).
+- `--stand-by crouch` keeps the toggle-and-watch for when the crouch button is known.
+- **VERIFIED (offline):** the speedometer, now in the tool as `ground_speed()`, reads sprint ÷ walk
+  0.86, 1.00 and 0.85 on D1–D3 (LS ignored) and 1.58 on 05:12's sprint. 1.25 is their middle, as a
+  ratio. The selftest's fake GRB got a scrolling minimap of its own: the sprint is confirmed from a
+  crouch and from prone, and refused when GRB ignores LS. 30 passed, 1 skipped; replay 7/7.
+- **INFERRED, until a live run:** standing from prone or from standing, a ratio over 1.25 from a
+  standing start, and open ground ahead.
