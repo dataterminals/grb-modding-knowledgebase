@@ -262,6 +262,7 @@ PAD_SETTLE_MS = 3000                 # a pad path waits this long after plugging
 PAD_REPEAT_MS = 16                   # a held pad segment resends its report this often, like a real pad's
                                      # state stream (--pad-repeat-ms; 0 = one report per segment, as before)
 FRAME_BUDGET = 900 << 20             # bytes of frames held in memory before spilling to disk
+HEARTBEAT_SLACK = 100                # one unseen event in this many is a dropped event, not a deaf hook
 HEARTBEAT_S = 0.5                    # our own events must come back through the guard's hooks within this
 QUIET_S = 0.5                        # no real input for this long (and this long after focus) before the first event
 IDLE_BEFORE_TAKE_S = 2.0             # don't pull GRB to the front if the keyboard/mouse was used this recently
@@ -1277,9 +1278,16 @@ class Keys:
             if not g.alive:
                 raise Abort(EXIT_NEG, "the real-input guard's thread or hooks are gone", kind="guard_lost")
             now = time.perf_counter()
-            lost = [dev for dev, times, seen, on in (("keyboard", self._kb_times, g.ours_kb, True),
-                                                     ("mouse", self._ms_times, g.ours_ms, g.mouse))
-                    if on and seen < len(times) and now - times[seen] > HEARTBEAT_S]
+            # A deaf hook (Windows removed it) misses everything sent after it went deaf, so its deficit grows
+            # with every event; a lone event lost in a long burst (169 sent, 168 seen, live 2026-12-04, maybe at
+            # a re-install) is not that. So: lost when more than HEARTBEAT_SLACK of ours (1 in 100, at least
+            # one) has gone unseen for HEARTBEAT_S.
+            lost = []
+            for dev, times, seen, on in (("keyboard", self._kb_times, g.ours_kb, True),
+                                         ("mouse", self._ms_times, g.ours_ms, g.mouse)):
+                k = seen + max(1, len(times) // HEARTBEAT_SLACK)
+                if on and k < len(times) and now - times[k] > HEARTBEAT_S:
+                    lost.append(dev)
             if lost:
                 raise Abort(EXIT_NEG, f"the guard's {'/'.join(lost)} hook stopped seeing our own events "
                             "(Windows drops a hook that misses LowLevelHooksTimeout): real input would go unseen",
@@ -3831,6 +3839,26 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
         nopad = None
     except Abort as e:
         nopad = e.code
+    class _HbGuard:                                # the heartbeat: our own events counted back through the hooks
+        tripped, alive, mouse, ours_kb, real = False, True, True, 0, []
+
+        def __init__(self, seen_ms):
+            self.ours_ms = seen_ms
+
+        def pad_moved(self):
+            return False
+    hb = []
+    for sent, seen in ((169, 168), (10, 5), (3, 1), (40, 40)):
+        kh = Keys(None, _HbGuard(seen))
+        kh._ms_times = [time.perf_counter() - 2.0] * sent              # all sent 2 s ago, past HEARTBEAT_S
+        try:
+            kh.check_guard()
+            hb.append(None)
+        except Abort as e:
+            hb.append(e.kind)
+    ok("guard heartbeat: a lone event lost in a long burst (169 sent, 168 seen back) isn't a deaf hook; a hook "
+       "that stopped seeing ours (5 of 10, 1 of 3) is",
+       hb == [None, "guard_lost", "guard_lost", None], cases=hb)
     kr = Keys(None, None, dry=False)               # a held segment resends its report (PAD_REPEAT_MS)
     kr.pad, kr.pad_repeat_ms = _Pad(), 16
     rgates = []
