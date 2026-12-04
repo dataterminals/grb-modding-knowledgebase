@@ -10458,3 +10458,32 @@ and no stop that leaves anything held.
   - A long unknown keeps a frame every 10 s, where before one state name hid 2.5 min of screens.
   - An abort's details (the guard's events) reach `run.json`.
 - **NOT PROVEN YET:** character select in pad mode, and the hover check. They wait for the next M3a.
+
+**Then (live, 07:00–08:10): the full window, a click at character select, and the chain** (notes
+§3.3). The maintainer said "Go, full window". Run dir `D:\GRB_Backups\harness-runs\20261204-070056_full`.
+- **VERIFIED (live):**
+  - `await-game`, again exit 0, ready after 38.5 s with no input. Connect's launch splash was
+    recognized and let pass.
+  - M3a again: pad A passed the title, and **character select read `charselect`** after the phase
+    fix. Its `hover-check` then failed: **GRB never registers our pointer as a hover.** Its own
+    cursor follows ours (the maintainer saw it on the card), but no popup and no list focus came from
+    an absolute move, a 3 px jiggle or a slow seek.
+  - Probes at character select, each gated, none with a retry, Del never sent: the pad (d-pad, A,
+    stick) and the arrow keys do nothing there without list focus. Relative `SendInput` moves are
+    accelerated by Windows and not confined: a seek swept above the card.
+  - **One injected left click on the card selects the character** (the maintainer: "either click it
+    or press space"), gated on character select and on GRB's window being under the point. Loading
+    and the world followed.
+  - **M4 on the pad, back to back:** `prepare` exit 0 (the stance set by the sprint route, 1.65× the
+    walk, from standing), `kilt-motion` exit 0 (moved 8.21), `quit` exit 0 (3.0 s).
+  - The guard stopped two runs for a person's touch (06:46, 08:05), both the maintainer's.
+- **FOUND, and fixed (offline):** a seek stopped `guard_lost` on 168 of 169 of our own mouse events
+  seen. The heartbeat now tolerates a deficit of one in 100 (at least one); more still trips it.
+- **DECIDED:** the character step is one gated click, and the hover gate is gone (GRB never shows
+  the popup for us). M3a's path drops `hover-check`. A light dimming overlay that leaves the labels
+  readable would pass the gate; a modal over the card would take the click, and the step then stops.
+  Accepted on the live evidence.
+- **INFERRED:** crouch may be B after all. GRB's own on-screen hint names it, and the earlier B
+  presses ran while Steam Input still ate every button. The sprint route doesn't need it.
+- **NOT PROVEN YET:** the whole path from the title to the world in one run (M3b), then the
+  orchestrator (M5).

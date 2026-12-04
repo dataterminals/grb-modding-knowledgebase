@@ -1,6 +1,6 @@
 {
  "name": "launch-to-charselect-pad",
- "about": "M3a's capture (notes §3.3): launch-to-world-pad's first steps, then at character select nothing is pressed: 3 s of frames as GRB shows it in pad mode (seen_*.png, full size: where the pad's focus starts, which buttons Select and Delete take), then the pointer onto the character card until GRB's hover popup shows (that GRB follows the pointer), and it stops there. No click, no button. The maintainer finishes by hand.",
+ "about": "A capture path (notes §3.3): launch-to-world-pad's first steps, then it stops AT character select with nothing pressed there, after 3 s of frames (seen_*.png). The maintainer finishes by hand.",
  "refs": "grb-launch-screens.json",
  "steps": [
   {
@@ -57,20 +57,6 @@
    "timeout_s": 10,
    "stable": 3,
    "note": "nothing pressed: character select stays as GRB shows it, for its frames"
-  },
-  {
-   "id": "hover-check",
-   "expect": [
-    "charsel"
-   ],
-   "input": "mouse",
-   "send": "point:0.2,0.15 wait:150 point:0.209,0.159",
-   "until": [
-    "charselect_hover"
-   ],
-   "timeout_s": 10,
-   "stable": 2,
-   "note": "the pointer onto the card, no button: GRB's hover popup proves it follows the pointer"
   }
  ],
  "groups": {

@@ -6,22 +6,25 @@ The fake game plays the 2026-12-04 04:28 record's screens in launch order (notes
 the title (00022-00089) until pad A goes down, the connecting dialog (00090-00118), the title coming back
 (00119-00122), loading (00123-00140), character select until a click lands on the card, loading
 (00209-00256), the world (00257-00263). Character select shows its hover frames (00205-00208, the popup
-beside the card) while the fake pointer is on the card, and the plain ones (00141-00200, 00204) otherwise;
-00201-00203 are left out (the maintainer's cursor rested on a menu label there, which the labels read as
-unknown). It advances one recorded frame per grab. The real run_path, path JSONs and reference screens are
-used; the timeouts are scaled down. A stand-in pad records every report; stand-ins for Keys.point_at and
-Keys.click_at move the fake pointer, and a click goes past the same gate a real click does. Cases:
+beside the card) while the fake pointer is on the card, and the plain ones (00141-00200, 00204) otherwise.
+Live, GRB never shows that popup for our pointer (notes §3.3); here it stands in for a real mouse resting on
+the card, which the path must still read as character select. 00201-00203 are left out (the maintainer's
+cursor rested on a menu label there, which the labels read as unknown). It advances one recorded frame per
+grab. The real run_path, path JSONs and reference screens are used; the timeouts are scaled down. A stand-in
+pad records every report; stand-ins for Keys.point_at and Keys.click_at move the fake pointer, and a click
+goes past the same gate a real click does. Cases:
 
-  happy             A at the title, the pointer on the card in loading, the popup, one click, the world
+  happy             A at the title, one click on the card at character select, the world
   a_lost            the first A is ignored: A again, from the title only
-  click_lost        the first click is ignored (the popup stays): one more click
+  click_lost        the first click is ignored: one more click, from character select only
   click_dead        clicks never land: two clicks, then the run stops (did_not_arrive)
-  no_hover          GRB doesn't follow the pointer: no popup, so NO click; the run stops at character select
+  pointer_ignored   the pointer doesn't reach the card (GRB not following it): two clicks that land elsewhere,
+                    then the run stops
   late_loading      started during the first loading: no A, one click
-  pointer_elsewhere started at character select with the pointer off the card: it moves, then one click
+  at_charselect     started at character select: one click
   in_world          started in the world: nothing sent
   unknown_menu      an unknown screen where character select should be: the run stops, nothing clicked
-  m3a               launch-to-charselect-pad.json: A, frames, the pointer to the card until the popup, no click
+  m3a               launch-to-charselect-pad.json: A, then it stops at character select, nothing clicked
 
 Exit 0 when every case behaves, 1 otherwise. stdlib only; reads PNGs, writes nothing. Memory is capped at
 1.5 GB (the ~250 half-size frames are decoded once, up front: ~340 MB). ~4 min. The fake's pace is
@@ -183,28 +186,26 @@ def main():
                 sys.exit(f"frame {i:05d} not found once in {fd}")
             frames[i] = gd.png_read(hits[0])
     A, N = {"buttons": ["A"]}, {}
-    ok_all = [("pass-title", "ok"), ("connect", "ok"), ("load", "ok"), ("character", "ok"), ("select", "ok"),
-              ("load-world", "ok"), ("settle", "ok")]
+    ok_all = [("pass-title", "ok"), ("connect", "ok"), ("load", "ok"), ("character", "ok"), ("load-world", "ok"),
+              ("settle", "ok")]
     want = {
         "happy": (world, {}, None, ok_all, [A, N], 1),
         "a_lost": (world, {"ignore_a": 1}, None, ok_all, [A, N, A, N], 1),
         "click_lost": (world, {"ignore_click": 1}, None, ok_all, [A, N], 2),
         "click_dead": (world, {"ignore_click": 99}, "did_not_arrive", None, [A, N], 2),
-        "no_hover": (world, {"follows": False}, "did_not_arrive", None, [A, N], 0),
+        "pointer_ignored": (world, {"follows": False}, "did_not_arrive", None, [A, N], 2),
         "late_loading": (world, {"start": "loading1"}, None,
                          [("pass-title", "already there"), ("connect", "already there"), ("load", "ok"),
-                          ("character", "ok"), ("select", "ok"), ("load-world", "ok"), ("settle", "ok")], [], 1),
-        "pointer_elsewhere": (world, {"start": "charselect"}, None,
-                              [("pass-title", "already there"), ("connect", "already there"),
-                               ("load", "already there"), ("character", "ok"), ("select", "ok"), ("load-world", "ok"),
-                               ("settle", "ok")], [], 1),
+                          ("character", "ok"), ("load-world", "ok"), ("settle", "ok")], [], 1),
+        "at_charselect": (world, {"start": "charselect"}, None,
+                          [("pass-title", "already there"), ("connect", "already there"), ("load", "already there"),
+                           ("character", "ok"), ("load-world", "ok"), ("settle", "ok")], [], 1),
         "in_world": (world, {"start": "world"}, None,
                      [("pass-title", "already there"), ("connect", "already there"), ("load", "already there"),
-                      ("character", "already there"), ("select", "already there"), ("load-world", "already there"),
-                      ("settle", "ok")], [], 0),
+                      ("character", "already there"), ("load-world", "already there"), ("settle", "ok")], [], 0),
         "unknown_menu": (world, {"unknown_menu": True}, "did_not_arrive", None, [A, N], 0),
-        "m3a": (m3a, {}, None, [("pass-title", "ok"), ("connect", "ok"), ("load", "ok"), ("at-character", "ok"),
-                                ("hover-check", "ok")], [A, N], 0),
+        "m3a": (m3a, {}, None, [("pass-title", "ok"), ("connect", "ok"), ("load", "ok"), ("at-character", "ok")],
+                [A, N], 0),
     }
     bad = 0
     for name, (path, kw, abort, steps, pad, clicks) in want.items():
