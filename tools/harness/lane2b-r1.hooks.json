@@ -1,0 +1,76 @@
+{
+ "name": "lane2b-r1",
+ "about": "Lane 2B's R1 test (the poncho rig alone: six generated four-link strands in Addon_body_samFisher, ClassID 1934180672076), staged on SylDesk in D:\\GRB_Backups\\2026-11-29_poncho-rig\\. Runs after the Hill test, and only if Hill did not hang (next-session.md, 'How the Hill result changes this path'). The take-out is the 'Take out, after every test' block of lane 2B's put-in/take-out runbook in meta/next-session.md (lane 2, STEP 2, block 4), with the $G/$F/$XR/$ST lines of the 'Put in, take out' block (block 3) as its prelude, extracted at run time and pinned by SHA-256. start = the runbook's clean start plus the backup the take-out copies back and the staged R1 rig against SHA256SUMS.txt; launch = the rig landed (IN SYNC, its hash in the unpack folder); end = the vanilla forge and IN SYNC (an extra file left in the folder reads NOT IN SYNC). There is no put-in hook yet: the runbook's put-in is a copy and an ATK GUI repack, so the orchestrator cannot run this file until a put-in of file copies is staged (meta/test-harness.md section 3.5). Paths are SylDesk's.",
+ "machine": "SylDesk",
+ "hooks": {
+  "takeout": {
+   "runbook": "<repo>\\meta\\next-session.md",
+   "heading": "STEP 2 — the real work",
+   "block": 4,
+   "prelude": {
+    "heading": "STEP 2 — the real work",
+    "block": 3,
+    "assignments_only": true
+   },
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "04BDFEABD3F74F01B171E6F6C48A0BC7ADD5F6F610AD333BE8A4C5A9375A1624"
+  }
+ },
+ "checks": {
+  "start": [
+   {
+    "kind": "sha256",
+    "about": "clean start: the vanilla DataPC_Resources_patch_01 (8C295AFD..., 2026-11-29)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sync",
+    "about": "clean start: IN SYNC with the fresh unpack (the pre-update folder moved aside)",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   },
+   {
+    "kind": "sha256",
+    "about": "the backup the take-out copies back is there and vanilla",
+    "path": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\live_backup\\DataPC_Resources_patch_01.forge",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sha256",
+    "about": "the staged R1 rig (SHA256SUMS.txt)",
+    "path": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\R1_rig\\1_-_Addon_body_samFisher.data",
+    "expect": "8144D3847703984979AD7B54810E2F0E779052772C4AC0CED2052BCCE697220C"
+   }
+  ],
+  "launch": [
+   {
+    "kind": "sha256",
+    "about": "the R1 rig is in the unpack folder",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge\\1_-_Addon_body_samFisher.data",
+    "expect": "8144D3847703984979AD7B54810E2F0E779052772C4AC0CED2052BCCE697220C"
+   },
+   {
+    "kind": "sync",
+    "about": "IN SYNC: the repacked forge is exactly the folder, so the file landed",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   }
+  ],
+  "end": [
+   {
+    "kind": "sha256",
+    "about": "clean end: the vanilla DataPC_Resources_patch_01 again",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sync",
+    "about": "clean end: IN SYNC (none of the three 2B files left in the folder)",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   }
+  ]
+ }
+}

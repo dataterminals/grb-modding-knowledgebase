@@ -10999,3 +10999,72 @@ nothing launched.
 - The blips (W3, W4, W6), and so the background route itself.
 - The spawn stance's background number is window W5's 0.944. `vanilla-bg` is the route's own
   calibration.
+
+## Entry — 2026-12-04 (seventh) — Lane 2B and lane 4 written for the harness, and the put-in they lack
+
+**Trigger:** the hub passed on the maintainer's "start 1": run specs so the other staged keyboard
+tests can ride the unattended harness, the pad route for now. Built offline on `test-harness` from
+main `8614bf1` during layer 2's live window (W3, W4, W6); nothing launched, no install file read
+beyond the staging folders on `D:`.
+
+### What was built
+- **Lane 2B's hooks:** `lane2b-hill`, `lane2b-r1` and `lane2b-r2`.
+  - All three share one take-out: the poncho rig's *Take out, after every test* block (lane 2, STEP 2,
+    block 4), with the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block as its prelude.
+    It is pinned at `04BDFEAB…1624`.
+  - Start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy the take-out
+    restores, and the step's staged files against `SHA256SUMS.txt`.
+  - Launch: the step's file in the unpack folder, and IN SYNC. R2's mesh file is not made yet.
+  - End: `8C295AFD…` and IN SYNC. An extra file left in the folder reads NOT IN SYNC: `forge_inspect`
+    counts packable left-overs.
+- **Lane 4's hooks gained start checks:** runbook step 1, plus the backup and the vanilla DB `.data`
+  its take-out copies back. Without them, `check start` exits 1 ("no 'start' checks") and every run
+  would have stopped at pre-flight.
+- **The run specs:** `lane2b-hill-pad`, `lane2b-r1-pad`, `lane2b-r2-pad` and `lane4-pad`.
+  - Each uses S1a-pad's route, end step and layer-2 pins (`d865acf`), and none has a verdict block.
+  - 2B runs `prepare`, then `kilt-motion` for its frames, with no probe.
+  - Lane 4 runs nothing in the world.
+- **The orchestrator:**
+  - `plan`'s drive line says when the drive starts when there is no probe;
+  - `plan` notes a spec with nothing in the world;
+  - three fake-tool scenarios: frames only, frames with a drive that stops, and world only;
+  - static checks on the four specs and the hooks files.
+
+### VERIFIED (offline)
+- **Lane 4's take-out pin** `4985E209…8C7F` still matches `next-session.md`.
+- **Lane 2B's extracted take-out** matches the runbook line for line. The prelude keeps the four
+  assignments and drops the rename, `New-Item` and `Copy-Item` lines.
+- **Lane 4 and lane 2A's S1 refuse each other.** Both start only from `DataPC_patch_01`'s vanilla
+  `754F960E…`, and both put-ins change it. The selftest asserts it on the shipped files: one start
+  hash, the same in both, absent from S1's launch hashes, and the end hash of both. Lane 2B's
+  Resources patch is in neither.
+- **A run with no verdict block** that reaches the world reads "loaded, needs eyes". A drive that
+  stops is a failed step (exit 1), the verdict is unchanged, and the take-out still runs. These were
+  checked on fakes.
+- **The selftest has 488 checks,** all passing.
+- **`plan`,** on a scratch copy with layer 2's `d865acf` files:
+  - every tool pin matches;
+  - the one problem for each of the four new specs is the missing `hooks.putin`;
+  - `s1a-pad`, `s1a-bg`, `vanilla-pad` and `vanilla-bg` still have no problems.
+
+### OPEN — the put-in
+- **Neither runbook has a put-in a hook can run.** `test-harness.md` §3.5's rule is that the put-in is
+  a hook only when it is file copies.
+  - Lane 4 puts in by three ATK GUI steps: unpack the DB container, repack it, repack the forge.
+  - Lane 2B needs a fresh ATK unpack once, then an ATK repack per step. R2 also needs the mesh file
+    made in the GUI, and the prefetch call is still open.
+- **Nothing pre-repacked is staged,** and neither backup exists yet: 2B's `live_backup\`, lane 4's
+  `backup\`.
+- **Layer 4 doesn't close the gap.** It writes to staging only, and its `compare` needs an expected
+  forge, which only an ATK repack would supply.
+- **Proposed to the hub, undecided:** lane 2A's S1 pattern. The maintainer repacks each step once in
+  ATK and doesn't launch. The result is saved as `<step>_repacked\`, and a README block that copies it
+  in is pinned as the put-in.
+
+### INFERRED, not checked
+- `kilt-motion`'s third-person distance shows LOD0, so R2's frames show the placeholder.
+- A lane 4 crash would come at the load, since the DB is read before the world. One that comes only
+  when riflemen spawn near the operator would be missed, because the run quits at once.
+
+### Not run
+- Any of the four.

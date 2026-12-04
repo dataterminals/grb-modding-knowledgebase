@@ -280,7 +280,8 @@ vanilla run exists to collect these.**
 A lane's put-in and take-out stay the text the maintainer already reviewed in its runbook. The hooks
 file ([`tools/harness/lane2a-s1.hooks.json`](../tools/harness/lane2a-s1.hooks.json),
 [`lane2a.hooks.json`](../tools/harness/lane2a.hooks.json),
-[`lane4.hooks.json`](../tools/harness/lane4.hooks.json); schema in [§10.3](#103-the-hooks-file-schema-2))
+[`lane4.hooks.json`](../tools/harness/lane4.hooks.json),
+[`lane2b-hill.hooks.json`](../tools/harness/lane2b-hill.hooks.json), `lane2b-r1` and `lane2b-r2`; schema in [§10.3](#103-the-hooks-file-schema-2))
 names three things:
 - **where the block lives**: a heading, a block index, and a prelude of the runbook's own `$VAR = …`
   lines;
@@ -292,7 +293,8 @@ names three things:
 | --- | --- | --- | --- |
 | 2A, S1 (`lane2a-s1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\S1_repacked\README.md`, its one block. It copies the two forges as ATK repacked them on 2026-12-03 and keeps both unpack folders in step. **Take-out:** the lane README's *Take a test out* | the lane README's *Variables* block (`prelude.runbook`, one folder up) | start: both vanilla forges, both IN SYNC. Launch: S1's forges `69B41D46…5BA5` and `EBAFF45E…7AB4`, IN SYNC at 2,411 and 117. End: as the 2A row |
 | 2A (`lane2a`, a put-in through ATK's GUI) | *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
-| 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9) |
+| 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | start (added 2026-12-04): step 1 (the vanilla forge, IN SYNC 2,409, the vanilla DB `.data`) and the backup and DB `.data` the take-out copies back. Launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9). No put-in hook yet (§11.3) |
+| 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the step's file in the unpack folder, IN SYNC (R2's mesh file not yet). End: `8C295AFD…`, IN SYNC. No put-in hook yet (§11.3) |
 
 - **Pinned 2026-12-03:**
 
@@ -301,6 +303,7 @@ names three things:
   | lane 2A take-out | `940B654B…5522`, re-checked against the README later that day |
   | S1's put-in | `40072D61…F47C` |
   | lane 4 take-out | `4985E209…8C7F`, the same on main's `next-session.md` at `6cd01a8` |
+  | lane 2B take-out (all three steps) | `04BDFEAB…1624`, pinned 2026-12-04 from main's `next-session.md` at `8614bf1`; lane 4's re-checked |
 
   The session that wrote the harness pinned them after reading each extracted script line by line
   against its runbook. **The hub re-reads `hook show` before the first live run.**
@@ -1331,6 +1334,74 @@ its second reader, with the never-stick checks 56/56 live). The specs are `s1a-b
 > **Not yet run live:** the blips (layer 2's W3, W4 and W6), and so the route. Window W (11:03–11:24)
 > showed what it rests on: covered capture, focus round-trips, the cloth simulating in the
 > background (layer 3: 0.944 behind, 0.921 in front), and a background quit.
+
+### 11.3 Lane 2B and lane 4 on the pad route (2026-12-04, not runnable yet)
+
+**What they are.** The other staged keyboard tests, written to ride the unattended route (§11.1):
+- `lane2b-hill-pad`, `lane2b-r1-pad` and `lane2b-r2-pad`: the poncho rig's tests, in order (next-session
+  lane 2, STEP 2, "The poncho rig's first in-game tests");
+- `lane4-pad`: MK1 riflemen get `Miter_Omniscience` (lane 4, step 2).
+
+Each uses S1a-pad's route and S1a-pad's layer-2 pins (`d865acf`): `await-game`, the pad path, quit by
+`WM_CLOSE`, the take-out. None has a verdict block.
+
+| Spec | In the world | Automated verdict | Left to a person |
+| --- | --- | --- | --- |
+| `lane2b-*-pad` | `prepare` (a known start), then `kilt-motion` for its frames; no probe | the world without a hang or crash, then "loaded, needs eyes" with `kilt-motion`'s frames of the operator in third person, still (`stand`, `stop`, `settle`, `settle2`) and moving (`walk`, `sprint`, the camera turn) | whether the straps, the rig's bones or the six panels swing right |
+| `lane4-pad` | nothing: quit once the world is reached | the world without a hang or crash, then "loaded, needs eyes" | what the riflemen do (step 7, at a Sentinel site) |
+
+- **Why no reading for 2B:** no layer reads bone motion. `kilt-motion`'s camera metric measures a
+  kilt's hem region, so it is not used.
+- **A drive that stops** (`did_not_arrive`, `real_input`) is a failed step, and the run exits 1. The
+  verdict stays "loaded, needs eyes", with the frames it took.
+- **The loadout is a precondition** the harness can't check or change. For Hill the operator wears
+  the Hill backpack with its straps; for R1 and R2, `TP_Top_SamFisherIcon`. Each spec's `note` says
+  so.
+- **R2 shows only LOD0's placeholder.** That `kilt-motion`'s third-person distance shows LOD0 is
+  *inferred*.
+- **Lane 4 quits at once,** so a crash that comes only when riflemen spawn near the operator would be
+  missed. A crash at the load would not: the DB is read before the world *(inferred)*.
+
+**Shared forge: lane 4 and lane 2A's S1 refuse each other.** Both put in to `DataPC_patch_01`.
+- Lane 4's hooks file had no start checks, so `check start` would have stopped every run. It now has
+  runbook step 1 (the vanilla `754F960E…` forge, IN SYNC 2,409, the vanilla DB `.data`) and the two
+  files its take-out copies back.
+- `lane2a-s1` already starts only from `754F960E…`, and S1's put-in changes it, as does lane 4's.
+  So each test's start check fails while the other is in.
+- Lane 2B's Resources patch is touched by neither.
+
+The selftest checks all of this on the shipped files.
+
+**What blocks them: no put-in a hook can run.** §3.5's rule is that the put-in is a hook only when it
+is file copies.
+- Lane 4 puts in by ATK GUI steps: unpack the DB container, repack it, repack the forge (steps 3–6).
+- Lane 2B needs:
+  - a fresh ATK unpack of the Resources patch, once;
+  - an ATK repack per step;
+  - for R2, the mesh `.data` made in ATK's GUI, and the prefetch call is still open.
+- Nothing pre-repacked is staged, and neither backup exists yet (2B's `live_backup\`, lane 4's
+  `backup\`). The start checks hash both, so a run refuses before anything goes in.
+- **Proposed to the hub, not decided:** lane 2A's S1 pattern.
+  1. The maintainer repacks each step once in ATK and does not launch.
+  2. The repacked forge and the unpack-folder files are saved as `<step>_repacked\`, with their
+     hashes.
+  3. A README block copies them in, and the hooks pin that block. Its hashes become the launch
+     checks.
+- **Until then,** `plan` reports one problem for each of the four specs: there is no `hooks.putin`.
+
+**The background route** (§11.2) can replace the pad route once it is merged and live.
+- Lane 4 switches with no loss.
+- Lane 2B would keep only the load verdict. The background route takes no focus, so there is no
+  `kilt-motion` and no frames, until layer 2 has a background motion script.
+
+> **Verified (2026-12-04, offline):** lane 4's take-out pin (`4985E209…8C7F`) still matches
+> `next-session.md`. Lane 2B's take-out is pinned at `04BDFEAB…1624`, after reading the extracted
+> script line by line against the runbook. The orchestrator's selftest has 488 checks, all passing,
+> including fake runs of both shapes and a drive that stops. On a scratch copy with layer 2's
+> `d865acf` files, `plan` shows every tool pin matching, and the missing put-in is its only problem
+> for these four.
+>
+> **Not run:** any of them.
 
 ---
 
