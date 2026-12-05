@@ -276,4 +276,13 @@ from the bundled `_opcode_metadata.pyc` (method in the research log).
   re-applied after a game update replaces the `_patch_01` forges (the 2026-09-29 update did
   exactly that); that the edited chain is the hose.
 - **Open:** what the 3-byte tail of a prefetch item and the 57 tag names mean; what `p3` does;
-  how common a drifted `TEAMMATE_Template` entry ID is in modded installs, and what re-keyed it here.
+  how common a drifted `TEAMMATE_Template` entry ID is in modded installs.
+- **Answered 2026-12-05 (what re-keys it): ATK does.** Its repack keys a container's forge entry
+  by the ClassID of the container's *first* record, and orders records by the number before
+  `_-_`. Vanilla `TEAMMATE_Template` starts with its own EntityBuilder (`0x165C84D83A1`). A
+  mod-added record numbered ahead of it becomes the key. In SylDesk's July modded forge the first
+  record is `OUT_RIFLEMAN`, `0x19D30A1CAEC`, added by the *Guerilla Outcasts* /
+  *Less stupid looking outcasts* mods, and the EntityBuilder is second. That is the same key this
+  page found on SylG5. *Verified on SylDesk's forge; inferred for SylG5's.* A rebuild that
+  keeps vanilla's record order keeps the vanilla key
+  ([research log, 2026-12-05](../meta/research-log.md)).

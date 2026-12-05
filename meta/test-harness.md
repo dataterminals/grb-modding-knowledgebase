@@ -661,6 +661,12 @@ The last click in the loop is ATK's repack. **The choice is the maintainer's.**
 7. **A memory cap on the harness, never on the game.** `steam://` is the preferred launch: the game
    is Steam's child, not ours.
 8. **Layer 2 aborts when the game loses focus.** Layer 3 reads only, from a known build.
+9. **The install's start state is a stored profile** (added 2026-12-05). Since that day SylDesk
+   runs the **modded** profile, and the maintainer has decided tests no longer run on vanilla. Before
+   a put-in, `python tools\grb_profile.py status` must name the profile the lane was staged
+   against. A lane's unpack folders must come from that profile's forges: a vanilla-based folder
+   repacked over a modded forge wipes the mods. `grb_profile.py` refuses to switch while a put-in's
+   bytes are live, because they are stored in no profile.
 
 ## 8. Decisions for the maintainer
 

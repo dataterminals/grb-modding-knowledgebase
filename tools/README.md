@@ -11,7 +11,10 @@ the sections below walk through most of them.
 - **`tbf_patch.py apply` is the one exception:** it patches the install's terrain `.tbf` files, and
   it refuses to run without a verified backup.
 - **`atk_repack.py` repacks forges, but only copies:** it runs ATK's own engine headless and refuses
-  an output inside a GRB install or ATK's folder.
+  an output inside a GRB install or ATK's folder. **`mods_rebase.py`** works the same way.
+- **`grb_profile.py switch` is the other exception:** it writes the install's patch forges, but only
+  whole, hash-checked forges stored in a profile, and only over a live forge whose bytes are stored
+  too. It refuses while GRB runs.
 - **Run ⚠️** tools are the test harness ([`../meta/test-harness.md`](../meta/test-harness.md)). They
   act on a running GRB: launch it, read its memory, capture its frames, send it input, close it.
   Every live run needs the maintainer at the keyboard and their explicit yes.
@@ -58,6 +61,8 @@ the sections below walk through most of them.
 | [`grb_drive_wgc.py`](#️-tools-documented-elsewhere) | test harness, layer 2 | run ⚠️ | A Windows.Graphics.Capture grabber for `grb_drive.py --method wgc`; never run live |
 | [`grb_memprobe.py`](#️-tools-documented-elsewhere) | test harness, layer 3 | run ⚠️ | Reads a running GRB's memory, never writes it: the kilt's cloth particles, as a hem number |
 | [`atk_repack.py`](#️-tools-documented-elsewhere) | test harness, layer 4 | write | Unpacks and repacks forge copies through ATK's own engine, headless, and compares two forges by structure |
+| [`mods_rebase.py`](#-after-a-game-update-mods_rebasepy-and-grb_profilepy) | mods, any forge | write | Puts installed mods back on a game update's new vanilla forges: forge level, record level (ATK's own container writer), and a by-ID check of the result |
+| [`grb_profile.py`](#-after-a-game-update-mods_rebasepy-and-grb_profilepy) | install | write ⚠️ | Switches the install between stored, hash-checked sets of patch forges (vanilla for the harness, modded for play) |
 
 The poncho rebind ([`../meta/project-goal.md`](../meta/project-goal.md)) runs through five of them:
 `clothmap` → `clothbind` → `clothwrap --pack` on the cloth route, and `reflex3_write` →
@@ -1472,6 +1477,63 @@ from a small built-in encoder, each block's check Adler-32 seeded 0 over the com
 Every block is round-tripped through `prefetch_inspect`'s decoder before anything is written. Drop
 the output file over the unpacked `<N>_-_PrefetchingFileInfos.PrefetchInfo` (back it up first) and
 repack with ATK, after a verified backup of the live forge (ATK's `Backups\` is not a restore point on a modded install: it holds the oldest copy ATK ever made). Writes only the `-o` file.
+
+---
+
+## 🔁 After a game update: `mods_rebase.py` and `grb_profile.py`
+
+A Steam update replaces GRB's `*_patch_01` forges with new vanilla ones, and every mod repacked
+into them disappears from the game. The mods usually survive on disk: as ATK unpack folders (the GRB
+Mod Manager 1.0.6 fills `Extracted\`), in a modded forge backup, or both. Repacking those old
+folders brings the mods back, but it also reverts whatever the update changed
+([`../docs/07-modding-workflow.md`](../docs/07-modding-workflow.md#5-install-️-usually-already-done)).
+`mods_rebase.py` builds **new vanilla + every mod** instead. `grb_profile.py` then lets one
+install alternate between that and plain vanilla, which the test harness needs.
+
+**`mods_rebase.py`** (writes only to a new folder you name; refuses one inside an install or ATK):
+
+```
+python mods_rebase.py forge     --old OLD.forge --modded DIR --new DIR --out DIR [--dry-run]
+python mods_rebase.py container --entry NAME --old OLD.forge --new NEW.forge --modded MODDED.forge --out OUT.data --work DIR
+python mods_rebase.py verify    FORGE FOLDER
+```
+
+- `OLD` is the vanilla forge the mods were packed on. On an install that ATK touched before the
+  update, ATK's `Backups\` copy is exactly that. `NEW` is the update's vanilla, unpacked with
+  `atk_repack.py unpack`.
+- `forge` works per entry ID. It replays ATK's repack rule on the modded folder (leading-number
+  order, first file per ID wins). It classifies each winner as vanilla or mod **by its bytes**
+  against `OLD`. The output holds `NEW`'s file for every ID, except where a mod file won, so the
+  update's own changes all survive. It reports every duplicate ID ATK silently dropped, and every
+  *tie* (two different files, one ID, the same number, so ATK's choice is undefined; the first by
+  name is taken).
+- `container` is for a container both the update and the mods edited. On GRB that's the gameplay
+  `DBContainerEntry_0X104634F921` and `TEAMMATE_Template`. It merges by record ClassID and stops on
+  any record both sides touched. Then it writes the container with ATK's own `DataFile.Serialize`,
+  reads the result back, and requires exactly the planned records, in order.
+- `verify` checks a repacked forge against its folder **by ID**. `atk_repack.py`'s byte check
+  pairs files by name, so it reports NOT IN SYNC for mod files named without `_-_` (ATK packs those
+  with an empty entry name). `verify` doesn't care about names.
+
+**`grb_profile.py`** (`status`, `switch`, `save`, `verify`, `list`; default store
+`D:\GRB_Profiles`). A profile is a folder of whole forges plus `SHA256SUMS.txt`. `switch` refuses
+while GRB runs, and refuses before writing anything if any live forge's bytes are not stored in some
+profile (a harness put-in, a new update, a hand repack). It copies to a `.profile-partial`,
+hash-checks it, and renames it over the live forge. It holds a lock, and logs every step. Its
+behaviour was checked on a fake install (23 cases) after a second-reader review found a data-loss
+path in the first draft, now closed.
+
+**The run that made them** (SylDesk, 2026-12-05; 184 mods onto Steam build 25349072). The update
+changed few things, and no mod touched any of them. Everything here is verified offline; the
+in-game check is in the research log.
+
+| forge | built from | result |
+| --- | --- | --- |
+| `DataPC_patch_01` | the July modded forge, record-level | 2,484 entries: vanilla + 75 mod entries; DB container +720 changed, +1, −6 records; `TEAMMATE_Template` +226 changed, +1,510 records |
+| `DataPC_Resources_patch_01` | the Mod Manager's unpack folder | 3,004 entries (1,437 vanilla, 20 of them replaced by mods, + 1,567 mod entries); 78 files ATK had dropped in July, 32 real mod-vs-mod ties |
+| `DataPC_extra_patch_01` | the Mod Manager's unpack folder | 307 entries: 13 vanilla `WG_` builders replaced, 26 added |
+
+Method and numbers: [`../meta/research-log.md`](../meta/research-log.md) (2026-12-05).
 
 ---
 

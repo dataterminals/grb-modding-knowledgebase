@@ -10973,3 +10973,131 @@ maintainer kept working; GRB 56288 was launched by the hub.
     the second.
 - **So the background route holds.** Still to build and check: the blips (W3, W4, W6), and a click
   gated on the popup.
+
+---
+
+## Entry — 2026-12-05 — Mods back on SylDesk: the 2026-10-08 update was small, no mod collided with it, and 184 mods are rebased onto it
+
+**Trigger:** the hub asked for the maintainer's mods to work again on SylDesk without losing the
+harness's vanilla baseline. The maintainer chose: swappable profiles, the mods rebased onto the update
+(not rolled back to July), all 184 enabled mods. Diagnosis was read-only (2026-12-04). The builds ran
+on copies on `D:` and `C:` only. The install was written twice, both under the maintainer's grant,
+relayed to the hub: one folder deleted after a verified archive copy, then one profile switch. Tools:
+[`../tools/mods_rebase.py`](../tools/mods_rebase.py) and [`../tools/grb_profile.py`](../tools/grb_profile.py)
+([README](../tools/README.md#-after-a-game-update-mods_rebasepy-and-grb_profilepy)).
+
+### VERIFIED — what "broken" was
+- **The update overwrote the mods, it did not break them.** All four live patch forges hashed to
+  post-update vanilla: `DataPC_patch_01` `754F960E…8D75`, the Bootstrap patch `FDC8EF01…84CC`,
+  `DataPC_Resources_patch_01` `8C295AFD…13BF` (176,390,144 B), and `DataPC_extra_patch_01`
+  `BFA1B111…ED44` (2,621,440 B). `GRB.exe` kept ChangeList 7793716 (known since 2026-12-03).
+- **The update is small.** Payload diff of ATK's `Backups\` copies (pre-update vanilla, 2025-09-30 /
+  2025-10-20) against the live forges, entry by entry:
+  - `DataPC_patch_01`: 9 entries changed, 25 added, 2 removed, plus the two sidecars. Inside it:
+    `DBContainerEntry_0X104634F921` changed 41 records and added 10, all **25th Anniversary**
+    content (Galvion and ScottMitchell masks, HSGI vest, Clifden glasses, Brown M4A1/FRF2, Victrix
+    Wolves, JetFlag, Taipan). `TEAMMATE_Template` changed one record (`TP_VestMedium_HSGI_Quartz`).
+  - Resources: 22 changed, 31 added. Extra: one `TextureMapSpec` added. Bootstrap: the
+    `TGT_WorldMap` root record (9 bytes, same size) and one Material.
+- **No mod touched anything the update changed.**
+  - Record level, against the July modded forge: DB container, mods 720 changed / 1 added /
+    6 removed, overlap 0. `TEAMMATE_Template`, mods 226 changed / 1,510 added, overlap 0.
+  - Forge level: the Mod Manager's unpack folders show 0 collisions in Resources (all 1,406
+    pre-update entries byte-intact, 1,634 mod names) and 0 in extra.
+  - The six records the mods removed are `TurnOnSpot` motion records (`DBMicroInputModel_*`,
+    `MM_TurnOnSpot_*`). The one added is `DBAIRadioCallConfig_CallOutcastPrisoner`.
+- **Where the mod state lived on SylDesk:**
+  - GRB Mod Manager **1.0.6** at `E:\Anvil Toolkit\_grbmm\`, with userData under
+    `C:\Users\<user>\AppData\Roaming\grb-mod-manager\` (188 manifests, the last 2026-01-15). Its
+    `gamePath` is `<install>\Extracted`. It never repacks.
+  - Its library `Extracted\GRBMods\` (5,175 files, 41.9 GB) is missing the sources of 34 mods;
+    their files survive only applied.
+  - Whole modded forges existed only for `patch_01` (`3BA923E3…`, 1,453,326,336 B) and the
+    Bootstrap (`A6BC6CDD…`), in `D:\GRB_KnownGood_ForgeBackup_2026-07-02\`. For Resources and
+    extra only the unpack folders survived.
+  - **MK18Mjolnir also wrote the BASE `DataPC_extra.forge`** (3 files, 2025-12-20). The update
+    never touched base forges, so that part stayed live throughout.
+- **The July Bootstrap held one hand-added edit,** `RoadEvents_MainIsland_RegionLayout`
+  39,971 → 116,205 B, from no manifest. It was left out; the maintainer chose the 184 mods.
+
+### VERIFIED — the TEAMMATE re-key, explained
+ATK keys a container's forge entry by its **first record's** ClassID (`CreateForgeEntry` →
+`ReadClassID`; docs/03), and orders records by the number before `_-_`. Vanilla
+`TEAMMATE_Template` starts with its own EntityBuilder `0x165C84D83A1`. In the July forge, record 0
+is `OUT_RIFLEMAN` `0x19D30A1CAEC`, which *Guerilla Outcasts* / *Less stupid looking outcasts* add,
+and the EntityBuilder is record 1. That is the key the 2026-10-07 (second) entry found on SylG5
+(*inferred*: same cause there). This answers that entry's open question. A rebuild that keeps
+vanilla's record order keeps the vanilla key, and ours does.
+
+### VERIFIED — the build (offline; ATK 1.3.1's engine, headless)
+| forge | how | entries | SHA-256 | bytes |
+| --- | --- | ---: | --- | ---: |
+| `DataPC_patch_01` | post-update unpack + 75 mod entries from the July forge + both containers rebuilt by record (`mods_rebase.py container`, ATK's own `DataFile.Serialize`) | 2,484 | `D4AB3374…1CB9` | 1,402,404,864 |
+| `DataPC_Resources_patch_01` | `mods_rebase.py forge` on the Mod Manager's unpack folder | 3,004 | `33D5376A…EC73` | 38,259,720,192 |
+| `DataPC_extra_patch_01` | the same | 307 | `D3AF1C0E…0BAE4D` | 36,864,000 |
+| Bootstrap | post-update vanilla | 115 | `FDC8EF01…84CC` | 42,663,936 |
+
+- **Every forge checked two ways.** By name (`atk_repack` IN SYNC, for patch_01 and extra), and by
+  ID (`mods_rebase.py verify`: every build file is the forge entry of its ID, byte for byte, for
+  all three).
+- **The containers read back.** Against post-update vanilla, `db_patch --compare` shows exactly the
+  mods' changes: DB 720/+1/−6, `TEAMMATE` 226/+1,510. Against July it shows exactly the update's:
+  DB 41/+10, `TEAMMATE` 1.
+- **The rebuilt containers are compressed.** ATK's `EnableCompression` is on headless, so the DB
+  container is 13.9 MB, not July's 57.7 MB, and `TEAMMATE_Template` 1.3 MB, not 8.4 MB. That is
+  why the new `patch_01` is 50 MB smaller than July's.
+- **What ATK did silently in July.** In the Resources folder, 78 files lost to an earlier file
+  with the same ID. 36 IDs were *ties*: two or three files with the same number, so ATK's order is
+  undefined. 4 of those ties are byte-identical. **32 are real mod-vs-mod conflicts**, mostly the
+  three Gazza MP5 mods (MP5A2, MP5K, MP5SD) sharing part IDs, plus G28 scopes, MK17 vs PorqChop
+  suppressors, MP7 vs MPX silencers, P320 vs VEKR, and a DDM4A1 pair. The first file by name was
+  taken. July's actual pick is unknowable: the July `patch_01` folder had no differing-byte tie to
+  learn ATK's order from. ATK's own ID read agreed with ours on all 142 contested files.
+- **82 Resources mod files are named without `_-_`** (`1_FTP_TacHuman_Top.data`,
+  `1_-Crye_Backpannel3DMA.data`). ATK packs them with an empty entry name, as it did in July.
+  `atk_repack`'s name-based byte check calls that NOT IN SYNC and deletes the forge, so it ran with
+  `--no-verify` and the by-ID check above took its place.
+- **A false alarm, recorded so nobody chases it:** vanilla `extra_patch_01` holds two entries
+  named `UI_SPW_VHC_GT_Jetflag_Police_Quartz_MapDesc` (`0x1E2A89C7BD7`, `0x1EF7293CDA1`). A
+  name→ID lookup collapses them.
+
+### VERIFIED — the install writes, and the result in game
+1. **The July Resources unpack folder was archived, then removed from `H:`.** Robocopy took it to
+   `D:\GRB_Profiles\archive\Extracted-2026-01-15\` (3,270 files, 0 failed). The archive compared
+   IDENTICAL: 3,270 files, 39,803,045,992 B on each side, by path, size and SHA-256. The `H:`
+   original was rechecked (same count and bytes) and deleted. `H:` went from 11.2 to 48.2 GB free.
+2. **`grb_profile.py switch modded`.** `--dry-run` named exactly three forges. The run took
+   05:44:32–05:53:59. Each copy was hash-checked before its rename, and `status` reads `modded`
+   on all four. No `.profile-partial` was left.
+3. **In game: the maintainer reports "everythings fixed".** The mods show, and the game runs.
+   *(Their words; which items they checked isn't recorded.)*
+4. **Then the maintainer decided: "we're not testing on vanilla anymore".** The install stays on
+   the modded profile. Vanilla stays stored in `D:\GRB_Profiles\vanilla\` (verified).
+
+### VERIFIED — the profile tool's safety
+A read-only second reader found one data-loss path in the first draft: `switch` trusted a hash
+*listed* in `SHA256SUMS.txt` rather than bytes actually *stored*. It also found a race between
+concurrent switches, a dangling-link partial, the game starting mid-switch, stale partials after a
+crash, and `save --forges` able to wedge every later command. All were fixed and exercised on a
+fake install: 23 of 23 cases pass.
+
+### INFERRED
+- The 25th Anniversary items now sit alongside the mods. They're in the forges, but nobody looked
+  for them in game.
+- Two of the three Gazza MP5 guns probably show some parts from a sibling mod, as they would have
+  in July.
+
+### Open
+- Restaging lanes 2A, 2B and 4 against the modded forges (the hub's call). Their staged folders and
+  pinned hashes are vanilla-based.
+- Whether to keep the July RoadEvents edit (record-level, no overlap with the update; one
+  `mods_rebase.py container` run on `TGT_WorldMap` would carry it).
+- The GRB Mod Manager 1.0.6 still points at `<install>\Extracted\`. Its `DataPC_patch_01.forge\`
+  folder there is now the harness's, and its Resources folder is archived. Don't use its
+  install/uninstall on SylDesk before repointing it.
+
+### Where things are (SylDesk)
+- `D:\GRB_Profiles\` holds `vanilla\`, `modded\` (both with `SHA256SUMS.txt` and `verified.json`),
+  `archive\`, `build\` (plans, logs, the patch_01 and extra build folders) and `switch-log.txt`.
+- The Resources build folder is `C:\Users\<user>\GRB_Build\resources\`: 3,004 files, 36 GB,
+  verified by ID against the live modded forge.
