@@ -2661,6 +2661,49 @@ popup, forever. It asked for both clicks in one blip within the existing 3 s.
   - **Inferred, not seen live:** that the second click 1 s after the first finds the card selected. Today's
     clicks were 1.5 s apart (13:58); GRB is in the world, and nothing was sent today to measure it.
 
+**The modded install's first look (live, read-only, 2026-12-05, SylDesk).** From 2026-12-05 layer 2 runs
+on the **modded** install (184 mods, build 25349072): the maintainer restored their mods to play and
+dropped the kilt-specific tests. So everything calibrated on vanilla needs a re-check: the reference
+screens, `charsel_busy` (the cyan ring box and the model-lit box were fitted on the vanilla operator) and
+the world detector. With the maintainer's go, a read-only watcher rode along. It sent nothing and took no
+focus; it used printwindow grabs only.
+- **The plan:** ten looks at the GRB already running (the maintainer playing, GRB in front), then the
+  maintainer's next launch from the title to the world, with each look classified at full and half scale
+  and the spinner gate's marks on character select.
+- **What it got:** only the first part.
+  - The running GRB read `world` on all 10 looks, at both scales.
+  - GRB closed about 27 min after the watch began.
+  - No new launch came within the watch's 4 h, so the title, character select and loading on modded
+    are **not yet seen**. Neither is `charsel_busy` on the modded operator.
+- **The world detector on modded: it passes, but the arrow's margin is thin.** The frame is a night
+  scene, the operator prone in jungle with the HUD on. The minimap's three cues, against the floors
+  (ring ≥ 0.40, arrow ≥ 0.02, around ≤ 0.05):
+
+  | Frame | Scale | ring | arrow | around |
+  | --- | --- | --- | --- | --- |
+  | modded, night (2026-12-05) | full | 0.812 | **0.040** | 0.0 |
+  | modded, night | half | 0.479 | **0.035** | 0.0 |
+  | vanilla, day (2026-12-04, 13:58 retest) | full | 0.823 | 0.216 | 0.0 |
+  | vanilla, day | half | 0.573 | 0.235 | 0.0 |
+
+  Every other reference screen fails by far (corr ≤ 0.10 on both frames).
+- **Why the arrow reads low (verified from pixels; the cause behind it is inferred).**
+  - The player arrow on this frame points up-left, not up: the map turns with the camera, and the
+    arrow shows the operator's own facing. A prone operator looking around isn't facing the camera's way.
+  - Most of the arrow is a darker blue that fails the test's `B > 140`. Only its bright core passes.
+  - In the same box, a relaxed test (`B > 110`, `B > R + 60`, `G > R + 20`) reads 0.132 full and 0.142
+    half; the vanilla frame reads 0.251 and 0.266.
+  - Whether night, a mod's HUD or a post-process makes the arrow darker isn't known from one frame. A
+    fine checker pattern lies over the whole modded frame.
+- **What it means for the gates:** nothing breaks today. The fast in-blip gate keeps a half-scale answer
+  only when it is a screen it may decide. A world frame that misses at half scale gets the full-size look.
+  A miss at both scales would read "not world" (fails closed): a run would wait or time out, not press
+  wrongly.
+- **Not changed:** the detector's colour test. Two frames are too few to retune it, and `around` uses
+  the same test, so loosening it could let blue water on the map through. Next: keep modded world frames
+  (day and night, several facings) on the next window, then retune with the `around` check alongside.
+- **Run dir:** `D:\GRB_Backups\harness-runs\20261205-modded-watch` (`watch.json`, the first world frame).
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

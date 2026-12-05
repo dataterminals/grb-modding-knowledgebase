@@ -11044,3 +11044,14 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   that answer only for the step's own screens and goals, never `unknown`. Frames kept during the blip are
   written after it. The background path clicks twice in one blip, measured through the real gate code at
   ~2.3 s of the 3 s window (notes §3.4).
+- **2026-12-05 (live, read-only): the modded install's first look.** Layer 2 moved to the modded install
+  (the maintainer's decision). A watcher rode along, sending nothing. It got ten looks at the running GRB,
+  a night scene in the world, and all read `world` at both scales. The maintainer didn't launch again
+  within its 4 h, so the title, character select and `charsel_busy` on modded are still unseen.
+  - **Verified:** the minimap detector passes, but with a thin arrow margin: 0.040 full and 0.035 half,
+    against a 0.02 floor. Vanilla day reads 0.216 and 0.235.
+  - **Verified:** the arrow pointed up-left (the operator's facing, not the camera's). Most of its blue is
+    too dark for the test's `B > 140`; a relaxed test reads 0.13–0.14.
+  - **Inferred:** night, a mod or a post-process darkens it.
+
+  The colour test is not retuned on two frames. Next: modded world frames on the next window (notes §3.4).
