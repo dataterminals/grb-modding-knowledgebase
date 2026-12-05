@@ -1,6 +1,7 @@
 {
  "name": "lane2a-t1",
  "about": "Lane 2A T1 (T1_maxdist: S1's +10 gravity, with the female kilt's LOD0 kind 0 freed to a height gradient and kind 2 set to 1.0) on SylDesk, without ATK. The put-in is the block in T1_repacked\\README.md: it copies the two forges as layer 4's headless repack wrote them (atk_repack.py at 5a2f721, saved 2026-12-04), and keeps both unpack folders in step. Its variables are the lane README's 'Variables' block, one folder up. The take-out is the lane README's 'Take a test out' block, the same as S1's: it removes the same two cloth files and restores both 145 tables. Both are extracted at run time and pinned by SHA-256 (schema 2: prelude.runbook). start = the vanilla state a put-in expects; launch = T1 in; end = vanilla again. Paths are SylDesk's.",
+ "hold": "Needs restaging on the modded baseline (2026-12-05). The install is on the maintainer's MODDED profile for good ('not testing on vanilla anymore'): DataPC_patch_01 is D4AB3374... (1,402,404,864 B), not the vanilla 754F960E... these checks expect, and the put-in would copy a vanilla-based forge over the modded one. Layer 4 is rebuilding T1 on the modded DataPC_patch_01 (T1_modded_repacked); this file is restaged on it when its hashes land, and the hold comes off then.",
  "machine": "SylDesk",
  "schema": 2,
  "hooks": {

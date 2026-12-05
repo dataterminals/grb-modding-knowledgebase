@@ -321,6 +321,7 @@ names three things:
   copied in. A put-in that ends in ATK's GUI repack (the plain `lane2a` file) stays with the hub and
   the maintainer, and the launch checks confirm the repack landed. Layer 4 may later make that a step
   too, on copies.
+- **A held hooks file runs nothing** (`hold`, §10.3): every hooks file staged on vanilla is held since the install moved to the modded profile (§11.5).
 - **A put-in runs only from the start state** (`checks.start`, the vanilla hashes and IN SYNC), with
   no `GRB.exe` and no `AnvilToolkit.exe` alive.
 
@@ -1025,7 +1026,8 @@ when a test needs it:
               "cwd": "<repo>", "timeout": 900, "sha256": "…"},
   "takeout": {"…": "the same fields"}
  },
- "checks": {"start": [], "launch": [], "end": []}
+ "checks": {"start": [], "launch": [], "end": []},
+ "hold": "…why it is parked (optional)…"
 }
 ```
 
@@ -1034,6 +1036,13 @@ when a test needs it:
 - **`checks.start`** is the state a put-in expects: vanilla. `launch` is the state after the put-in;
   `end` is the state after the take-out.
 - Check kinds are unchanged: `sha256`, `sync` (`forge_inspect --folder`, exit 0 = IN SYNC) and `cmd`.
+- **`hold`** (2026-12-05) parks a hooks file staged on a baseline the install has left.
+  - `hook run`, a watch given the file, and an orchestrator run all refuse it (exit 5, nothing
+    written, the reason in the error). The orchestrator refuses before its first call.
+  - `plan` lists the hold as a problem.
+  - `hook show`, `hook pin` and `check` still read it, so a held file can be reviewed and re-pinned
+    while it is restaged.
+  - See §11.5.
 
 ## 11. The orchestrator: one test, end to end
 
@@ -1494,14 +1503,67 @@ reads and lose `kilt-motion`.
 >
 > **Not run.**
 
----
+### 11.5 The modded baseline (2026-12-05)
 
-*Sources: files on SylDesk read 2026-12-03:*
-- *the install's `ReShade.log`, `ReShade.ini`, `graphicstatedump.txt`, `logs\`, `DefaultBindings.map`;*
-- *the Steam manifest and the launch-option line of `localconfig.vdf`;*
-- *Ubisoft Connect's `launcher_log.txt`, `api_r1_log.txt` and `game_starter_log.txt`;*
-- *`GRB.ini`.*
+**What changed.** The maintainer keeps the MODDED install for good: "not testing on vanilla anymore".
+That's post-update vanilla plus 184 Mod Manager mods, swapped in by `grb_profile.py` (session
+mods-restore; the tool is not yet merged).
 
-*Also: the research log 2026-10-09 (third, fourth), 2026-10-10 (second, third, fourth);
-[docs/15](../docs/15-runtime-and-photo-mode.md); [`toolkit-design.md`](toolkit-design.md); web
-searches on offline mode and launch options (2026-12-03).*
+| Forge | Live (modded) | What the vanilla-staged hooks expect |
+| --- | --- | --- |
+| `DataPC_patch_01` | `D4AB3374…`, 1,402,404,864 B | `754F960E…` (lane 2A S1/T1, lane 4) |
+| `DataPC_Resources_patch_01` | `33D5376A…`, 38,259,720,192 B | `8C295AFD…` (lane 2B) |
+| `DataPC_extra_patch_01` | `D3AF1C0E…` | — |
+| `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` | `FDC8EF01…` (vanilla, the same in both profiles) | `FDC8EF01…` (lane 2A) |
+
+`D:\GRB_Profiles\{vanilla,modded}\` hold both sets, each with SHA256SUMS.
+
+**Every vanilla-staged hooks file is held.** They are `lane2a-s1`, `lane2a`, `lane2a-t1`, the three
+`lane2b-*` files and `lane4`.
+- Their start checks would refuse anyway, since the hashes differ. A hold also stops a direct
+  `hook run putin`, which checks no start state. On this install, a 2B or lane 4 put-in would copy a
+  vanilla-based forge over a modded one.
+- Every shipped run spec inherits its file's hold: `plan` reports it, and a run refuses before its
+  first call.
+- Nothing was deleted. Lanes 2B and 4 and S1/E1 wait for the maintainer's word. T1 is restaged first,
+  on layer 4's `T1_modded_repacked`.
+
+**T1's take-out on the modded baseline: copy directly, not through a test profile.** The take-out
+copies `D:\GRB_Profiles\modded\`'s patch_01 back. The source is hash-checked at `D4AB3374…` in check
+start, and the same block restores the unpack-folder files. Why direct:
+- **Cost.** A profile must hold every managed forge, and `grb_profile.py` wants the same four names
+  in each. Saving T1 as a profile means another copy of the 38.26 GB Resources forge per test state.
+  The direct route copies only what T1 touched: patch_01, 1.4 GB.
+- **One undo path.** The take-out stays a pinned runbook block, run by layer 1 behind its guards and
+  followed by the end checks, like every other lane's. The harness's undo doesn't come to depend on
+  a second, unmerged tool.
+- **The switch stays a guard.** While T1 is in, the live patch_01 is in no profile, so
+  `grb_profile.py switch` refuses by design. The direct take-out is what makes `status` read
+  "modded" again. The end check pins the profile's own hashes.
+- **What the switch does better** is an atomic replace: a partial file, then a rename.
+  - The take-out block can do the same: copy to a partial beside the forge, check its hash, then
+    `Move-Item -Force`.
+  - Even a torn copy is recoverable. The source stays on `D:`, the end check catches it, and a re-run
+    repeats the copy.
+
+**Open, for when T1's modded hashes land (the hub's and layer 4's call):**
+- **Which folder is `$X1` on the modded baseline?** The install's `Extracted\DataPC_patch_01.forge\` is
+  still the vanilla unpack: 2,409 entries, IN SYNC with `754F960E…`. The modded forge was built from
+  `D:\GRB_Profiles\build\patch01\build\` (2,484 entries).
+  - Either the install's unpack folder becomes the modded one (its own re-extract, an install write),
+  - or T1's IN SYNC checks point at a staged modded folder.
+  - The take-out's "modded unpack-folder files" follow from that choice.
+- **The background variant** waits for layer 2's background route to merge, as before.
+
+**Planned, not built: a profile check in pre-flight.** It would call `grb_profile.py status` and
+refuse with "modded profile live" (or the wrong profile for the spec) before any start hash. It waits
+for mods-restore's branch, coordinated through the hub.
+
+> **Verified (2026-12-05, offline):**
+> - Layer 1's `--no-windows` selftest passes, with six new hold checks: show and check read, both
+>   `hook run`s and a watch refuse, and nothing is written.
+> - The orchestrator's selftest has 503 checks, all passing, including `hooks-held` for both a run
+>   and `plan`.
+> - Under heavy load (GRB running, 253 s) `pad-launch-hang` failed once and then passed twice. It is
+>   timing-sensitive, and is noted as a follow-up.
+> - `plan` reports the hold for all ten shipped specs. The only other problem is R2's missing put-in.

@@ -1,6 +1,7 @@
 {
  "name": "lane4",
  "about": "Lane 4's first write test (MK1 riflemen get Miter_Omniscience), staged on SylDesk in D:\\GRB_Backups\\2026-11-30_lane4-omniscience\\. The take-out is step 8 of lane 4 in meta/next-session.md (the 'Undo, always' block), with the variable lines of step 2's block as its prelude, extracted at run time and pinned by SHA-256. start = step 1 plus the two files the take-out copies back (so it refuses while another test, such as lane 2A's S1, is in DataPC_patch_01); launch = step 6; end = step 9. The put-in is the block in omniscience_repacked\\README.md (heading 'Omniscience, already repacked'): it copies the forge and the DB container as layer 4's headless repack wrote them (4bc5104, saved 2026-12-04; one build's hashes, since ATK's SignatureBlock stamps the write time) and replaces runbook steps 3-6, whose GUI route would stop at step 3 on the 317 record names ATK's unpack loses. Its prelude is step 2's variables (schema 2: prelude.runbook). The take-out's last line (Remove-Item in $DB, which this route never creates) prints a harmless error; the hook exits 0. Paths are SylDesk's.",
+ "hold": "Needs restaging on the modded baseline (2026-12-05). The install is on the maintainer's MODDED profile for good ('not testing on vanilla anymore'): DataPC_patch_01 is D4AB3374... (1,402,404,864 B), not the vanilla 754F960E... these checks expect, and the put-in would copy a vanilla-based forge over the modded one. Restaging waits for the maintainer's word, through the hub.",
  "machine": "SylDesk",
  "schema": 2,
  "hooks": {

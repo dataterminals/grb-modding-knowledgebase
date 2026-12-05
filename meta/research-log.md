@@ -11236,3 +11236,54 @@ Offline, on `test-harness`; the install was not read.
 - **`next-session.md`'s lane 2B block 3** still carries step 0's `Rename-Item` line. It sits in the
   prelude, which runs assignments only, so the hooks never execute it. But a person following the
   runbook would hit a missing folder. That's for the runbook's owner.
+
+## Entry — 2026-12-05 (second) — The modded baseline: vanilla-staged hooks held, and T1's take-out route
+
+**Trigger:** the hub. The maintainer keeps the MODDED install for good. Live: patch_01 `D4AB3374…`,
+Resources `33D5376A…`, extra `D3AF1C0E…`, Bootstrap `FDC8EF01…` (vanilla). Layer 4 is restaging T1 on
+the modded patch_01. Lanes 2B and 4 and S1/E1 wait for the maintainer's word. Offline, on
+`test-harness`. GRB was running, modded, and nothing here touched it.
+
+### What was built
+- **`hold`, an optional hooks-file key.**
+  - Layer 1: `hook run`, and a watch given the file, refuse it (exit 5) with the reason before any
+    run folder.
+  - The orchestrator refuses a run before its first call, and `plan` lists the hold as a problem.
+  - `hook show`, `hook pin` and `check` still read a held file.
+- **Seven hooks files held:** `lane2a-s1`, `lane2a`, `lane2a-t1`, the three `lane2b-*` and `lane4`. One
+  line was added after `about`, and nothing else changed. All ten shipped run specs inherit a hold.
+- **Selftests:** layer 1's `--no-windows` suite passes, with six hold checks. The orchestrator's has
+  503 checks, including a `hooks-held` scenario.
+
+### Why a hold and not only a note
+- The start checks would refuse an orchestrated run anyway.
+- But `hook run putin` checks only its pin and that GRB and ATK are closed. It does not check the
+  start state. On the modded install, a direct 2B or lane 4 put-in would copy a vanilla-based forge
+  over a modded one. The hold closes that.
+
+### T1's take-out: a direct copy from `D:\GRB_Profiles\modded\`
+- **Not a saved test profile.**
+  - A profile must hold all four managed forges, so saving one would copy the 38.26 GB Resources
+    forge again for every test state.
+  - The harness's undo would also come to depend on an unmerged second tool.
+  - `switch`'s refusal while T1 is live is a guard worth keeping.
+- **The direct route** hash-checks the source in check start, and can copy to a partial and rename,
+  as the switch does. Details are in `test-harness.md` §11.5.
+
+### VERIFIED (offline)
+- `D:\GRB_Profiles\modded\SHA256SUMS.txt` and `verified.json` list the four live hashes above.
+  `switch-log.txt` shows vanilla → modded finishing at 05:53:59.
+- `grb_profile.py`'s own header (in the mods-restore worktree, uncommitted) says three things:
+  - it refuses a switch while a live forge matches no stored profile;
+  - every profile lists the same managed forges;
+  - `save` copies all of them unless `--forges` is given.
+- The modded patch_01 was built from `D:\GRB_Profiles\build\patch01\build\` (2,484 entries). The
+  install's `Extracted\DataPC_patch_01.forge\` is the vanilla unpack (2,409).
+- `pad-launch-hang` failed once under load (253 s, GRB running), then passed twice. It is
+  timing-sensitive.
+
+### OPEN
+- **Which unpack folder T1's IN SYNC checks use on the modded baseline,** and so what the take-out
+  restores into it. That's the hub's and layer 4's call, once `T1_modded_repacked` lands.
+- **The `grb_profile.py status` pre-flight,** after mods-restore merges.
+- **`pad-launch-hang`'s timing margin.**

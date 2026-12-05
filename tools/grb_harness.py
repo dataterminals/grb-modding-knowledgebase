@@ -1796,6 +1796,9 @@ def cmd_run(spec_path, granted, run_root=None, H=None):
                                       f"pinned {bad[0]['pinned'][:12]}..., now {(bad[0]['now'] or 'missing')[:12]}...)"
                                       + (f" (+{len(bad) - 1} more)" if len(bad) > 1 else "") + "; nothing was done")
     H.hooks_doc = read_json(spec["hooks"])
+    hold = H.hooks_doc.get("hold") if isinstance(H.hooks_doc, dict) else None
+    if hold:                              # a parked hooks file (staged on another baseline): before any call
+        return done(5, "refused", f"refused: the hooks file is held ({hold}); nothing was done")
     run_dir = run_dir_path(run_root, spec["label"])
     why = guard_run_dir(run_dir)
     if why:
@@ -2112,6 +2115,9 @@ def cmd_plan(spec_path, run_root=None, H=None):
         if not isinstance(H.hooks_doc, dict):
             problems.append(f"the hooks file {spec['hooks']} is not a JSON object")
         else:
+            if H.hooks_doc.get("hold"):
+                problems.append(f"the hooks file is held ({H.hooks_doc['hold']}): a run would refuse (exit 5) "
+                                f"before any call")
             for hk in ("putin", "takeout"):
                 if hk not in (H.hooks_doc.get("hooks") or {}):
                     problems.append(f"the hooks file has no hooks.{hk}")
@@ -2548,6 +2554,8 @@ def selftest():
           "checks": {"start": [{"kind": "cmd"}], "launch": [{"kind": "cmd"}], "end": [{"kind": "cmd"}]}}
     with open(os.path.join(specdir, "fake.hooks.json"), "w", encoding="utf-8") as f:
         json.dump(hk, f)
+    with open(os.path.join(specdir, "held.hooks.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(hk, hold="selftest: staged on another baseline"), f)
     G = "selftest grant, " + now_iso()
     # the happy path is a kilt-motion run that rides up: standing 0.1 while the walk reads 0.4
     happy = copy.deepcopy(HAPPY)
@@ -3794,6 +3802,18 @@ def selftest():
 
         @block
         def _():
+            n = "hooks-held"                        # 2026-12-05: hooks staged on vanilla, the install modded
+            res, code, calls, H = scenario(n, edit=lambda s: s.update(hooks="held.hooks.json"))
+            expect(n, res, code, calls, H, 5, [], reports=False)
+            ok(res["outcome"] == "refused" and "held" in (res["error"] or "")
+               and "another baseline" in (res["error"] or "") and not res["putin_ran"],
+               f"{n}: a held hooks file refuses the run before any call, with the reason ({res['error']})")
+            res, code, calls, H = scenario(n + "-plan", edit=lambda s: s.update(hooks="held.hooks.json"), cmd="plan")
+            ok(code == 1 and any("held" in p and "another baseline" in p for p in res["problems"]),
+               f"{n}: plan lists the hold as a problem ({res['problems']})")
+
+        @block
+        def _():
             n = "pad-vanilla"
             res, code, calls, H = scenario(n, pad_over(), edit=pad_edit(putin=False))
             expect(n, res, code, calls, H, 0, [_k("probe"), PADPRE, _k("check start"), AWAIT, WL, PATHK, PREP]
@@ -3856,7 +3876,7 @@ def selftest():
                 f.result()
             except Exception as e:
                 ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
-        ok(len(blocks) == 78, f"all {len(blocks)} scenario blocks ran")
+        ok(len(blocks) == 79, f"all {len(blocks)} scenario blocks ran")
     except Exception as e:
         ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
     secs = round(time.time() - t0, 1)
