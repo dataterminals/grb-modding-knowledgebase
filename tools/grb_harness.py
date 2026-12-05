@@ -2905,11 +2905,15 @@ def selftest():
         for s_ in ("hill", "r1", "r2"):
             d = hooks_of(f"lane2b-{s_}.hooks.json")
             if d:
+                # step 0 is a fresh re-extract into $XR (since 2026-12-05 mods-restore's archive step removes the
+                # pre-update folder, so nothing is moved aside): IN SYNC refuses on the old folder, a missing one
+                # (forge_inspect exits 1) or one out of step
                 c0 = (d["checks"].get("start") or [{}])[0]
-                ok(c0.get("kind") == "cmd" and "runbook step 0" in c0.get("about", "")
-                   and c0["argv"][-1].endswith("DataPC_Resources_patch_01.forge.stale-pre-2026-10-08"),
-                   f"lane2b-{s_}: check start first refuses while the install's Resources unpack folder is the "
-                   f"pre-update one (runbook step 0)")
+                ok(c0.get("kind") == "sync" and "runbook step 0" in c0.get("about", "")
+                   and c0["folder"].lower().endswith("\\extracted\\datapc_resources_patch_01.forge")
+                   and not any("stale-pre" in json.dumps(c) for c in d["checks"]["start"]),
+                   f"lane2b-{s_}: check start's first item is runbook step 0, $XR IN SYNC with the live forge "
+                   f"(refuses on the pre-update folder or none); no check waits for a moved-aside folder")
         b2h = [hooks_of(f"lane2b-{s_}.hooks.json") for s_ in ("hill", "r1", "r2")]
         if all(b2h):
             fr = "\\datapc_resources_patch_01.forge"

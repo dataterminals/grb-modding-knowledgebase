@@ -11202,3 +11202,37 @@ running in the world by the maintainer's choice, and nothing here touched it.
 - After step 0, a GUI unpack of the live forge plus the step file reads IN SYNC against layer 4's
   forge (1,438). Layer 4 checked it against its own unpack, at 1,437 plus 1. The launch check settles
   it at run time.
+
+## Entry — 2026-12-05 — Lane 2B's step 0 becomes a re-extract, and the profile switch holds every run
+
+**Trigger:** the hub's heads-up.
+- The install is switching to the maintainer's MODDED profile. The session mods-restore does it with
+  `grb_profile.py` (`status`, `switch vanilla`, `switch modded`), on its own branch.
+- Every harness run and put-in is held until the profile is back to vanilla.
+- mods-restore's archive step removes the stale `Extracted\DataPC_Resources_patch_01.forge\` folder
+  from `H:`.
+
+Offline, on `test-harness`; the install was not read.
+
+### What changed
+- **Lane 2B's step-0 check.** Yesterday's version (the 2026-12-04 (ninth) entry) waited for the
+  pre-update folder to be moved aside as `…stale-pre-2026-10-08`. Once the archive step removes that
+  folder instead, nothing will ever be moved there, so that check would have refused forever.
+  - It is dropped.
+  - The start IN SYNC check, `$XR` against the live forge, now comes first and is named for step 0.
+  - It refuses in each bad state: the pre-update folder (old mod content, NOT IN SYNC), no folder,
+    and a folder out of step.
+- **The `H_hill_repacked\` and `R1_rig_repacked\` READMEs** now say step 0 is a fresh re-extract into
+  that path. Only prose outside the pinned blocks changed, and both put-in pins still match.
+- **The selftest** checks the new rule, with 499 checks, all passing.
+
+### VERIFIED (offline)
+- `forge_inspect.py --folder` on a missing folder exits 1. It was tried against
+  `H_hill_repacked\`'s forge on `D:`, not the install. So a sync check refuses when `$XR` is absent.
+
+### Planned, not built
+- **A pre-flight call to `grb_profile.py status`** that refuses with "modded profile live" before any
+  start hash. This is the hub's design note, to be coordinated once mods-restore's branch merges.
+- **`next-session.md`'s lane 2B block 3** still carries step 0's `Rename-Item` line. It sits in the
+  prelude, which runs assignments only, so the hooks never execute it. But a person following the
+  runbook would hit a missing folder. That's for the runbook's owner.

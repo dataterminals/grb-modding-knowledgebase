@@ -295,7 +295,7 @@ names three things:
 | 2A, T1 (`lane2a-t1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\T1_repacked\README.md`, its one block ("T1, already repacked"). It copies the two forges as layer 4's headless repack wrote them on 2026-12-04, and the two cloth files and the 145 table into each unpack folder. **Take-out:** S1's, the lane README's *Take a test out* | the lane README's *Variables* block, as S1's | start and end: as S1's. Launch: T1's forges `BBF604C4…0551` and `93466483…C877`, IN SYNC at 2,411 and 117 |
 | 2A (`lane2a`, a put-in through ATK's GUI) | *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
 | 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | start (added 2026-12-04): step 1 (the vanilla forge, IN SYNC 2,409, the vanilla DB `.data`) and the backup and DB `.data` the take-out copies back. Launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9). **Put-in** (2026-12-04): `omniscience_repacked\README.md`'s block, from layer 4's headless repack; launch adds its forge and container hashes (§11.3) |
-| 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the repacked forge's hash (Hill, R1), the step's file in the unpack folder, IN SYNC 1,438. End: `8C295AFD…`, IN SYNC. Start refuses first while `$XR` is the pre-update folder (step 0). **Put-in** (Hill, R1; 2026-12-04): `<step>_repacked\README.md`'s block; R2 has none yet (§11.3) |
+| 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the repacked forge's hash (Hill, R1), the step's file in the unpack folder, IN SYNC 1,438. End: `8C295AFD…`, IN SYNC. Start's first check is step 0: `$XR` a fresh extract, IN SYNC (refuses on the pre-update folder or none). **Put-in** (Hill, R1; 2026-12-04): `<step>_repacked\README.md`'s block; R2 has none yet (§11.3) |
 
 - **Pinned 2026-12-03:**
 
@@ -1403,13 +1403,24 @@ S1 pattern on 2026-12-04:
   `powershell -File` exits 0 on that error.)
 
 **What still stops a run, before anything goes in:**
-- **Lane 2B: the install's Resources unpack folder is the pre-update one.**
-  - Runbook step 0 moves it aside and re-extracts the live forge. That is an install write, so it is
-    the hub's job, with the maintainer.
-  - Each 2B hooks file's first start check refuses until `…\DataPC_Resources_patch_01.forge.stale-pre-2026-10-08`
-    exists. It exits 1 today. The IN SYNC check after it proves the fresh unpack.
+- **Lane 2B: the install's Resources unpack folder is not a fresh extract yet.**
+  - Runbook step 0 makes it one. That is an install write, so it is the hub's job, with the
+    maintainer.
+  - Since 2026-12-05, mods-restore's archive step removes the pre-update folder from `H:`. So step 0 is
+    a fresh re-extract of the live forge into `Extracted\DataPC_Resources_patch_01.forge\`, not a move.
+  - Each 2B hooks file's first start check is step 0: `$XR` IN SYNC with the live forge. It refuses
+    while the folder is the pre-update one (old mod content), missing (`forge_inspect` exits 1), or out
+    of step.
+  - A first version (2026-12-04) waited for a moved-aside `…stale-pre-2026-10-08` folder. It would
+    never have passed once the archive step took over, so it was dropped.
   - It sits in `check start`, the last pre-flight step, so the run stops there as `preflight-failed`,
     with nothing put in.
+- **The install's profile (planned, not built).** The maintainer's MODDED profile can be live; the
+  session mods-restore switches it with `grb_profile.py`. While it is, every harness run and put-in is
+  held.
+  - The pre-flight could call `grb_profile.py status` and refuse with "modded profile live", rather
+    than fail on a start hash.
+  - This waits until mods-restore's branch is merged, and is coordinated through the hub.
 - **Lane 4: `backup\DataPC_patch_01.forge` doesn't exist yet.** The take-out copies it back, so the
   start check that hashes it refuses until it is there at `754F960E…`.
 - **R2** has no put-in until its mesh `.data` comes out of ATK's GUI import. Layer 4 has its

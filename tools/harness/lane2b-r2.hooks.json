@@ -1,6 +1,6 @@
 {
  "name": "lane2b-r2",
- "about": "Lane 2B's R2 test (the R1 rig plus the placeholder poncho imported into Tpri_Top_SamFisher_LOD0, 1881031560047), staged on SylDesk in D:\\GRB_Backups\\2026-11-29_poncho-rig\\. Runs after R1. Not complete: the mesh file 1_-_Tpri_Top_SamFisher_LOD0.data is made in ATK's GUI and is not staged, so its hash is not checked at launch yet, and whether its PrefetchInfo record goes into the put-in and the take-out is the hub's open call (next-session.md, 'Prefetch (2026-12-03)'); a prefetch step would change the take-out block and so its pin. The take-out is the 'Take out, after every test' block of lane 2B's put-in/take-out runbook in meta/next-session.md (lane 2, STEP 2, block 4), with the $G/$F/$XR/$ST lines of the 'Put in, take out' block (block 3) as its prelude, extracted at run time and pinned by SHA-256. start = the runbook's clean start plus the backup the take-out copies back and the staged R1 rig and the R2 sources against SHA256SUMS.txt; launch = the rig landed (IN SYNC, the rig's hash in the unpack folder; the mesh file's hash to come); end = the vanilla forge and IN SYNC (an extra file left in the folder reads NOT IN SYNC). There is no put-in hook yet: R2 waits for the mesh .data from ATK's GUI import (layer 4 pins R2's staged PrefetchInfo in lane2b.stage.json and refuses R2 until the mesh's hash is pinned too). start also refuses while $XR is the pre-update folder (runbook step 0). Paths are SylDesk's.",
+ "about": "Lane 2B's R2 test (the R1 rig plus the placeholder poncho imported into Tpri_Top_SamFisher_LOD0, 1881031560047), staged on SylDesk in D:\\GRB_Backups\\2026-11-29_poncho-rig\\. Runs after R1. Not complete: the mesh file 1_-_Tpri_Top_SamFisher_LOD0.data is made in ATK's GUI and is not staged, so its hash is not checked at launch yet, and whether its PrefetchInfo record goes into the put-in and the take-out is the hub's open call (next-session.md, 'Prefetch (2026-12-03)'); a prefetch step would change the take-out block and so its pin. The take-out is the 'Take out, after every test' block of lane 2B's put-in/take-out runbook in meta/next-session.md (lane 2, STEP 2, block 4), with the $G/$F/$XR/$ST lines of the 'Put in, take out' block (block 3) as its prelude, extracted at run time and pinned by SHA-256. start = the runbook's clean start plus the backup the take-out copies back and the staged R1 rig and the R2 sources against SHA256SUMS.txt; launch = the rig landed (IN SYNC, the rig's hash in the unpack folder; the mesh file's hash to come); end = the vanilla forge and IN SYNC (an extra file left in the folder reads NOT IN SYNC). There is no put-in hook yet: R2 waits for the mesh .data from ATK's GUI import (layer 4 pins R2's staged PrefetchInfo in lane2b.stage.json and refuses R2 until the mesh's hash is pinned too). start's first check is runbook step 0: $XR must be a fresh extract of the live forge, IN SYNC (it refuses while $XR is the pre-update folder or missing). Paths are SylDesk's.",
  "machine": "SylDesk",
  "hooks": {
   "takeout": {
@@ -20,29 +20,16 @@
  "checks": {
   "start": [
    {
-    "kind": "cmd",
-    "about": "runbook step 0: the pre-update unpack folder has been moved aside (DataPC_Resources_patch_01.forge.stale-pre-2026-10-08 exists); until then $XR is the pre-update folder and the run stops here, before anything goes in. Moving it and re-extracting is an install write: the hub's, with the maintainer. The IN SYNC check below is what proves the fresh unpack",
-    "argv": [
-     "python",
-     "-I",
-     "-c",
-     "import os,sys; sys.exit(0 if os.path.isdir(sys.argv[1]) else 1)",
-     "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge.stale-pre-2026-10-08"
-    ],
-    "cwd": "<repo>",
-    "expect_exit": 0
+    "kind": "sync",
+    "about": "runbook step 0: $XR is a fresh extract of the live forge, IN SYNC with it. It refuses while $XR is the pre-update folder (old mod content: NOT IN SYNC), while it is missing (mods-restore's archive step removes it; forge_inspect exits 1), or while it is out of step. The re-extract into that path is an install write: the hub's, with the maintainer",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
    },
    {
     "kind": "sha256",
     "about": "clean start: the vanilla DataPC_Resources_patch_01 (8C295AFD..., 2026-11-29)",
     "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
     "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
-   },
-   {
-    "kind": "sync",
-    "about": "clean start: IN SYNC with the fresh unpack (the pre-update folder moved aside)",
-    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
-    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
    },
    {
     "kind": "sha256",
