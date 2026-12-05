@@ -1519,9 +1519,15 @@ python mods_rebase.py verify    FORGE FOLDER
 `D:\GRB_Profiles`). A profile is a folder of whole forges plus `SHA256SUMS.txt`. `switch` refuses
 while GRB runs, and refuses before writing anything if any live forge's bytes are not stored in some
 profile (a harness put-in, a new update, a hand repack). It copies to a `.profile-partial`,
-hash-checks it, and renames it over the live forge. It holds a lock, and logs every step. Its
-behaviour was checked on a fake install (23 cases) after a second-reader review found a data-loss
-path in the first draft, now closed.
+fsyncs and hash-checks it, and renames it over the live forge. It holds a lock, and logs every
+step. Two read-only second-reader reviews shaped it. The first found a data-loss path in the
+first draft. The second found four hardening gaps:
+- a failed copy could leave its partial behind;
+- ATK was not checked, and the process check sat inside the stat-to-rename window;
+- nothing was fsync'd before the rename;
+- `mods_rebase --plan` could overwrite any file.
+
+All of them are closed. Its behaviour is checked on a fake install with faults injected: 37 cases.
 
 **The run that made them** (SylDesk, 2026-12-05; 184 mods onto Steam build 25349072). The update
 changed few things, and no mod touched any of them. Everything here is verified offline; the

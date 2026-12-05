@@ -17,22 +17,28 @@ Default --profiles is D:\\GRB_Profiles; default --install is $GRB_INSTALL, else 
 install atk_bridge finds. Every command that acts on an install prints which one.
 
 SAFETY - what `switch` will and won't do:
-  - It refuses while GRB.exe or GRB_vulkan.exe runs, and checks again before every rename.
-  - One switch at a time: it holds <profiles>\\switch.lock (created exclusively) while it runs.
+  - It refuses while GRB.exe, GRB_vulkan.exe or AnvilToolkit.exe runs (or when tasklist fails),
+    and checks again before every rename. Steam and Ubisoft Connect are not checked: they
+    always run, and they write forges only during a game update, which the stat check before
+    each rename and the final status catch.
+  - One switch at a time: it takes <profiles>\\switch.lock (created exclusively) before its
+    first check of the install, and holds it to the end.
   - Before writing anything it hashes every managed forge in the install. A live forge is
     only ever replaced when its exact bytes are STORED in some profile: the stored file must
     exist, have the live size, not be the live file itself (no links), and hash to the listed
-    value (the hash is cached in <profile>\\verified.json, keyed by size and mtime, and redone
-    when either changed). A live forge that is in no profile (a harness test's put-in, a Steam
+    value (the hash is cached in <profile>\\verified.json, keyed by size, mtime and file ID,
+    and redone when any of them changed). A live forge that is in no profile (a harness test's put-in, a Steam
     update, a hand repack) stops the switch before anything is written. Save it first (`save`).
   - Each forge is copied to "<forge>.profile-partial" beside the live one (created exclusively,
-    never through a link), read back and hashed, and only then renamed over the live forge
-    (os.replace, same volume, atomic). A partial left by anything else makes it refuse.
-  - Just before each rename it re-checks that the live forge has not changed size or mtime
-    since it was hashed, and that the game is not running.
+    never through a link), fsync'd, read back and hashed, and only then renamed over the live
+    forge (os.replace, same volume, atomic; a plain rename, which cannot overwrite, when no
+    live forge existed). The fsync is what puts the bytes on disk before the rename; the
+    read-back may still come from the OS cache. A partial left by anything else makes it refuse.
+  - Just before each rename it checks that the game and ATK are not running, then that the
+    live forge has the size, mtime and file ID it had when it was hashed.
   - Free space is checked before each copy (target size + 1 GiB); forges that shrink go first.
-  - If a copy fails (disk full, read error, Ctrl-C) its own partial is removed and the failure
-    logged; the forges already switched stay switched, and every live forge still matches a
+  - If a copy fails (disk full, read error, Ctrl-C) its own partial is removed (it counts as
+    its own from the moment the file is created) and the failure logged; the forges already switched stay switched, and every live forge still matches a
     profile, so the next run can finish or reverse it.
   - It touches no other file in the install. Every switch is logged to <profiles>\\switch-log.txt.
 `save` copies the install's managed forges into a NEW profile folder; it refuses if the folder
@@ -54,7 +60,8 @@ PARTIAL = ".profile-partial"
 LOCK = "switch.lock"
 MARGIN = 1 << 30
 NAME_OK = re.compile(r"^DataPC[\w\-]*\.forge$", re.I)
-GAME_EXES = ("GRB.exe", "GRB_vulkan.exe")
+GAME_EXES = ("GRB.exe", "GRB_vulkan.exe", "AnvilToolkit.exe")   # the game, and ATK (it writes forges)
+RESERVED = {"unknown", "mixed", "incomplete"}
 
 
 class Refused(Exception):
@@ -95,10 +102,16 @@ def default_install():
 
 
 def game_running():
+    """Which of GAME_EXES run. A tasklist that fails counts as running: refuse, don't guess."""
     out = []
     for exe in GAME_EXES:
-        r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {exe}", "/FO", "CSV", "/NH"],
-                           capture_output=True, text=True)
+        try:
+            r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {exe}", "/FO", "CSV", "/NH"],
+                               capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as e:
+            return [f"(tasklist failed: {e})"]
+        if r.returncode != 0:
+            return [f"(tasklist exited {r.returncode})"]
         if exe.lower() in r.stdout.lower():
             out.append(exe)
     return out
@@ -161,10 +174,10 @@ def stored_hash(pdir, prof, fn, profs):
         except ValueError:
             stamps = {}
     e = stamps.get(fn)
-    if e and e.get("size") == st.st_size and e.get("mtime") == st.st_mtime_ns:
+    if e and (e.get("size"), e.get("mtime"), e.get("ino")) == (st.st_size, st.st_mtime_ns, st.st_ino):
         return e["sha256"]
     h = sha256(p, progress=f"{prof}\\{fn}")
-    stamps[fn] = {"size": st.st_size, "mtime": st.st_mtime_ns, "sha256": h}
+    stamps[fn] = {"size": st.st_size, "mtime": st.st_mtime_ns, "ino": st.st_ino, "sha256": h}
     with open(sp, "w", encoding="utf-8") as fh:
         json.dump(stamps, fh, indent=1)
     return h
@@ -179,7 +192,7 @@ def identify(install, profs):
         e = {"path": p, "exists": os.path.isfile(p)}
         if e["exists"]:
             st = os.stat(p)
-            e.update(size=st.st_size, mtime=st.st_mtime_ns)
+            e.update(size=st.st_size, mtime=st.st_mtime_ns, ino=st.st_ino)
             e["sha256"] = sha256(p, progress=fn)
             e["matches"] = [k for k, v in profs.items() if v[fn] == e["sha256"]]
         else:
@@ -259,10 +272,30 @@ def is_stored(pdir, prof, fn, live, profs):
     return stored_hash(pdir, prof, fn, profs) == live["sha256"]
 
 
-def copy_new(src, part):
-    """Copy src to a NEW file `part` (never through an existing name or link)."""
-    with open(src, "rb") as fi, open(part, "xb") as fo:
-        shutil.copyfileobj(fi, fo, 16 << 20)
+def copy_new(src, part, created=None):
+    """Copy src to a NEW file `part` (never through an existing name or link), fsync'd to
+    disk before it returns. `created()` is called the moment `part` exists, so a caller
+    that fails mid-copy knows the partial is its own to remove."""
+    with open(src, "rb") as fi:
+        fo = open(part, "xb")
+        if created:
+            created()
+        with fo:
+            shutil.copyfileobj(fi, fo, 16 << 20)
+            fo.flush()
+            os.fsync(fo.fileno())
+
+
+def take_lock(pdir, install, name):
+    lock = os.path.join(pdir, LOCK)
+    try:
+        lfd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise Refused(f"refused: {lock} exists - another switch is running, or one crashed "
+                      "(then delete the lock by hand)")
+    os.write(lfd, f"{os.getpid()} {time.ctime()} {install} -> {name}\n".encode())
+    os.close(lfd)
+    return lock
 
 
 def cmd_switch(name, install, pdir, dry):
@@ -276,7 +309,16 @@ def cmd_switch(name, install, pdir, dry):
     say(f"install: {install}")
     run = game_running()
     if run:
-        raise Refused(f"refused: {', '.join(run)} is running; close the game first")
+        raise Refused(f"refused: {', '.join(run)} is running; close it first")
+    lock = None if dry else take_lock(pdir, install, name)   # before any check that it guards
+    try:
+        return _switch(name, install, pdir, dry, profs)
+    finally:
+        if lock and os.path.exists(lock):
+            os.remove(lock)
+
+
+def _switch(name, install, pdir, dry, profs):
     target = profs[name]
     for fn in target:
         part = os.path.join(install, fn + PARTIAL)
@@ -318,55 +360,44 @@ def cmd_switch(name, install, pdir, dry):
         print(f"dry run on {install}; would switch:\n  " + "\n  ".join(plan))
         return 0
 
-    lock = os.path.join(pdir, LOCK)
-    try:
-        lfd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        raise Refused(f"refused: {lock} exists - another switch is running, or one crashed "
-                      "(then delete the lock by hand)")
-    try:
-        os.write(lfd, f"{os.getpid()} {time.ctime()} {install} -> {name}\n".encode())
-        os.close(lfd)
-        log_line(pdir, f"switch {install}: {before} -> {name}: start; " + "; ".join(plan))
-        for fn in todo:
-            src, dst = os.path.join(pdir, name, fn), os.path.join(install, fn)
-            part = dst + PARTIAL
-            need = os.path.getsize(src)
-            if shutil.disk_usage(install).free < need + MARGIN:
-                log_line(pdir, f"switch -> {name}: STOPPED before {fn}: not enough free space")
-                print(f"STOPPED before {fn}: not enough free space now; forges done so far stay switched")
-                return 1
-            say(f"copying {fn} ({need / 2**30:.2f} GiB) ...")
-            made = False
-            try:
-                copy_new(src, part)
-                made = True
-                got = sha256(part, progress=fn + PARTIAL)
-                if got != target[fn]:
-                    raise RuntimeError(f"the copy hashed {got[:8]}..., want {target[fn][:8]}...")
-                e = ident[fn]
-                if e["exists"]:
-                    st = os.stat(dst)
-                    if (st.st_size, st.st_mtime_ns) != (e["size"], e["mtime"]):
-                        raise RuntimeError("the live forge changed while this ran")
-                run = game_running()
-                if run:
-                    raise RuntimeError(f"{', '.join(run)} started while this ran")
+    log_line(pdir, f"switch {install}: {before} -> {name}: start; " + "; ".join(plan))
+    for fn in todo:
+        src, dst = os.path.join(pdir, name, fn), os.path.join(install, fn)
+        part = dst + PARTIAL
+        need = os.path.getsize(src)
+        if shutil.disk_usage(install).free < need + MARGIN:
+            log_line(pdir, f"switch -> {name}: STOPPED before {fn}: not enough free space")
+            print(f"STOPPED before {fn}: not enough free space now; forges done so far stay switched")
+            return 1
+        say(f"copying {fn} ({need / 2**30:.2f} GiB) ...")
+        made = []
+        try:
+            copy_new(src, part, created=lambda: made.append(True))   # ours from the first byte
+            got = sha256(part, progress=fn + PARTIAL)
+            if got != target[fn]:
+                raise RuntimeError(f"the copy hashed {got[:8]}..., want {target[fn][:8]}...")
+            run = game_running()                 # before the last stat, not inside its window
+            if run:
+                raise RuntimeError(f"{', '.join(run)} started while this ran")
+            e = ident[fn]
+            if e["exists"]:
+                st = os.stat(dst)
+                if (st.st_size, st.st_mtime_ns, st.st_ino) != (e["size"], e["mtime"], e["ino"]):
+                    raise RuntimeError("the live forge changed while this ran")
                 os.replace(part, dst)
-                made = False
-            except BaseException as ex:          # incl. Ctrl-C: remove our own partial
-                if made and os.path.lexists(part):
-                    os.remove(part)
-                log_line(pdir, f"switch -> {name}: ABORTED at {fn}: {ex!r}")
-                print(f"ABORTED at {fn}: {ex}. That live forge was left as it was; "
-                      "forges done before it stay switched.")
-                if not isinstance(ex, Exception):
-                    raise
-                return 1
-            log_line(pdir, f"switch -> {name}: {fn} done ({got[:8]}...)")
-    finally:
-        if os.path.exists(lock):
-            os.remove(lock)
+            else:
+                os.rename(part, dst)             # fails, rather than overwrite, if one appeared
+            made.clear()
+        except BaseException as ex:              # incl. Ctrl-C: remove our own partial
+            if made and os.path.lexists(part):
+                os.remove(part)
+            log_line(pdir, f"switch -> {name}: ABORTED at {fn}: {ex!r}")
+            print(f"ABORTED at {fn}: {ex}. That live forge was left as it was; "
+                  "forges done before it stay switched.")
+            if not isinstance(ex, Exception):
+                raise
+            return 1
+        log_line(pdir, f"switch -> {name}: {fn} done ({got[:8]}...)")
     after = state_name(identify(install, profs))
     log_line(pdir, f"switch {install}: {before} -> {name}: finished, install state {after}")
     print(f"install {install} state: {after}")
@@ -376,6 +407,8 @@ def cmd_switch(name, install, pdir, dry):
 def cmd_save(name, install, pdir, forges):
     if not re.fullmatch(r"[\w\-]+", name):
         raise Usage("profile names are letters, digits, _ and -")
+    if name.lower() in RESERVED:
+        raise Usage(f"{name!r} is a state name status prints; pick another profile name")
     d = os.path.join(pdir, name)
     if os.path.lexists(d):
         raise Refused(f"refused: {d} exists")

@@ -11078,8 +11078,16 @@ vanilla's record order keeps the vanilla key, and ours does.
 A read-only second reader found one data-loss path in the first draft: `switch` trusted a hash
 *listed* in `SHA256SUMS.txt` rather than bytes actually *stored*. It also found a race between
 concurrent switches, a dangling-link partial, the game starting mid-switch, stale partials after a
-crash, and `save --forges` able to wedge every later command. All were fixed and exercised on a
-fake install: 23 of 23 cases pass.
+crash, and `save --forges` able to wedge every later command. A second review, the hub's, of
+commit `b9e2824` found no overwrite of unstored bytes. It did find four gaps:
+- a copy that failed halfway left its partial behind;
+- `AnvilToolkit.exe` wasn't checked, and the process check sat inside the stat-to-rename window;
+- there was no `fsync` before the rename;
+- `mods_rebase --plan` could open any path for writing.
+
+All were fixed, along with five of its nits. They're exercised on a fake install with faults
+injected (a copy dying halfway, ATK appearing before the rename, `tasklist` failing): 37 of 37
+cases pass.
 
 ### INFERRED
 - The 25th Anniversary items now sit alongside the mods. They're in the forges, but nobody looked

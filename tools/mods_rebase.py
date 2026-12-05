@@ -155,10 +155,12 @@ def forge_hashes(path):
     return out
 
 
-def guard(path, atk_dir):
+def guard(path, atk_dir, tree=True):
+    """Refuse an output inside a GRB install or an ATK folder (atk_repack's guard), or one
+    that already exists."""
     import atk_repack as ar
     try:
-        ar.guard_output(path, atk_dir, tree=True)
+        ar.guard_output(path, atk_dir, tree=tree)
     except ar.Fail as e:
         raise Refused(str(e))
     if os.path.exists(path):
@@ -188,6 +190,8 @@ def cmd_forge(o):
     dry = o.get("--dry-run")
     if not dry:
         guard(out, o.get("--atk"))
+    if o.get("--plan"):                          # a file we write, dry run or not
+        guard(o["--plan"], o.get("--atk"), tree=False)
     oodle, _ = oodle_for(old, o.get("--oodle"))
     ids = Ids(oodle)
     excl = set(o.get("--exclude-id", []))
@@ -231,7 +235,7 @@ def cmd_forge(o):
         else:
             added.append(n)
         plan[fid] = (modded, n, "mod")
-    names = collections.Counter(n for _s, n, _w in plan.values())
+    names = collections.Counter(n.lower() for _s, n, _w in plan.values())   # NTFS ignores case
     clashes = sorted(n for n, c in names.items() if c > 1)
     rep = {"modded_files": len(mfiles), "modded_ids": len(win), "modded_losers": losers,
            "modded_ties": ties, "new_files": len(nfiles),
@@ -242,7 +246,7 @@ def cmd_forge(o):
            "out_entries": len(plan)}
     if o.get("--plan"):
         full = dict(rep, plan={hex(k): list(v) for k, v in plan.items()})
-        with open(o["--plan"], "w", encoding="utf-8") as fh:
+        with open(o["--plan"], "x", encoding="utf-8") as fh:
             json.dump(full, fh, indent=1)
     if clashes:
         raise Refused(f"refused: {len(clashes)} file name(s) would collide in the output: {clashes[:5]}")
