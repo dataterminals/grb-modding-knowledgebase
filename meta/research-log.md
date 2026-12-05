@@ -11287,3 +11287,57 @@ the modded patch_01. Lanes 2B and 4 and S1/E1 wait for the maintainer's word. Of
   restores into it. That's the hub's and layer 4's call, once `T1_modded_repacked` lands.
 - **The `grb_profile.py status` pre-flight,** after mods-restore merges.
 - **`pad-launch-hang`'s timing margin.**
+
+## Entry — 2026-12-05 (third) — T1 restaged on the modded baseline: forges only, exact hashes
+
+**Trigger:** the hub, once layer 4 had rebuilt T1 on the modded patch_01 (`8e83ccf`,
+`D:\GRB_Backups\2026-11-30_lane2a\T1_modded_repacked\`). Offline. GRB was running, modded, and
+nothing here touched the game or wrote the install.
+
+### VERIFIED
+- **The install's `Extracted\DataPC_patch_01.forge\` is the vanilla unpack.** Read only, at
+  below-normal priority:
+  - `forge_inspect --folder` against `D:\GRB_Profiles\vanilla\DataPC_patch_01.forge` (`754F960E…`)
+    reads IN SYNC: 2,409 of 2,409 byte-identical, nothing left over;
+  - its 2408 PrefetchInfo (`A3CCBF46…`) and DB container (`D0C9A3A7…`) are vanilla's;
+  - no `1_-_Cloth_*` leftovers and no DB folder.
+
+  So it can't stand for the modded forge (`D4AB3374…`). That one was built from
+  `D:\GRB_Profiles\build\patch01\build\` (2,484 entries).
+- **All nine files in `T1_modded_repacked\`** hash as its `SHA256SUMS.txt` says:
+  - patch_01 is `7CC7C3BE…E23C`, 1,403,060,224 B;
+  - the Bootstrap patch is `93466483…C877`;
+  - the cloth files carry `T1_maxdist\`'s digests.
+- **The take-out's sources** in `D:\GRB_Profiles\modded\` hash `D4AB3374…` (patch_01) and
+  `FDC8EF01…` (Bootstrap).
+- **The modded build's own 2408 table is byte-identical to vanilla's** (`A3CCBF46…`), so T1's table
+  adds only the kilt records over the mods.
+- **Layer 4's `stage.json`:** patch_01 IN SYNC at 2,486. Against the modded baseline only
+  `0x91`, `0x193A6210EB9` and `0x193A621768E` differ.
+- **The copy-to-partial, hash, then rename pattern** was tested under `powershell -File` on scratch
+  files:
+  - a matching hash replaces the target, exit 0;
+  - a wrong hash exits 1, and the target is unchanged.
+
+### What was built
+- **`T1_modded_repacked\README.md`** has three blocks: *Variables*, *Put T1 in* and *Take T1 out*.
+  - The put-in copies T1's two forges in.
+  - The take-out copies `D:\GRB_Profiles\modded\`'s two back.
+  - Each copy goes through a hash-checked `.harness-partial`, and no unpack folder is touched.
+- **`lane2a-t1.hooks.json`** is rewritten for the modded baseline, and its hold is lifted.
+  - Both hooks are pinned (`68F42878…319C` for the put-in, `9C0CC919…6F01` for the take-out).
+  - Every check is an exact hash.
+  - The vanilla T1 hooks stay in git (`231f28a`).
+- **`t1-pad`:** only its put-in and notes changed.
+- **`t1-bg`** is new: the background route with T1's probe, alone.
+- **The selftest** has 504 checks, all passing.
+- **`plan`** on a scratch copy with layer 2 at `d865acf` reports no problems for `t1-pad` or `t1-bg`.
+
+### Decided
+- **Option (a), forges only.** The install's unpack folder stays vanilla and unused by T1.
+- **No IN SYNC check.** Against a static staging copy it would only re-prove the hash, at a 1.4 GB
+  read per check. Layer 4 proved IN SYNC once, at build time.
+
+### Not checked
+- The live patch_01's hash. The hub reported it, and check start hashes it at run time.
+- Layer 2 on the modded install: its screens and detectors need the hub's modded window first.

@@ -292,7 +292,7 @@ names three things:
 | Lane | Hook block | Prelude | Checks |
 | --- | --- | --- | --- |
 | 2A, S1 (`lane2a-s1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\S1_repacked\README.md`, its one block. It copies the two forges as ATK repacked them on 2026-12-03 and keeps both unpack folders in step. **Take-out:** the lane README's *Take a test out* | the lane README's *Variables* block (`prelude.runbook`, one folder up) | start: both vanilla forges, both IN SYNC. Launch: S1's forges `69B41D46…5BA5` and `EBAFF45E…7AB4`, IN SYNC at 2,411 and 117. End: as the 2A row |
-| 2A, T1 (`lane2a-t1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\T1_repacked\README.md`, its one block ("T1, already repacked"). It copies the two forges as layer 4's headless repack wrote them on 2026-12-04, and the two cloth files and the 145 table into each unpack folder. **Take-out:** S1's, the lane README's *Take a test out* | the lane README's *Variables* block, as S1's | start and end: as S1's. Launch: T1's forges `BBF604C4…0551` and `93466483…C877`, IN SYNC at 2,411 and 117 |
+| 2A, T1 (`lane2a-t1`), **modded baseline** since 2026-12-05 | **put-in** and **take-out:** `D:\GRB_Backups\2026-11-30_lane2a\T1_modded_repacked\README.md`, its *Put T1 in* and *Take T1 out* blocks. Forges only: each copy goes to a `.harness-partial`, is hash-checked, then renamed over the live forge. The take-out copies back from `D:\GRB_Profiles\modded\` | the README's own *Variables* block | start: the modded patch_01 `D4AB3374…` and Bootstrap `FDC8EF01…`, in the install and at the take-out's source. Launch: T1's `7CC7C3BE…E23C` and `93466483…C877`. End: as start. Exact hashes only, no IN SYNC (§11.5) |
 | 2A (`lane2a`, a put-in through ATK's GUI) | *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
 | 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | start (added 2026-12-04): step 1 (the vanilla forge, IN SYNC 2,409, the vanilla DB `.data`) and the backup and DB `.data` the take-out copies back. Launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9). **Put-in** (2026-12-04): `omniscience_repacked\README.md`'s block, from layer 4's headless repack; launch adds its forge and container hashes (§11.3) |
 | 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the repacked forge's hash (Hill, R1), the step's file in the unpack folder, IN SYNC 1,438. End: `8C295AFD…`, IN SYNC. Start's first check is step 0: `$XR` a fresh extract, IN SYNC (refuses on the pre-update folder or none). **Put-in** (Hill, R1; 2026-12-04): `<step>_repacked\README.md`'s block; R2 has none yet (§11.3) |
@@ -304,7 +304,8 @@ names three things:
   | lane 2A take-out | `940B654B…5522`, re-checked against the README later that day |
   | S1's put-in | `40072D61…F47C` |
   | lane 4 take-out | `4985E209…8C7F`, the same on main's `next-session.md` at `6cd01a8` |
-  | T1's put-in | `2757C387…F94A`, pinned 2026-12-04; lane 2A's take-out re-checked (`940B654B…5522`) |
+  | T1's put-in (vanilla baseline, superseded) | `2757C387…F94A`, pinned 2026-12-04; lane 2A's take-out re-checked (`940B654B…5522`) |
+  | T1 on the modded baseline: put-in, take-out | `68F42878…319C`, `9C0CC919…6F01`, pinned 2026-12-05 |
   | lane 2B put-ins: Hill, R1 | `B45EDB4A…B167`, `6D0FD7E4…CD2C`, pinned 2026-12-04 |
   | lane 4 put-in | `054DEE09…25BA`, pinned 2026-12-04 |
   | lane 2B take-out (all three steps) | `04BDFEAB…1624`, pinned 2026-12-04 from main's `next-session.md` at `8614bf1`; lane 4's re-checked |
@@ -1546,14 +1547,40 @@ start, and the same block restores the unpack-folder files. Why direct:
   - Even a torn copy is recoverable. The source stays on `D:`, the end check catches it, and a re-run
     repeats the copy.
 
-**Open, for when T1's modded hashes land (the hub's and layer 4's call):**
-- **Which folder is `$X1` on the modded baseline?** The install's `Extracted\DataPC_patch_01.forge\` is
-  still the vanilla unpack: 2,409 entries, IN SYNC with `754F960E…`. The modded forge was built from
-  `D:\GRB_Profiles\build\patch01\build\` (2,484 entries).
-  - Either the install's unpack folder becomes the modded one (its own re-extract, an install write),
-  - or T1's IN SYNC checks point at a staged modded folder.
-  - The take-out's "modded unpack-folder files" follow from that choice.
-- **The background variant** waits for layer 2's background route to merge, as before.
+**T1, restaged on the modded baseline (2026-12-05).** Layer 4 rebuilt T1 on the modded patch_01
+(`8e83ccf`, `T1_modded_repacked\`):
+- patch_01 is `7CC7C3BE…E23C` (1,403,060,224 B);
+- the Bootstrap patch is `93466483…C877`, the same bytes as the vanilla-based T1's;
+- its record shows patch_01 IN SYNC at 2,486 entries (the modded build's 2,484 plus T1's two cloth
+  files), with only `0x91`, `0x193A6210EB9` and `0x193A621768E` differing from the modded baseline.
+
+- **The install's unpack folder, read on 2026-12-05.** `Extracted\DataPC_patch_01.forge\` is the
+  vanilla unpack: IN SYNC with the vanilla profile's `754F960E…`, 2,409 of 2,409 byte-identical,
+  nothing left over. Its 145 table and DB container are vanilla's, and no S1/T1 or lane 4 leftovers
+  are present.
+  - It cannot back an IN SYNC check against the modded forge.
+  - An ATK repack from it over the modded forge would wipe the mods.
+- **Option (a), forges only, as the hub preferred.** The put-in and the take-out copy whole forges and
+  touch no unpack folder. Each copy goes to `<forge>.harness-partial`, is hashed, and only then
+  renamed over the live forge. A wrong hash stops the block with the live forge untouched; this was
+  tested on scratch files under `powershell -File`: exit 1, the target unchanged.
+- **Exact hashes instead of IN SYNC checks.** With no hook writing a folder, an IN SYNC check against
+  a static staging copy of the modded build folder would only re-prove the hash. It would cost a
+  1.4 GB read per check, plus two 1.4 GB staging copies (the build, and the build plus T1). Layer 4
+  proved IN SYNC once, at build time, and the hash pins those bytes.
+- **The checks:**
+  - start: the modded patch_01 and Bootstrap in the install, and the same two at the take-out's
+    source in `D:\GRB_Profiles\modded\`;
+  - launch: T1's two hashes;
+  - end: the modded pair again.
+- **`t1-pad`** is unchanged apart from its put-in and notes. T1_modded's cloth files are
+  `T1_maxdist\`'s, so the probe's `T1F`/`S1F` references hold.
+- **`t1-bg`** is new: `s1a-bg`'s route and verdict with T1's hooks and T1's probe, alone. With no
+  drive nothing swings the hem, so it can tell O1 from the rest, not O2 from O3. It runs once layer
+  2's background route is merged and live.
+- **Not checked live:** the install's patch_01 hash. The hub reported `D4AB3374…`, and check start
+  will hash it at run time. Layer 2's screens and detectors were calibrated on vanilla, and the hub
+  re-checks them on a modded window first.
 
 **Planned, not built: a profile check in pre-flight.** It would call `grb_profile.py status` and
 refuse with "modded profile live" (or the wrong profile for the spec) before any start hash. It waits

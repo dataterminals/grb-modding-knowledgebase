@@ -2873,7 +2873,7 @@ def selftest():
                     if c.get("kind") == "sha256" and c["path"].lower().endswith(suffix)}
 
         l4 = hooks_of("lane4.hooks.json")
-        for a2 in ("lane2a-s1.hooks.json", "lane2a-t1.hooks.json"):
+        for a2 in ("lane2a-s1.hooks.json",):          # T1 moved to the modded baseline (2026-12-05), below
             s1h = hooks_of(a2)
             if not (l4 and s1h):
                 continue
@@ -2886,15 +2886,40 @@ def selftest():
                f"lane 4 and {a2} share DataPC_patch_01: both start only from its one vanilla hash (the 2A put-in "
                f"changes it to its own launch hash, lane 4's DB repack changes it too) and both end on it, so each "
                f"refuses while the other is in; lane 4's start also checks the backup its take-out copies back")
-        s1h, t1h = hooks_of("lane2a-s1.hooks.json"), hooks_of("lane2a-t1.hooks.json")
-        if s1h and t1h:
-            ok(t1h["hooks"]["takeout"] == s1h["hooks"]["takeout"] and t1h["checks"]["start"] == s1h["checks"]["start"]
-               and t1h["checks"]["end"] == s1h["checks"]["end"]
-               and {k: v for k, v in t1h["hooks"]["putin"].items() if k not in ("runbook", "heading", "sha256")}
-               == {k: v for k, v in s1h["hooks"]["putin"].items() if k not in ("runbook", "heading", "sha256")}
-               and not (sha_on(t1h, "launch", ".forge") & sha_on(s1h, "launch", ".forge")),
-               "lane2a-t1 is lane2a-s1 with its own put-in block and launch hashes: the same take-out, start and end "
-               "checks and prelude, and launch hashes S1's never match")
+        t1h = hooks_of("lane2a-t1.hooks.json")
+        if t1h:
+            # T1 on the modded baseline (2026-12-05): forges only, exact hashes; start and end are the modded
+            # profile, in the install and in D:\GRB_Profiles\modded (the take-out's source)
+            hk_ = t1h["hooks"]
+            p01, b2 = "\\datapc_patch_01.forge", "\\datapc_tgt_worldmap_bootstrap_split_patch_01.forge"
+            st1, en1, la1 = (sha_on(t1h, s_, p01) for s_ in ("start", "end", "launch"))
+            ok(not t1h.get("hold") and set(hk_) == {"putin", "takeout"}
+               and hk_["putin"]["runbook"] == hk_["takeout"]["runbook"]
+               and hk_["putin"]["runbook"].lower().endswith("\\t1_modded_repacked\\readme.md")
+               and all(h_["prelude"].get("heading") == "Variables" and "runbook" not in h_["prelude"]
+                       and h_["prelude"].get("assignments_only") is True for h_ in hk_.values())
+               and all(c["kind"] == "sha256" for st_ in ("start", "launch", "end") for c in t1h["checks"][st_])
+               and len(st1) == 1 and st1 == en1 and la1 and not (la1 & st1)
+               and "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75" not in st1
+               and sha_on(t1h, "start", "\\grb_profiles\\modded" + p01) == st1
+               and sha_on(t1h, "start", b2) == sha_on(t1h, "end", b2) and len(sha_on(t1h, "launch", b2)) == 1,
+               "lane2a-t1 on the modded baseline: not held; put-in and take-out are T1_modded_repacked's README "
+               "blocks with its own Variables prelude; forges only (every check an exact hash, no IN SYNC); start "
+               "and end are the modded patch_01 (not vanilla), also checked at the take-out's source in "
+               "GRB_Profiles\\modded; launch is T1's")
+        if "t1-bg.run.json" in shipped and "t1-pad.run.json" in shipped and "s1a-bg.run.json" in shipped:
+            tb, tp, sb = (load_spec(os.path.join(hdir, f))[0] for f in ("t1-bg.run.json", "t1-pad.run.json",
+                                                                         "s1a-bg.run.json"))
+            ok(os.path.basename(tb["hooks"]) == "lane2a-t1.hooks.json" and tb["to_world"] == sb["to_world"]
+               and tb["in_world"]["prepare"] == sb["in_world"]["prepare"] and "drive" not in tb["in_world"]
+               and tb["in_world"]["probe"]["args"] == tp["in_world"]["probe"]["args"]
+               and not tb["in_world"]["probe"]["ready_file"]
+               and step_bound(tb["in_world"]["probe"], tb["bounds"]) == 240 and tb["pins"] == sb["pins"]
+               and {k: v for k, v in tb["verdict"].items() if k != "note"}
+               == {k: v for k, v in sb["verdict"].items() if k != "note"}
+               and "ASSET" in (tb["verdict"].get("note") or ""),
+               "t1-bg.run.json: s1a-bg's background route and verdict, T1's hooks and t1-pad's probe (alone, no "
+               "ready file, bound 240 s); the verdict note says the asset block proves T1 loaded")
         # the copy-in put-ins from layer 4's <step>_repacked folders: their variables come from the runbook
         # in the repo, and check launch pins the exact forge the block copies in
         for hf, fx in (("lane2b-hill.hooks.json", "\\datapc_resources_patch_01.forge"),
