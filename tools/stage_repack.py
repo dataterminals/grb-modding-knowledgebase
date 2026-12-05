@@ -83,8 +83,10 @@ THE SPEC (JSON, one per lane, tools/harness/<lane>.stage.json). Two schemas.
     "0x...", that the container repack must change, add and remove. Nothing else may change.
   - Schema 2 steps: `timestamps` overrides a forge's timestamp for that step (the baseline keeps
     the forge's; compare ignores TimeStamp). `copy_unpack_files` (default true) copies each forge
-    drop-in into `<step>_repacked\<label>\` under its target name. A step's output holds only
-    the forges its drop-ins touch.
+    drop-in into `<step>_repacked\<label>\` under its target name, or under its `copy_as` when
+    the put-in's unpack folder names that file differently from a fresh ATK unpack (a modded
+    forge's PrefetchInfo sits at another position). A step's output holds only the forges its
+    drop-ins touch.
   - Unknown keys are a usage error. Relative paths resolve against the spec's `lane`.
 
 `--lane DIR` (run, plan) writes the outputs under DIR instead of the spec's lane, which it creates
@@ -216,7 +218,7 @@ CONTAINER_KEYS = {"name", "sha256", "about", "keep_names"}
 STEP1_KEYS = {"name", "about", "drop_ins", "expect_container"}
 STEP2_KEYS = STEP1_KEYS | {"timestamps", "copy_unpack_files"}
 DROP1_KEYS = {"source", "sha256", "into", "target", "target_glob", "replace", "about"}
-DROP2_KEYS = DROP1_KEYS | {"forge"}
+DROP2_KEYS = DROP1_KEYS | {"forge", "copy_as"}
 EXPECT_KEYS = {"changed", "added", "removed"}
 
 
@@ -548,10 +550,13 @@ def load_spec(path, lane=None):
                 if key in literal:
                     raise Usage(f"spec: {where} puts two files at {label}\\{into}\\{target}")
                 literal.add(key)
+            copy_as = d.get("copy_as")
+            if copy_as is not None:
+                copy_as = _plain_name(copy_as, f"{dw}.copy_as")
             norm.append({"forge": label, "source": src,
                          "sha256": _hash_field(d["sha256"], f"{dw}.sha256"),
                          "into": into, "target": target, "target_glob": glob,
-                         "replace": replace, "about": d.get("about")})
+                         "replace": replace, "copy_as": copy_as, "about": d.get("about")})
         used = [f["label"] for f in forges if any(d["forge"] == f["label"] for d in norm)]
         conts = [lb for lb in used if any(d["forge"] == lb and d["into"] == "container" for d in norm)]
         for lb in conts:
@@ -982,7 +987,8 @@ def _stage_forge(s, lb, ctx, sw, r, check, px):
             raise StepRefused(f"{px}two drop-ins of the step go to {d['into']}\\{target}")
         seen.add((d["into"], target.lower()))
         p = {"forge": lb, "source": d["source"], "sha256": d["sha256"], "into": d["into"],
-             "target": target, "replaced": there, "size": os.path.getsize(d["source"])}
+             "target": target, "copy_as": d.get("copy_as"), "replaced": there,
+             "size": os.path.getsize(d["source"])}
         if d["into"] == "forge" and there:
             p["replaces_id"] = atk.forge_entry_id(os.path.join(fol, target))
         placed.append(p)
@@ -1117,7 +1123,9 @@ def _repack_forge(s, lb, st, ctx, r, check, px):
     if s["copy_unpack_files"]:
         for p in st["placed"]:
             if p["into"] == "forge":
-                put(p["source"], p["target"], p["sha256"])
+                # copy_as: the name the put-in's own unpack folder uses for this file, when it
+                # differs from a fresh ATK unpack's (a PrefetchInfo numbered by another layout)
+                put(p["source"], p.get("copy_as") or p["target"], p["sha256"])
     return [(f["forge"], rp["sha256"], rp["size"])], subs
 
 

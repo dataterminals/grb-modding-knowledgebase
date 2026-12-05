@@ -11086,3 +11086,48 @@ copy files in. Can layer 4 build them headlessly?
 `lane4.stage.json` (new), and
 [`meta/notes-harness-repack.md`](notes-harness-repack.md) (the Containers and Pre-repacked steps
 sections). Outside the repo: `T1_repacked\` and `R2_mesh\PrefetchingFileInfos.PrefetchInfo`.
+
+## Entry — 2026-12-05 — T1 restaged on the modded baseline; the modded patch's prefetch table is vanilla's
+
+**Question.** Since 2026-12-05 SylDesk keeps its modded install. Can T1 be restaged on the modded
+`DataPC_patch_01` and checked by ID against the hub's verified unpack folder? And what does the
+PrefetchInfo become when it is rebuilt from the modded forge's own table?
+
+**Method (offline; profile and backup copies only).** `tools/stage_repack.py run
+tools/harness/lane2a-modded.stage.json`. The source is `D:\GRB_Profiles\modded\DataPC_patch_01.forge`
+(`D4AB3374…1CB9`); the inputs are T1_maxdist's cloths and a rebuilt PrefetchInfo
+(`prefetch_write.py`). The checks were read-only scripts over the index, entry 145 and the hub's
+folder.
+
+### VERIFIED
+- **The modded forge carries neither kilt cloth ID,** as an entry or as a prefetch record. It has
+  2,484 entries, 75 more than vanilla's 2,409, and no duplicate IDs.
+- **The modded forge's PrefetchingFileInfos table is vanilla's, byte for byte:** 157,240 B,
+  2,407 records. None of the 75 mod entries has a prefetch record. ATK's repack keeps the table
+  it unpacked, so the modded install already runs with 75 entries the table doesn't list.
+  - So the PrefetchInfo rebuilt "from the modded table" equals S1's: `33669BF5…2E9C`, 2,409
+    records.
+  - It was built with `prefetch_write.py`: the modded table, plus both kilt records from
+    `T1_repacked`'s forge. The install wasn't read.
+- **The modded layout moves the sidecars.** A fresh ATK unpack puts the MetaFile at 2476 and the
+  PrefetchInfo at 2477, with 6 mod entries after them. The hub's verified folder
+  (`D:\GRB_Profiles\build\patch01\build\`, 2,484 files) names them `2407_-_` and `2408_-_`, and
+  holds two files numbered `1_-_`: the DB container and a mod's
+  `WI_HDG_Glock19G5_Receiver_LOD0`.
+  - So the put-in copies of the PrefetchInfo take the folder's name, through the wrapper's new
+    `copy_as`. A second ID-145 file there would make ATK's next repack keep the stale table.
+- **`T1_modded_repacked\`:**
+  - `DataPC_patch_01.forge` `7CC7C3BE…E23C` (1,403,060,224 B, 2,486 entries).
+  - `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` `93466483…C877`, byte-identical to
+    `T1_repacked`'s, as the same pins predict.
+  - The checks:
+    - IN SYNC;
+    - against a pinned modded baseline, exactly `0x91` and the two cloth IDs differ;
+    - both kilt records `[040000]`;
+    - by ID, the hub's folder with the put-in files laid over it in memory holds exactly the
+      forge's 2,486 entries, byte for byte, none doubled.
+
+### Files
+`tools/stage_repack.py` (`copy_as`), `tools/harness/lane2a-modded.stage.json` (new), and
+[`meta/notes-harness-repack.md`](notes-harness-repack.md). Outside the repo:
+`D:\GRB_Backups\2026-11-30_lane2a\prefetch_modded\` and `T1_modded_repacked\`.

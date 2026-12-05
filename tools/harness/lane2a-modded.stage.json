@@ -1,0 +1,53 @@
+{
+ "schema": "stage_repack/2",
+ "about": "Lane 2A's T1 restaged on the MODDED baseline (since 2026-12-05 SylDesk keeps the modded install). The base of DataPC_patch_01 is the modded profile's forge (D:\\GRB_Profiles\\modded\\, 2,484 entries); Bootstrap is vanilla in both profiles, so it is built exactly as lane2a.stage.json's T1 builds it and must come out byte-identical to T1_repacked's. The modded PrefetchInfo is prefetch_write.py's rebuild of the MODDED forge's own 145 table plus the two kilt records (donor: T1_repacked's forge). That table turned out byte-identical to vanilla's (the mods added 75 entries and no records), so the rebuild equals S1's prefetch file. Pinned: the GUI's unpack path and a fixed timestamp; no ties_like for the modded forge, whose entry 1 is a mod's (the `1_-_` cloths tie with it), so the tie order is by name. Paths are SylDesk's; relative ones are in the lane folder.",
+ "machine": "SylDesk",
+ "lane": "D:\\GRB_Backups\\2026-11-30_lane2a",
+ "forges": [
+  {"label": "DataPC_patch_01",
+   "about": "the modded profile's DataPC_patch_01 (1,402,404,864 B, 2,484 entries), the live baseline since 2026-12-05 (D:\\GRB_Profiles\\modded\\verified.json)",
+   "vanilla": {"path": "D:\\GRB_Profiles\\modded\\DataPC_patch_01.forge",
+               "sha256": "D4AB3374C5412035E0FEDBC02FCBE3E374CD92C6B999CF44A404019DAC411CB9",
+               "forge": "DataPC_patch_01.forge"},
+   "umac_root": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge",
+   "timestamp": 1796342400,
+   "container": null},
+  {"label": "Bootstrap_Split_patch_01",
+   "about": "vanilla in both profiles (FDC8EF01...); built with lane2a.stage.json T1's pins, so the result is T1_repacked's Bootstrap byte for byte",
+   "vanilla": {"path": "live_backup\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+               "sha256": "FDC8EF0177AD7AFA678E27C355848AD5D9ED7F45BD7324039BCE016CB6FB84CC",
+               "forge": "DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge"},
+   "umac_root": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+   "timestamp": 1796342400,
+   "ties_like": "S1_repacked\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+   "ties_like_sha256": "EBAFF45EA4337259089FD14AD0D5B59BE8B3546C6982851281C2082AB2F47AB4",
+   "container": null}
+ ],
+ "steps": [
+  {"name": "T1_modded",
+   "about": "T1_maxdist on the modded DataPC_patch_01; Bootstrap as T1.",
+   "drop_ins": [
+    {"forge": "DataPC_patch_01", "into": "forge",
+     "source": "T1_maxdist\\DataPC_patch_01\\1_-_Cloth_0X193A6210EB9.data",
+     "sha256": "426F71FE7D71E107326B15E612770F8ACD469812CED9B7A68B0CA719DAC0D4A3"},
+    {"forge": "DataPC_patch_01", "into": "forge",
+     "source": "T1_maxdist\\DataPC_patch_01\\1_-_Cloth_FTP_Kilt.data",
+     "sha256": "29F46CA866DD792CB1CC9B6E933DF975170DEE1DFE2513ED61EF59FB1BA3D9E2"},
+    {"forge": "DataPC_patch_01", "into": "forge", "replace": true,
+     "target_glob": "*_-_PrefetchingFileInfos.PrefetchInfo",
+     "copy_as": "2408_-_PrefetchingFileInfos.PrefetchInfo",
+     "source": "prefetch_modded\\DataPC_patch_01\\2408_-_PrefetchingFileInfos.PrefetchInfo",
+     "sha256": "33669BF54EC5B93F93E83A00425CCCEDF35EA030A487289613F6DD203CCC2E9C",
+     "about": "the modded forge's own 145 table (2,407 records, byte-identical to vanilla's) plus both kilt records (prefetch_write.py, 2026-12-05). In a fresh ATK unpack of the modded forge it replaces 2477_-_PrefetchingFileInfos.PrefetchInfo; the hub's unpack folder D:\\GRB_Profiles\\build\\patch01\\build\\ names its own 2408_-_, so the <label>\\ copy carries that name (a second ID-145 file there would make ATK's next repack keep the stale one)"},
+    {"forge": "Bootstrap_Split_patch_01", "into": "forge",
+     "source": "T1_maxdist\\Bootstrap_Split_patch_01\\1_-_Cloth_0X193A6210EB9.data",
+     "sha256": "B744220AFD75979620897E11AB1749224A61ED6A8262C45605AF43B09DBA844B"},
+    {"forge": "Bootstrap_Split_patch_01", "into": "forge",
+     "source": "T1_maxdist\\Bootstrap_Split_patch_01\\1_-_Cloth_FTP_Kilt.data",
+     "sha256": "A7873659DF1C7E053CA87E95C081707547B1C6DFCA59ED5A18B4BE8AD849DA6C"},
+    {"forge": "Bootstrap_Split_patch_01", "into": "forge", "replace": true,
+     "source": "prefetch\\Bootstrap_Split_patch_01\\114_-_PrefetchingFileInfos.PrefetchInfo",
+     "sha256": "02FA713AD5F4D655CD4A77FAC6B767A30D111D746A95F5DECFE8B331EC197B8D"}
+   ]}
+ ]
+}

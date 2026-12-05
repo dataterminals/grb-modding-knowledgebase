@@ -535,6 +535,37 @@ scratch folder while it still reads the spec's staged inputs.
   `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` is 44,105,728 B, `93466483…C877`. The
   full hashes are in the folder's `SHA256SUMS.txt`.
 
+**T1 on the modded baseline, built 2026-12-05** (`lane2a-modded.stage.json`). Since 2026-12-05
+SylDesk keeps its modded install. The source is the modded profile's `DataPC_patch_01`
+(`D:\GRB_Profiles\modded\`, `D4AB3374…1CB9`, 2,484 entries). Bootstrap is vanilla in both
+profiles.
+- **Before anything was added:** the modded forge carries neither kilt cloth ID, as an entry or as
+  a prefetch record.
+- **Its PrefetchingFileInfos table holds no mod records.** It is vanilla's 145 table byte for
+  byte, 2,407 records. The mods added 75 entries and no records, because an ATK repack keeps the
+  old table. So the PrefetchInfo rebuilt from the modded forge's own table equals S1's
+  (`33669BF5…2E9C`): `prefetch_write.py`, modded table plus both kilt records, donor
+  `T1_repacked`'s forge, no install read. It is staged at
+  `lane2a\prefetch_modded\DataPC_patch_01\2408_-_PrefetchingFileInfos.PrefetchInfo`.
+- **The modded layout differs.** A fresh ATK unpack puts the PrefetchInfo at `2477_-_`, because
+  6 mod entries sit after the sidecars. Entry 1 is a mod's `WI_HDG_Glock19G5_Receiver_LOD0`, which
+  T1's `1_-_` cloths tie with (by name, with no `ties_like`). The hub's verified unpack folder,
+  `D:\GRB_Profiles\build\patch01\build\`, names its PrefetchInfo `2408_-_`. A drop-in's new
+  **`copy_as`** names the step folder's copy for that folder, because a second ID-145 file there
+  would make ATK's next repack keep the stale one.
+- **The checks:**
+  - the modded forge IN SYNC with its fresh unpack, 2,486 entries;
+  - against a pinned modded baseline, exactly `0x91` and the two cloth IDs differ;
+  - both kilt records `[040000]`;
+  - **by ID, the hub's verified folder plus the put-in files equals the forge**: 2,486 IDs, none
+    doubled, every entry byte for byte. This is a read-only check, with the overlay in memory;
+  - Bootstrap byte-identical to `T1_repacked`'s.
+
+  | file in `T1_modded_repacked\` | size | SHA-256 |
+  | --- | ---: | --- |
+  | `DataPC_patch_01.forge` | 1,403,060,224 | `7CC7C3BE7F2A04C001857DCA583CB2820A4E808EA4CD3B21DF34F29EC102E23C` |
+  | `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` | 44,105,728 | `93466483C537E9737B13A463E52D79D2404F338257DD1847957F5FF119D2C877` |
+
 **Lane 2B's H_hill and R1, built 2026-12-04** (`lane2b.stage.json`). The source is the hub's
 vanilla backup, `live_backup\DataPC_Resources_patch_01.forge`, `8C295AFD…`. Pinned at 1796342400
 with the GUI's unpack path. The forge is small, so the whole run took 55 s.
