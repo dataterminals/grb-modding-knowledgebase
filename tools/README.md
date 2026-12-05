@@ -1495,6 +1495,7 @@ install alternate between that and plain vanilla, which the test harness needs.
 ```
 python mods_rebase.py forge     --old OLD.forge --modded DIR --new DIR --out DIR [--dry-run]
 python mods_rebase.py container --entry NAME --old OLD.forge --new NEW.forge --modded MODDED.forge --out OUT.data --work DIR
+python mods_rebase.py pack      --folder DIR --old OLD.data --out OUT.data
 python mods_rebase.py verify    FORGE FOLDER
 ```
 
@@ -1511,12 +1512,18 @@ python mods_rebase.py verify    FORGE FOLDER
   `DBContainerEntry_0X104634F921` and `TEAMMATE_Template`. It merges by record ClassID and stops on
   any record both sides touched. Then it writes the container with ATK's own `DataFile.Serialize`,
   reads the result back, and requires exactly the planned records, in order.
+- `pack` is ATK's container repack without the GUI: one container's unpack folder becomes a new
+  `.data`, using ATK's own `DataFile.Serialize`, with the old container's metadata. It reads the
+  result back, and it must hold exactly the records ATK's selection picks from the folder. A
+  record file named without `_-_` packs with an **empty** name, as ATK does.
 - `verify` checks a repacked forge against its folder **by ID**. `atk_repack.py`'s byte check
   pairs files by name, so it reports NOT IN SYNC for mod files named without `_-_` (ATK packs those
   with an empty entry name). `verify` doesn't care about names.
 
 **`grb_profile.py`** (`status`, `switch`, `save`, `verify`, `list`; default store
-`D:\GRB_Profiles`). A profile is a folder of whole forges plus `SHA256SUMS.txt`. `switch` refuses
+`D:\GRB_Profiles`). A profile is a folder of whole forges plus `SHA256SUMS.txt`. `save --from DIR`
+promotes the forges of a modding workspace (repacked there, never in the install) into a new
+profile. `switch` refuses
 while GRB runs, and refuses before writing anything if any live forge's bytes are not stored in some
 profile (a harness put-in, a new update, a hand repack). It copies to a `.profile-partial`,
 fsyncs and hash-checks it, and renames it over the live forge. It holds a lock, and logs every
@@ -1528,6 +1535,18 @@ first draft. The second found four hardening gaps:
 - `mods_rebase --plan` could overwrite any file.
 
 All of them are closed. Its behaviour is checked on a fake install with faults injected: 37 cases.
+
+**Adding a mod afterwards, without touching the install.** The loop runs in a workspace:
+1. GRB Mod Manager 1.0.6 installs into the workspace.
+2. `mods_rebase.py pack` repacks any record container the mod touched.
+3. `atk_repack.py repack` repacks the forge into the workspace.
+4. `mods_rebase.py verify` checks it.
+5. `grb_profile.py save <name> --from <workspace>`, then `switch <name>`.
+
+One trap: 1.0.6's target table hard-codes the pre-update unpack position
+`Extracted/23_-_TEAMMATE_Template.data`, and each installed mod's manifest carries its own
+`gamePath`. Repointing the manager means rewriting both, plus its `backup_state.json`. The research
+log (2026-12-05 (second)) records how that was done on SylDesk.
 
 **The run that made them** (SylDesk, 2026-12-05; 184 mods onto Steam build 25349072). The update
 changed few things, and no mod touched any of them. Everything here is verified offline; the

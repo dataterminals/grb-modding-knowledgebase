@@ -11011,7 +11011,8 @@ relayed to the hub: one folder deleted after a verified archive copy, then one p
     `C:\Users\<user>\AppData\Roaming\grb-mod-manager\` (188 manifests, the last 2026-01-15). Its
     `gamePath` is `<install>\Extracted`. It never repacks.
   - Its library `Extracted\GRBMods\` (5,175 files, 41.9 GB) is missing the sources of 34 mods;
-    their files survive only applied.
+    their files survive only applied. **Corrected in the next entry:** the 34 manifests point at
+    `F:`, but every one of their source files is in this library on `H:`, at the same path.
   - Whole modded forges existed only for `patch_01` (`3BA923E3…`, 1,453,326,336 B) and the
     Bootstrap (`A6BC6CDD…`), in `D:\GRB_KnownGood_ForgeBackup_2026-07-02\`. For Resources and
     extra only the unpack folders survived.
@@ -11102,10 +11103,121 @@ cases pass.
   `mods_rebase.py container` run on `TGT_WorldMap` would carry it).
 - The GRB Mod Manager 1.0.6 still points at `<install>\Extracted\`. Its `DataPC_patch_01.forge\`
   folder there is now the harness's, and its Resources folder is archived. Don't use its
-  install/uninstall on SylDesk before repointing it.
+  install/uninstall on SylDesk before repointing it. **Answered the same day:** it now points at
+  a workspace on `D:` (next entry).
 
 ### Where things are (SylDesk)
 - `D:\GRB_Profiles\` holds `vanilla\`, `modded\` (both with `SHA256SUMS.txt` and `verified.json`),
   `archive\`, `build\` (plans, logs, the patch_01 and extra build folders) and `switch-log.txt`.
 - The Resources build folder is `C:\Users\<user>\GRB_Build\resources\`: 3,004 files, 36 GB,
-  verified by ID against the live modded forge.
+  verified by ID against the live modded forge. *(Deleted later that day at the maintainer's
+  request; the workspace's Resources folder, next entry, is the same 3,004 files.)*
+
+## Entry — 2026-12-05 (second) — A modding workspace on `D:`, and GRB Mod Manager 1.0.6 repointed at it
+
+**Trigger:** after the switch, the manager still pointed at `<install>\Extracted\`. Its
+`DataPC_patch_01.forge\` folder there belongs to the harness now, and its Resources folder was
+archived. Installing a mod there would write into the harness's folder, and packing from there
+would lose the mods. The maintainer chose a separate workspace with the manager repointed at it.
+Nothing was written to the install, GRB was not launched, and ATK's GUI was not used. The writes
+went to `D:\GRB_Profiles\workspace\` (new) and to the manager's userData, which was backed up
+first. Its loop is in [`../tools/README.md`](../tools/README.md#-after-a-game-update-mods_rebasepy-and-grb_profilepy)
+and in the workspace's own `README.txt`.
+
+### VERIFIED — what 1.0.6 stores, and why a repoint touches three places
+Read from 1.0.6's `app.asar` (`main.js`) and its userData on SylDesk:
+- **`gamePath` is stored twice.** It is in `settings.json`, and every manifest carries its own
+  copy. Of the 188 manifests, 154 say `h:/…/extracted` and 34 say `f:/…/extracted`. The 34 were
+  installed while the manager's `gamePath` was on `F:`.
+- **Each manifest also names its sources.** `sourcePath` is the mod's folder in the library
+  (`…\extracted\GRBMods\<mod>`), and each `fileMap` value is the source file for one target. For
+  the 34, all of these said `f:\…`, which doesn't exist on SylDesk. That is why the previous entry
+  called their sources missing. They aren't: every one of the 1,741 `f:` source paths exists on
+  `H:` at the same path, so the library moved from `F:` to `H:` with the install.
+- **`backup_state.json` holds full paths.**
+  - `ownershipStack` and `originalBackups` are keyed by lowercase full paths with forward slashes
+    (3,854 keys in `ownershipStack`).
+  - The values of `originalBackups` are backslash paths to
+    `dirname(gamePath)\_GRBbackups\originals\<rel>`. There are 215 of them: 153 recorded under
+    `h:` and 62 under `f:`. All 215 files are on `H:`.
+- **New mods are cached in `<gamePath>\GRBMods\<mod>`.**
+- **The target table hard-codes unpack positions:**
+  - `Extracted/23_-_TEAMMATE_Template.data`
+  - `Extracted/1_-_DBContainerEntry_0X104634F921.data`
+  - `Extracted/0_-_Game Bootstrap Settings.data`
+  - `2_-_TGT_WorldMap.data`, for the base Bootstrap forge.
+
+  `checkForgeExtraction` wants the destination folder to exist; Resources is exempt. A
+  post-update unpack numbers TEAMMATE **45**, so the workspace's container and its record folder
+  are named `23_-_` again ([docs/07](../docs/07-modding-workflow.md)).
+- **Uninstalling restores each file in turn.** It takes the next owner's cached copy, else the
+  original, else deletes the file.
+
+### VERIFIED — the workspace (`D:\GRB_Profiles\workspace\`)
+| folder | built from | check |
+| --- | --- | --- |
+| `Extracted\DataPC_patch_01.forge\` | the profile's build (post-update unpack + 75 mod entries); the two containers' record folders from the July folder, with the update's record changes applied as files (DB: 41 changed, 10 added as `61452_-_…`–`61461_-_…`; `TEAMMATE`: `1000_-_TP_VestMedium_HSGI_Quartz.BuildTable`) | `mods_rebase.py verify`: = the live forge by ID, 2,484 entries; both record folders select exactly the live containers (DB 61,457 records) |
+| `Extracted\DataPC_Resources_patch_01.forge\` | `mods_rebase.py forge` on the archived July folder | = the live forge by ID, 3,004 entries; 82 names differ (the files without `_-_`) |
+| `Extracted\DataPC_extra_patch_01.forge\` | the same | = the live forge by ID, 307 entries |
+| `Extracted\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge\` | unpack | 115 entries, IN SYNC |
+| the four forges, at the top | copies of the modded profile | SHA-256 = the profile's `SHA256SUMS.txt` |
+
+### VERIFIED — the repoint
+1. **A script backed up the manager's state.** `settings.json`, `backup_state.json` and the 188
+   manifests went to `workspace\_grbmm-userdata-before-repoint\`.
+2. **It copied the 215 originals.** They went to `workspace\_GRBbackups\originals\`, and the count
+   was checked.
+3. **It rewrote the paths.** Both drive variants went to the workspace, in UTF-8 without a BOM.
+   Node's `JSON.parse` rejects a BOM, which is why the encoding matters. *(The BOM claim is
+   general Node behaviour; the manager's use of `JSON.parse` is read from `main.js`.)* Every
+   pattern was counted first: they were the only drive paths in the files.
+4. **A PowerShell bug left `settings.json`'s own `gamePath` unchanged.** In
+   `@('a' + $x + 'b', 'c' + $y)` the comma binds tighter than `+`, so the pair became one string
+   that matched nothing. The validator caught it. It was fixed by an exact, single-match replace.
+5. **The 34 `F:` manifests' source paths were pointed at `H:`.** Exactly 1,741 occurrences of the
+   `f:\…\extracted\GRBMods\` prefix were rewritten, and nothing else. Afterwards all 4,250 source
+   paths in the 188 manifests exist, so the manager can re-enable every mod again. The libraries
+   stay where they are: the 188 old mods read from `<install>\Extracted\GRBMods\`, and new ones are
+   cached in `workspace\Extracted\GRBMods\`.
+6. **The validator (read-only) reads clean.**
+   - All 188 manifests, all 3,854 keys and all 215 originals point into the workspace.
+   - No original is missing, and no file has a BOM.
+   - Of the 4,010 files the enabled mods own, 3,871 are in the workspace.
+7. **The 139 that aren't there:**
+   - **63 Resources files** (18 mods, the Gazza MP5 trio first) and **`2442_-_OUT_RIFLEMAN.data`**
+     are July losers. They were never in any forge. The OUT_RIFLEMAN file shares ID
+     `0x19D30A1CAEC` with the re-keyed July `TEAMMATE_Template`, and 23 sorts before 2442. The
+     patch_01 build plan lists it under `modded_losers`. The record itself is inside `TEAMMATE`.
+   - **72 vest CFGs** (*Individual Buildtables – Vests*) are there under positional names,
+     `2459_-_TP_TacVest_Armored_HomesteaderD_CFG.BuildTable` onward, while the manifest says
+     `9999_-_…`. The July folder already had those names, dated 2025-10-20, the day that mod went
+     in. So uninstalling that mod would leave its 72 records in place.
+   - **3 MK18Mjolnir files** in the base `DataPC_extra.forge` are outside the workspace, which holds
+     the patch forges only. They are still in `<install>\Extracted\DataPC_extra.forge\`.
+
+### VERIFIED — the tools
+- **`db_patch.atk_selection` misnamed files without `_-_`.** ATK names a record
+  `GetAfterOrEmpty("_-_")` of the file stem. So `VAR_Sentinel_Snow.BuildTable` and its sibling in
+  `TEAMMATE` pack **nameless**, and the selection took the whole stem. The new `pack` read-back
+  caught it on two records. Since the fix, `pack` and `--compare` match the live container exactly.
+- **`mods_rebase.py pack` is new.** It repacks one container's record folder headless, through
+  ATK's own `DataFile.Serialize`, the same code `container` now shares. It reads the result back,
+  record by record (payload, header, name, type), against ATK's selection from the folder. It
+  writes to a partial and renames, and it refuses an existing output.
+- **`grb_profile.py save NAME --from DIR` is new.** It stores a profile from a folder other than
+  the install. It refuses a `DIR` that overlaps the install, and a profile folder inside `DIR`. The
+  fake-install tests pass, 42 of 42.
+
+### INFERRED
+- **The manager should work against the workspace.** Everything it reads is in place, but it has
+  not installed or uninstalled anything there yet. The first real install will tell.
+- **The vest CFGs' positional names likely come from a re-unpack** of `TEAMMATE` in ATK after that
+  install.
+
+### Where things are (SylDesk)
+- **`D:\GRB_Profiles\workspace\`** holds the four forges, `Extracted\`, `_GRBbackups\originals\`,
+  `_grbmm-userdata-before-repoint\` and `README.txt`.
+- **To undo the repoint,** close the manager and copy `settings.json`, `backup_state.json` and
+  `manifests\` from `_grbmm-userdata-before-repoint\` back to
+  `C:\Users\<user>\AppData\Roaming\grb-mod-manager\`.
+- **`C:\Users\<user>\GRB_Build\` is gone.** C: has 127 GB free.

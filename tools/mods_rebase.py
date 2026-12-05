@@ -11,6 +11,7 @@ way they were packed before, without reverting anything the update changed.
                                     [--exclude-id 0x...]... [--plan PLAN.json] [--dry-run]
     python mods_rebase.py container --entry NAME --old OLD.forge --new NEW.forge
                                     --modded MODDED.forge --out OUT.data --work DIR
+    python mods_rebase.py pack      --folder DIR --old OLD.data --out OUT.data
     python mods_rebase.py verify    FORGE FOLDER
   every command: [--oodle DLL] [--atk DIR] [--mem-mb N]
 
@@ -38,6 +39,13 @@ container - record level, for a container both the update and the mods changed (
   sort keeps that order; the old metadata is NEW's container's, as the GUI's repack over a
   fresh unpack. The result is read back and must hold exactly the planned records, in order.
   Drop it into the `forge` output in place of NEW's container file.
+
+pack - ATK's container repack, headless: one container unpack folder (ATK's layout, e.g.
+  ...\\Extracted\\DataPC_patch_01.forge\\Extracted\\23_-_TEAMMATE_Template.data\\) into a new
+  .data, with the old metadata taken from --old (the container it replaces), as the GUI does.
+  The result is read back and must hold exactly what ATK's selection picks from the folder
+  (first file per ClassID by leading number), in order. Then drop it into the forge folder
+  and repack the forge (atk_repack.py repack).
 
 verify - is a repacked forge its folder, byte for byte, matched by ID? Stricter than
   forge_inspect --folder where names cannot pair: a file named without "_-_" packs with an
@@ -308,31 +316,8 @@ def cmd_container(o):
     with open(lp(new_data), "wb") as fh:
         fh.write(dp._forge_entry(o["--new"], ent))
 
-    import atk_repack as ar
-    import atk_bridge as ab
-    atk = ar.Atk(o.get("--atk"), oo_path)
-    import clr
-    from System import Array, Type, Boolean, String
-    from System.IO import Stream, BinaryReader, MemoryStream, File, FileStream, FileMode, FileAccess, FileShare
-    DF = ab.T("AnvilToolkit.FileTypes.AnvilNext.Containers.DataFile")
-    MD = ab.T("AnvilToolkit.FileTypes.AnvilNext.Containers.Data.MetaData")
-    df = atk.System.Activator.CreateInstance(DF, [atk.game])
-    br = BinaryReader(MemoryStream(File.ReadAllBytes(os.path.abspath(new_data))))
-    old_meta = DF.GetMethod("GetMetaData").Invoke(df, [br])
-    br.Close()
-    if old_meta is None:
-        raise SystemExit("ATK could not read the new container's metadata")
-    ser = DF.GetMethod("Serialize", Array[Type]([clr.GetClrType(Stream), clr.GetClrType(String), MD,
-                                                 clr.GetClrType(Boolean)]))
     partial = out + ".partial"
-    fs = FileStream(os.path.abspath(partial), FileMode.CreateNew, FileAccess.Write, FileShare.Read)
-    try:
-        res = ser.Invoke(df, [fs, os.path.abspath(folder), old_meta, False])
-    finally:
-        fs.Close()
-    log = atk.take_log()
-    if bool(res.Item1) or "Finished repacking" not in str(res.Item2):
-        raise SystemExit("ATK's DataFile.Serialize failed:\n" + log[-2000:])
+    atk_serialize(folder, new_data, partial, o.get("--atk"), oo_path)
     got = dp.container(partial, ent, oo_path)
     ok = len(got) == len(order) and all(
         (x.payload, x.header, x.name, x.type_id) == (y.payload, y.header, y.name, y.type_id)
@@ -346,6 +331,63 @@ def cmd_container(o):
     rep.update(out=out, out_bytes=os.path.getsize(out), out_sha256=sha_file(out, "sha256").upper(),
                first_record=f"0x{di.class_id(got[0]):x} {got[0].name}")
     print(json.dumps(rep, indent=1))
+    return 0
+
+
+# ---------------------------------------------------------------- pack
+def atk_serialize(folder, old_data, partial, atk_dir, oo_path):
+    """Write `partial` from container folder `folder` with ATK's own DataFile.Serialize,
+    taking the old metadata (signature blocks) from `old_data`, as the GUI does."""
+    import atk_repack as ar
+    import atk_bridge as ab
+    atk = ar.Atk(atk_dir, oo_path)
+    import clr
+    from System import Array, Type, Boolean, String
+    from System.IO import Stream, BinaryReader, MemoryStream, File, FileStream, FileMode, FileAccess, FileShare
+    DF = ab.T("AnvilToolkit.FileTypes.AnvilNext.Containers.DataFile")
+    MD = ab.T("AnvilToolkit.FileTypes.AnvilNext.Containers.Data.MetaData")
+    df = atk.System.Activator.CreateInstance(DF, [atk.game])
+    br = BinaryReader(MemoryStream(File.ReadAllBytes(os.path.abspath(old_data))))
+    old_meta = DF.GetMethod("GetMetaData").Invoke(df, [br])
+    br.Close()
+    if old_meta is None:
+        raise SystemExit(f"ATK could not read the metadata of {old_data}")
+    ser = DF.GetMethod("Serialize", Array[Type]([clr.GetClrType(Stream), clr.GetClrType(String), MD,
+                                                 clr.GetClrType(Boolean)]))
+    fs = FileStream(os.path.abspath(partial), FileMode.CreateNew, FileAccess.Write, FileShare.Read)
+    try:
+        res = ser.Invoke(df, [fs, os.path.abspath(folder), old_meta, False])
+    finally:
+        fs.Close()
+    log = atk.take_log()
+    if bool(res.Item1) or "Finished repacking" not in str(res.Item2):
+        raise SystemExit("ATK's DataFile.Serialize failed:\n" + log[-2000:])
+
+
+def cmd_pack(o):
+    """Repack one container's unpack folder (ATK's layout) into a new .data."""
+    import db_patch as dp
+    folder, old, out = o["--folder"], o["--old"], o["--out"]
+    guard(out, o.get("--atk"), tree=False)
+    guard(out + ".partial", o.get("--atk"), tree=False)
+    _oo, oo_path = oodle_for(old, o.get("--oodle"))
+    picked, files = dp.atk_selection(folder)
+    order = list(picked.values())
+    say(f"packing {len(order):,} records ({len(files) - len(order)} lose to an earlier file) "
+        f"from {folder}")
+    partial = out + ".partial"
+    atk_serialize(folder, old, partial, o.get("--atk"), oo_path)
+    got = dp.container(partial, "", oo_path)
+    ok = len(got) == len(order) and all(
+        (x.payload, x.header, x.name, x.type_id) == (y.payload, y.header, y.name, y.type_id)
+        for x, y in zip(got, order))
+    if not ok:
+        say(f"read-back does not match the folder's selection; {partial} left for inspection")
+        return 1
+    os.rename(partial, out)
+    print(json.dumps({"out": out, "records": len(got), "lost_to_earlier_file": len(files) - len(order),
+                      "out_bytes": os.path.getsize(out), "first_record": f"0x{di.class_id(got[0]):x} {got[0].name}",
+                      "read_back_matches_folder": True}, indent=1))
     return 0
 
 
@@ -400,7 +442,7 @@ def main(argv):
         elif a == "--dry-run":
             o[a] = True; i += 1
         elif a in ("--old", "--modded", "--new", "--out", "--plan", "--entry", "--work",
-                   "--oodle", "--atk", "--mem-mb"):
+                   "--folder", "--oodle", "--atk", "--mem-mb"):
             o[a] = rest[i + 1]; i += 2
         elif a.startswith("--"):
             raise Usage(f"unknown flag {a}")
@@ -418,6 +460,11 @@ def main(argv):
             if k not in o:
                 raise Usage(f"container needs {k}")
         return cmd_container(o)
+    if cmd == "pack":
+        for k in ("--folder", "--old", "--out"):
+            if k not in o:
+                raise Usage(f"pack needs {k}")
+        return cmd_pack(o)
     if cmd == "verify":
         if len(pos) != 2:
             raise Usage("verify FORGE FOLDER")

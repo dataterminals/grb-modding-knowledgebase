@@ -49,7 +49,10 @@
 > `8C295AFD…` was written for the old baseline, and its unpack folders are vanilla-based, so
 > repacking them would wipe the mods. Restaging is the hub's call. `python tools/grb_profile.py
 > status` says which profile is live; `switch vanilla` puts the vanilla set back, stored in
-> `D:\GRB_Profiles\vanilla\`.
+> `D:\GRB_Profiles\vanilla\`. **New mods go in through the workspace `D:\GRB_Profiles\workspace\`**
+> (its `README.txt` has the loop). GRB Mod Manager 1.0.6 points there since 2026-12-05, not at
+> `<install>\Extracted\`, whose `DataPC_patch_01.forge\` folder is the harness's
+> ([research log, 2026-12-05 (second)](research-log.md)).
 >
 > The dated callouts that used to sit between here and the lane table (2026-08-31 to 2026-11-30)
 > are in [*Provenance*](#provenance) at the end, text unchanged.

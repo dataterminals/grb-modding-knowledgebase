@@ -8,7 +8,7 @@ grb_profile.py - switch a GRB install between stored, hash-checked sets of patch
     python grb_profile.py verify  <profile>         [--profiles DIR]
     python grb_profile.py switch  <profile>         [--install DIR] [--profiles DIR] [--dry-run]
     python grb_profile.py save    <profile>         [--install DIR] [--profiles DIR]
-                                                    [--forges NAME,NAME,...]
+                                                    [--forges NAME,NAME,...] [--from DIR]
 
 A profile is a folder <profiles>\\<name>\\ holding whole forges plus SHA256SUMS.txt
 ("<sha256> *<file name>", one line per forge). Every profile must list the same forge
@@ -42,7 +42,9 @@ SAFETY - what `switch` will and won't do:
     profile, so the next run can finish or reverse it.
   - It touches no other file in the install. Every switch is logged to <profiles>\\switch-log.txt.
 `save` copies the install's managed forges into a NEW profile folder; it refuses if the folder
-exists, and removes its own half-written folder if a copy fails. `status`/`verify` only read
+exists, and removes its own half-written folder if a copy fails. `save --from DIR` takes them
+from DIR instead: a modding workspace whose forges were repacked there, never in the install
+(D:\\GRB_Profiles\\workspace on SylDesk). Then `switch` puts the new profile live. `status`/`verify` only read
 (`verify` refreshes verified.json).
 
 Exit codes: 0 done / install is on one profile; 1 a check failed, or `status` found the
@@ -404,7 +406,7 @@ def _switch(name, install, pdir, dry, profs):
     return 0 if name in after.split("/") else 1
 
 
-def cmd_save(name, install, pdir, forges):
+def cmd_save(name, install, pdir, forges, from_dir=None):
     if not re.fullmatch(r"[\w\-]+", name):
         raise Usage("profile names are letters, digits, _ and -")
     if name.lower() in RESERVED:
@@ -428,22 +430,27 @@ def cmd_save(name, install, pdir, forges):
         names = existing
     if len({n.lower() for n in names}) != len(names):
         raise Usage("a forge is named twice")
+    source = from_dir or install
+    if from_dir and (inside(from_dir, install) or inside(install, from_dir)):
+        raise Refused(f"refused: --from {from_dir} overlaps the install; save from the install without --from")
+    if from_dir and inside(d, from_dir):
+        raise Refused(f"refused: the new profile {d} would sit inside --from {from_dir}")
     for fn in names:
-        if not NAME_OK.match(fn) or not os.path.isfile(os.path.join(install, fn)):
-            raise Usage(f"not a forge in the install: {fn}")
+        if not NAME_OK.match(fn) or not os.path.isfile(os.path.join(source, fn)):
+            raise Usage(f"not a forge in {source}: {fn}")
     run = game_running()
     if run:
         raise Refused(f"refused: {', '.join(run)} is running")
-    need = sum(os.path.getsize(os.path.join(install, fn)) for fn in names)
+    need = sum(os.path.getsize(os.path.join(source, fn)) for fn in names)
     os.makedirs(pdir, exist_ok=True)
     if shutil.disk_usage(pdir).free < need + MARGIN:
         raise Refused(f"refused: saving needs {need / 2**30:.1f} GiB + 1 GiB free beside {pdir}")
-    say(f"install: {install}")
+    say(f"saving from: {source}")
     os.makedirs(d)
     lines = []
     try:
         for fn in names:
-            src = os.path.join(install, fn)
+            src = os.path.join(source, fn)
             h0 = sha256(src, progress=fn)
             copy_new(src, os.path.join(d, fn))
             h1 = sha256(os.path.join(d, fn), progress=fn + " copy")
@@ -458,7 +465,7 @@ def cmd_save(name, install, pdir, forges):
         return 1
     with open(os.path.join(d, SUMS), "w", encoding="ascii", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
-    log_line(pdir, f"save {name} from {install}: {', '.join(names)}")
+    log_line(pdir, f"save {name} from {source}: {', '.join(names)}")
     print(f"saved profile {name}: {len(names)} forges in {d}")
     return 0
 
@@ -468,7 +475,7 @@ def main(argv):
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--install", "--profiles", "--forges"):
+        if a in ("--install", "--profiles", "--forges", "--from"):
             if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
                 raise Usage(f"{a} needs a value")
             opts[a] = argv[i + 1]; i += 2
@@ -498,7 +505,7 @@ def main(argv):
     if cmd == "switch":
         return cmd_switch(rest[0], install, pdir, opts.get("--dry-run"))
     if cmd == "save":
-        return cmd_save(rest[0], install, pdir, opts.get("--forges"))
+        return cmd_save(rest[0], install, pdir, opts.get("--forges"), opts.get("--from"))
     raise Usage(f"unknown command {cmd}")
 
 
