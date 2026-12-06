@@ -855,6 +855,11 @@ take the asset's gravity this time. That's new, and it would change rank 2.
 
 ### Polarity risk (2026-12-06): is kind 0 MaxDistance (0 = pinned) or rigidity (1 = pinned)?
 
+> **Superseded the same day** by "MaxDistance lives in §4365", two sections down. Per ATK 1.3.7's
+> builder, MaxDistance isn't a per-vertex kind at all; it's §4365 buffer 4. In all 108 bodies it
+> reads 0 = pinned. Kind 0 is the gravity factor. The census and table below are kept for the
+> record.
+
 **The source** is the ATK author's wiki, cloned locally (`AnvilToolkit-Resources.wiki`, head
 `a7ee3e0`), page `Creating-Custom-Cloth.md` §4.1–4.2 and §7, dated 2026-08-01/02. It is written for
 Unity, Syndicate and Origins and never mentions GRB, so for us all of it is **inferred**. What it
@@ -961,6 +966,122 @@ T1 as staged still separates A from B (which end frees), so it isn't wasted unde
 its zero-valued waist risks a blow-up. **Offered, not built:** a T1-B with kind 0 running 1.0 at
 the top → 0.05 at the hem and kind 2 as authored. It's the natural paint under B, and it removes
 C. A T1 null under B or C could then be followed up without another round of design.
+
+### MaxDistance lives in §4365, and the kilt's is the tightest of all 108 bodies (2026-12-06)
+
+**The source: ATK 1.3.7, decompiled.** It was downloaded and decompiled with the maintainer's yes,
+into `D:\ATK\v1.3.7\` on SylDesk. Nothing was executed. I read the code myself:
+`MotionClothGenerator.cs` 70–100 and 190–203; `MotionClothPackageBuilder.cs` 96–214, 286–304 and
+505–557; `MotionClothCooker.cs` (`QuantizeValues`, `PackPerVertexDataBuffer`,
+`BuildStretchingConstraints`).
+
+> **Verified (ATK's code):**
+> - **Per sim vertex**, Colour 0's luminance ≥ 0.999 marks a pinned vertex. For a free vertex:
+>   - MaxDistance = (1 − lum) × `ScaleMaxDistance` (default 0.5);
+>   - BackStop = −Colour1 × `ScaleBackstop`;
+>   - gravity factor = `GravityScale`.
+>
+>   A pinned vertex gets MaxDistance 0 and gravity 0.
+> - **The per-vertex channels** (§4529 / §4531 / §4532) are
+>   `{gravity factor, –, Colour3 = skin-width scale, –, –, –}`. That's channels 0 and 2: the
+>   pair the female kilt enables.
+> - **§4365 `ClothConstraints`** is six quantized buffers, concatenated:
+>   `[structural, shearing, bending rest lengths, BackStop, MaxDistance, stretching rest lengths]`.
+>   Then come the stretching anchors: a `short` per vertex, the nearest MaxDistance-0 vertex,
+>   padded 0xFF to 16 B.
+>   - §4364 holds the six sizes, in 16 B units.
+>   - §4366 holds six `(Scale, Offset, Magic)` float triples.
+>   - The quantizer: `Scale = (max − min)/254`, `Offset = min`, value = byte × Scale + Offset.
+> - ATK still gates GRB out: `SoftBody.SupportedGames` adds only Origins.
+
+**Decoded from GRB's bytes, verified:**
+
+> **Verified (vanilla, the staged source cloths):**
+>
+> | Body | §4364 sizes | MaxDistance (buffer 4), max and by band (waist → hem) | BackStop (buffer 3) | Stretching |
+> | --- | --- | --- | --- | --- |
+> | female LOD0 | 32, 30, 31, 17, 17, 17 + 272 anchors = 2,848 B exactly | **0.032 m**; 0.4 / 3.0 / 5.9 / 12.0 / 20.4 mm; 27 at 0 | 5 mm everywhere | identity anchors, rest 0 |
+> | female LOD1 | 15, 14, 14, 8, 8, 8 + 128 = 1,328 B | 0.049 m; 0.0 / 3.7 / 24.8 / 24.9 / 40.4 mm | 5 mm | identity, rest 0 |
+> | male LOD0 | 32, 30, 31, 17, 17, 0, no anchors = 2,032 B | 0.060 m; 0.5 / 5.8 / 25.4 / 43.3 / 58.0 mm; the 32 w-flagged at 0 | 0–15 mm | none |
+> | male LOD1 | 10, 9, 10, 5, 5, 0 = 624 B | 0.060 m; 0.4 / 1.2 / 14.6 / 36.8 / 59.6 mm; the 16 flagged at 0 | 0–15 mm | none |
+>
+> - **The layout fits all 108 bodies** in the base forge's unpack.
+> - **In 101 of 101 bodies with w flags, the attachment rows read MaxDistance 0.** The top 10%
+>   reads lower than the bottom 10% in 105 of 108.
+> - **So MaxDistance is buffer 4, 0 = pinned.** The polarity question is closed for MaxDistance.
+> - **Across bodies, the largest MaxDistance** has a median of **0.30 m** and runs up to 2.0 m.
+>   **Female kilt LOD0's 0.032 m is the smallest of all 108.** The four kilt bodies are the only
+>   ones at or under 0.06 m.
+> - **The live particles sit at their cap.** Per particle, W5-fg's mean slot 0 → slot 3 distance
+>   against female LOD0's MaxDistance: **Spearman 0.989, median difference +0.02 mm**. No particle
+>   is more than 2 mm past its cap. The MaxDistance-0 particles read 0.14 mm. (W5-bg, with its
+>   glitch ticks: Spearman 0.91.)
+> - **Female LOD0's stretching is inert.** Its anchors are identity with zero rest lengths, and the
+>   live residual reaches MaxDistance, which a zero-slack pin wouldn't allow.
+
+**The census, re-read with kind 0 as the gravity factor and kind 2 as the skin-width scale**
+(inferred; ATK's convention is pinned → gravity 0, free → GravityScale):
+- **Fits:** the Arcturus jacket ×4 (0 on the flagged top, ≈ 1 on the free bottom) and female LOD1
+  (0 at the waist, where MaxDistance is 0; 0.99 at the hem).
+- **Doesn't fit:**
+  - the male kilt ×2: 0.99 on the pinned waist, **0 on the free hem**;
+  - female LOD0: **0 on every particle**, a degenerate channel.
+
+  So the two kilts' close-up LODs both give their free hem **no gravity**.
+- **Kind 2 as a skin-width scale:**
+  - female kilt: 1.0 at the waist → 0.02 at the hem (padding at the hips, almost none at the hem);
+  - DressA: a constant 0.025.
+
+  §4357 +26, a 0–0.1 m length in 106 bodies, would be the base skin width it scales.
+
+**The hem hypotheses, re-ranked:**
+
+| Rank | Hypothesis | Status |
+| ---: | --- | --- |
+| 1 | **MaxDistance caps the hem at about 2 cm** (§4365 buffer 4: hem band 20.4 mm, largest 32 mm, the smallest of 108 bodies) | **Verified**: the particles sit at their caps (Spearman 0.989). The hem "hangs" because it can't go anywhere. |
+| 2 | **No particle of female LOD0 feels gravity** (kind 0 = gravity factor = 0 everywhere) | **Inferred, strongly.** It's ATK 1.3.7's channel 0. It fits the offsets not flipping between −10 and +10, and the absence of creep. Something else (collision against the body, skin width, BackStop 5 mm) presses the particles to their caps; that part is inferred. |
+| — | **Kind 0 is MaxDistance; the polarity of kind 0** | **Superseded.** Kind 0 isn't MaxDistance; buffer 4 is. |
+| — | w = inverse mass; the bare 6×V arrays | Not needed to explain the kilt. The bare arrays match ATK's `MotionClothLOD` editor arrays (`VertexMaxDistance` …), so most likely editor data. Inferred. |
+| — | Sim LOD isn't the visible LOD; scaling or damping alone; collision alone | Killed earlier. Collision is now the likely push to the cap. |
+
+**What T1 as staged actually tests** (inferred). T1 raises kind 0 (the gravity factor) from 0 up
+to 1.0 on the lower 80%, and sets kind 2 (the skin-width scale) to 1.0 everywhere. It leaves
+MaxDistance alone, which caps the hem at about 2–3 cm.
+- If kind 0 is the gravity factor and the solver uses +10, the lower particles move to the *top* of
+  their caps. The hem lifts by at most about 2–3 cm, and the ratio drops by at most about 0.05.
+- The slots bands stay under about 32 mm, so the verdict reads "hangs" either way.
+- That lift sits inside the stance noise (hem 0.49–0.51 m), and `slots` reports distances, not
+  signed offsets. T1 is a weak test of the gravity factor and no test of MaxDistance.
+- Kind 2 = 1.0 may push the hem off the legs by up to about 2 cm, also capped.
+
+**T1′, the test that discriminates. Bytes specified, not built.** Layer 4 builds once the
+maintainer says go. It's S1 (+10 in all four copies), plus female LOD0 and LOD1:
+- **§4365 buffer 4 (MaxDistance):** 0 for the top 20% of rest height, then linear to **0.5 m** at
+  80% depth and below. That gives 80 of 262 and 42 of 120 particles at byte 0. 0.5 m is ATK's
+  default `ScaleMaxDistance` and near the 0.30 m median.
+  - §4366 entry 4 (12 B at +48) = `(0.5/254, 0, 254.5·0.5/254)` as three f32.
+  - Bytes = round(value / Scale), V of them; the padding stays.
+- **Kind 0 (the gravity factor):** byte 254 = 1.0 wherever the *quantized* MaxDistance byte is
+  above 0, else 0 (ATK's convention).
+  - In §4531 channel 0 and §4445 #0.
+  - Quantizer §4532 / §4444 entry 0 = `(blocks kept, 1/254, 0, 254.5/254)`.
+- **Unchanged:** kind 2, §4357, §4398 and the stretching data.
+
+> **Verified (a dry run in memory, no file written):** 784 bytes change from S1. It decodes back
+> to MaxDistance 0–0.5 m, kind 0 0/1.0, kind 0 = 0 exactly where MaxDistance = 0, and gravity sign
+> bytes `41` ×4 per LOD. The reference implementation is `t1prime-spec-2026-12-06.py` in the
+> session notes folder. Its payload offsets are for S1's `DataPC_patch_01` copy (the packages are
+> identical across both forges).
+
+**T1′'s outcomes** (`slots` bands are two-tick-confirmed maxima; "free" means above 50 mm):
+
+| Outcome | What it shows | Reading |
+| --- | --- | --- |
+| **O1′** | the hem rides up (ratio ≤ 0.3, maybe below 0); bands 3–4 well over 50 mm, up to 0.5 m | MaxDistance was the cap, kind 0 is the gravity factor, and the solver uses this gravity |
+| **O2′** | bands 3–4 free, but the hem hangs or swings low (ratio ≥ 0.9) | MaxDistance was the cap; the gravity comes from elsewhere, or kind 0 isn't the factor. A T1′ built on vanilla (−10) would separate the two |
+| **O3′** | bands ≤ 32 mm, unchanged | buffer 4 isn't what the runtime caps with. Unlikely after the per-particle match |
+| **Blow-up** | `glitch_ticks` over 10%, `bad` > 0, valid under 80%, or a band over 1 m | unstable at 0.5 m under +10. Rebuild with a smaller cap |
+| **O5** | `asset` not T1′ | not loaded |
 
 ### What a read could settle, and what needs a cloth edit
 
