@@ -1,0 +1,90 @@
+{
+ "name": "lane2a-t1prime",
+ "about": "Lane 2A T1' on the MODDED baseline (2026-12-06). T1' = S1's +10 gravity with the female kilt's LOD0 and LOD1 MaxDistance lifted (section 4365 buffer 4: 0 for the top 20% of rest height, linear to 0.5 m at 80% depth) and kind 0, the gravity factor, 1.0 wherever MaxDistance is above 0 (layer 3's spec, 22355ef), built by layer 4 headlessly on T1_modded_repacked's DataPC_patch_01 (71b8fa8, T1prime_modded_repacked). Put-in and take-out are the two blocks of T1prime_modded_repacked\\README.md, with its Variables block as their prelude, extracted at run time and pinned by SHA-256. FORGES ONLY, as lane2a-t1: no unpack folder is touched; every copy goes to a .harness-partial, is hashed, then renamed over the live forge. The checks are exact hashes: layer 4 proved T1''s forge IN SYNC (2,486 entries) when it built it, and the hash pins those bytes. start = the modded profile in the install and the take-out's sources in D:\\GRB_Profiles\\modded (lane2a-t1's start, so each refuses while the other's test is in); launch = T1'; end = the modded profile again. Paths are SylDesk's.",
+ "machine": "SylDesk",
+ "schema": 2,
+ "hooks": {
+  "putin": {
+   "runbook": "D:\\GRB_Backups\\2026-11-30_lane2a\\T1prime_modded_repacked\\README.md",
+   "heading": "Put T1prime in",
+   "block": 0,
+   "prelude": {
+    "heading": "Variables",
+    "block": 0,
+    "assignments_only": true
+   },
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "E315E28DD9AAB7B2D71C6E7036BE5D845F50B38C670503109069EB6B82153EDE"
+  },
+  "takeout": {
+   "runbook": "D:\\GRB_Backups\\2026-11-30_lane2a\\T1prime_modded_repacked\\README.md",
+   "heading": "Take T1prime out",
+   "block": 0,
+   "prelude": {
+    "heading": "Variables",
+    "block": 0,
+    "assignments_only": true
+   },
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "8BCFFB69AE5154F83007E2D48EC675D0DC0A26CEA87A53ECA932A7B99701CDE3"
+  }
+ },
+ "checks": {
+  "start": [
+   {
+    "kind": "sha256",
+    "about": "the modded profile's DataPC_patch_01 in the install (another hash: a test is still in, or the install is on another profile)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "expect": "D4AB3374C5412035E0FEDBC02FCBE3E374CD92C6B999CF44A404019DAC411CB9"
+   },
+   {
+    "kind": "sha256",
+    "about": "the Bootstrap patch in the install (vanilla, the same in both profiles)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "expect": "FDC8EF0177AD7AFA678E27C355848AD5D9ED7F45BD7324039BCE016CB6FB84CC"
+   },
+   {
+    "kind": "sha256",
+    "about": "the take-out's source: the modded profile's DataPC_patch_01",
+    "path": "D:\\GRB_Profiles\\modded\\DataPC_patch_01.forge",
+    "expect": "D4AB3374C5412035E0FEDBC02FCBE3E374CD92C6B999CF44A404019DAC411CB9"
+   },
+   {
+    "kind": "sha256",
+    "about": "the take-out's source: the modded profile's Bootstrap patch",
+    "path": "D:\\GRB_Profiles\\modded\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "expect": "FDC8EF0177AD7AFA678E27C355848AD5D9ED7F45BD7324039BCE016CB6FB84CC"
+   }
+  ],
+  "launch": [
+   {
+    "kind": "sha256",
+    "about": "T1''s DataPC_patch_01, as layer 4 built it on T1_modded_repacked's forge",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "expect": "8864A18F1F08454AFCE2FEDA8D92A2D9315B57A25B84995DB08B204EC201D59D"
+   },
+   {
+    "kind": "sha256",
+    "about": "T1''s Bootstrap patch, built from vanilla with T1's pins",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "expect": "B2D140B12CB2DDA5C9E89F94E5796B4C850C5B3704821EE43ACCF064235CEC8E"
+   }
+  ],
+  "end": [
+   {
+    "kind": "sha256",
+    "about": "the modded profile's DataPC_patch_01 again",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_patch_01.forge",
+    "expect": "D4AB3374C5412035E0FEDBC02FCBE3E374CD92C6B999CF44A404019DAC411CB9"
+   },
+   {
+    "kind": "sha256",
+    "about": "the Bootstrap patch again",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+    "expect": "FDC8EF0177AD7AFA678E27C355848AD5D9ED7F45BD7324039BCE016CB6FB84CC"
+   }
+  ]
+ }
+}

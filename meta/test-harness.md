@@ -1258,6 +1258,9 @@ The pin was first `3abfccf`, then `7ad4203` (the done run), then `73760a8` (the 
 - `grb_drive.py` and `grb_drive_pad.py`;
 - `paths/launch-to-world-pad.json`, `paths/grb-launch-screens.json` and `paths/connect-screens.json`.
 
+Since 2026-12-06 every pinned spec pins layer 2 at `f703a17`, on main since `7c36f86` (§11.6).
+Later that day `grb_drive.py` moved to `afffbf9`, which is not on main yet (§11.7).
+
 > **Verified (2026-12-04, offline):**
 > - **The orchestrator's selftest: 446 checks on fake tools, all passing** (410 before the second
 >   reader's review; its seven new scenarios are in the research log). Ten of the first scenarios
@@ -1331,7 +1334,8 @@ its second reader, with the never-stick checks 56/56 live). The specs are `s1a-b
 
 - **No drive, no cues, no camera cross-check:** the camera isn't behind her.
 - **The path's time:** by `grb_drive`'s own formula its budget is 1,818 s worst case (1,071 s of
-  steps, 747 s of room for gaps in the maintainer's input). So `--deadline-s 1200` sits under a
+  steps, 747 s of room for gaps in the maintainer's input), at `d865acf`. At `f703a17` it is 3,020 s,
+  with the ready waits from behind counted (§11.6). So `--deadline-s 1200` sits under a
   1,260 s bound: twenty minutes to reach the world, then it stops itself with its JSON.
 - **A touch mid-blip:** it is swallowed, the blip aborts, and it is retried at the next gap, up to 5
   times; after that the path stops `did_not_arrive`.
@@ -1494,6 +1498,9 @@ one-call T1 probe.
   from layer 3, such as "a framed, identical copy of reference *k*". It is proposed, not built.
 
 **It runs when layer 2 is at `d865acf`.** Like S1a-pad on this branch, it pins layer 2 at `d865acf`.
+(Superseded: layer 2 is on main at `f703a17`, and every spec pins that since 2026-12-06, §11.6.)
+(T1′, layer 3's test that discriminates, is §11.7: `t1prime-pad` and `t1prime-bg`. T1 as staged
+can't free the hem, inferred.)
 Main still has `87629c9`, so a run from main refuses on two pins until layer 2's branch is merged.
 A `t1-bg` spec follows the background route once that route is merged. It would keep the probe's
 reads and lose `kilt-motion`.
@@ -1600,3 +1607,208 @@ for mods-restore's branch, coordinated through the hub.
 > - Under heavy load (GRB running, 253 s) `pad-launch-hang` failed once and then passed twice. It is
 >   timing-sensitive, and is noted as a follow-up.
 > - `plan` reports the hold for all ten shipped specs. The only other problem is R2's missing put-in.
+
+### 11.6 Layer 2 re-pinned at `f703a17` (2026-12-06)
+
+(Superseded for `grb_drive.py` the same day by `afffbf9`, §11.7. The rest of this section holds.)
+
+**What changed.** Main `7c36f86` merged layer 2's background route through `f703a17`, plus its modded
+first look (`36b83e9`, notes only). Every spec still pinned `d865acf`, and SylG5's
+`vanilla-pad.sylg5` pinned `87629c9`. So `plan` refused on main: `grb_drive.py` and both paths no
+longer matched. All eleven pinned specs now pin `f703a17`:
+
+| File | At `f703a17` (the same on main `7c36f86`) |
+| --- | --- |
+| `tools/grb_drive.py` | `305EF7DB…8039` |
+| `tools/paths/launch-to-world-pad.json` | `913768DB…DFB7` |
+| `tools/paths/launch-to-world-bg.json` | `518E997B…670C` |
+| `grb_drive_pad.py`, `grb-launch-screens.json`, `connect-screens.json` | unchanged |
+
+**What's new in layer 2 since `d865acf`.** Each pin's `of` lists it:
+- **The spinner gate** (`45ee8a4`). The character click waits, with looks only, until character
+  select is loaded: no spinner ring, and the operator model up. Before, it waited for the card's
+  popup.
+- **The zero-move guard exception** (`87a5b64`, reviewed in `08fae9b`). An unmarked mouse move that
+  moves nothing, at our own point and at the real cursor, within 5 s of our own move, is logged in
+  `ignored_warps` instead of tripping as a hand. At most 20 in a run; off between blips.
+- **The keeper fixes** (`2d0b0d5`, reviewed in `7da85da`). The focus keepers send back every launch
+  window that takes the front by itself, follow the maintainer's window from the start, and back off.
+- **The two-click character step** (`6a61aa2`). A click loads only with the card's popup open, and
+  otherwise opens it, so there are two clicks. A gate that finds connecting or loading presses nothing
+  and counts it as arrival.
+- **The fast in-blip gate** (`f703a17`). Inside a blip, classify runs at half scale, and frames are
+  written after the blip.
+
+**What the specs' notes now say.**
+- **The pad path's own budget** is 1,311 s worst case: 1,071 s of steps, the 60 s grace, and 180 s of
+  ready waits at character select. `--deadline-s 600` is unchanged.
+- **The background path's** is 3,020 s: 1,053 s of steps, the 60 s grace, 900 s of ready waits from
+  behind, and 1,007 s of room for gaps.
+  - `--deadline-s 1200` is unchanged, under its 1,260 s bound.
+  - How long character select takes to load behind is open: not within ~80 s of blips at
+    `d865acf`, but within ~16 min in probe B. So a stop with `did_not_arrive` inside the twenty
+    minutes is possible. The deadline stays until a live background run says more.
+- **The background `await-game` note** describes the fixed keepers.
+- **Not yet seen live,** marked in every pin:
+  - this pad path end to end at `f703a17`, so the two-click step;
+  - the blips W3, W4 and W6, the ready waits from behind, and the two clicks in one blip;
+  - the modded install's title and character select, and `charsel_busy` on the modded operator.
+    Layer 2's re-armed watch is collecting them.
+
+  Since `d865acf`, only a scratch probe on `08fae9b` has run live, with GRB held in front: the
+  spinner gate on a loaded screen (13:51), and two clicks in one hold (13:58).
+
+**T1's specs.**
+- **Layer 3's amended outcome table** (`meta/notes-harness-memory.md`, 2026-12-06) is in both verdict
+  notes: O1, O2, O4B, O3, O3C, O4, the jitter row and O5. Each gives its band pattern and what the
+  verdict line reads.
+  - The verdict line reads only the hem ratio.
+  - The slots bands tell O3 from O3C and O4B.
+  - The asset block still decides O5.
+- **The open polarity call** opens both specs' notes. The maintainer hasn't decided whether to settle
+  kind 0's polarity first or run T1 as staged. The two ways to settle it are an ATK 1.3.7 decompile
+  (which needs their download yes) or R3.
+  - It is a flag, not enforced: T1 and its hooks are unchanged, and `plan` is clean for both specs.
+- **On `t1-bg`,** nothing swings the hem, so a freed band may show less standing still (inferred).
+  O1 against the rest is what that route tells surely.
+
+**The rest of the specs.**
+- The lane 2B and lane 4 notes now name `f703a17` for the background route.
+- Their hooks stay held, and so do lane 2A's S1 and the vanilla calibrations. `vanilla-pad` and
+  `vanilla-bg` start from vanilla.
+- SylG5's `vanilla-pad.sylg5` takes `vanilla-pad`'s pins, as its own about asks ("a change to any of
+  them belongs in both files").
+
+**Open: no modded calibration spec.** On this install the vanilla calibrations stay held. A modded
+twin would be `vanilla-pad`'s route with nothing put in, and start and end on `D4AB3374…`. It would
+give a baseline reading on the modded install before T1. T1's band comparisons use vanilla W5. The
+kilt's cloth is the base forge's in both profiles, since the modded patch_01 carries no kilt cloth.
+Not built; the hub's call.
+
+> **Verified (2026-12-06, offline):**
+> - **`plan` on every run spec,** from this branch at main `7c36f86`:
+>   - all eleven pinned specs match their pins, 5 of 5;
+>   - `t1-pad`, `t1-bg` and `vanilla-pad.sylg5` report no problems;
+>   - the rest report only their held hooks file, and R2 also its missing put-in.
+> - **The pins' hashes** are taken from `git show f703a17:<file>`, CRLF read as LF. They equal the
+>   working tree at `7c36f86` and the prefixes the hub reported.
+> - **The orchestrator's selftest:** 508 checks, all passing. Two are new:
+>   - every shipped spec on a route pins the same layer-2 files, and each route pins its own path;
+>   - both T1 verdict notes carry the amended table.
+>
+>   A mutation of each fails exactly its own check: SylG5's old `grb_drive.py` pin put back, and O4B
+>   dropped from `t1-bg`.
+>
+> **Not run:** anything live. The maintainer was playing GRB, with layer 2's read-only watch riding
+> along.
+
+### 11.7 T1′ wired, and `grb_drive.py` re-pinned at `afffbf9` (2026-12-06)
+
+**The re-pin.**
+- **What changed:** layer 2's `afffbf9` is on `claude/harness-drive-day`, one commit past main's
+  `f703a17`. It fixes the spinner gate's model cue:
+  - "lit" is now luma > 12, with a floor of 0.10;
+  - it was luma > 40 with a floor of 0.30;
+  - the modded operator's black mask and dark top read 0.25–0.31 under the old cue, so a loaded
+    character select read busy.
+- **What it moves among the pinned files:** only `grb_drive.py`, from `305EF7DB…8039` to
+  `467AE0B6…3515`. Both paths are unchanged (pad `913768DB…`, background `518E997B…`), checked
+  against `git show afffbf9`. `grb_drive`'s budget formula is unchanged, so the path notes' budgets
+  stand (1,311 s pad, 3,020 s background).
+- **Where it applies:** all eleven pinned specs and the two new ones pin `afffbf9`. Main doesn't have
+  it yet. On any branch without it, `plan` lists `grb_drive.py`, and a run refuses until layer 2's
+  branch is merged.
+- **What each pin's `of` now says:**
+  - **Seen, read-only:** layer 2's watcher rode the maintainer's own launch of the modded install
+    (2026-12-06) and sent nothing.
+    - The modded title, connecting, loading, character select and world classify as on vanilla, at
+      both scales.
+    - ReShade 6.6.2 is on that install.
+    - The fixed cue reads that launch's busy and loaded frames right, offline.
+  - **Not yet seen live:**
+    - this pad path end to end, with its two-click step and the spinner gate passing the modded
+      operator in a drive;
+    - the blips W3, W4 and W6.
+
+**T1′, the test that discriminates.**
+- **The spec is layer 3's** (`22355ef`, `claude/memprobe-atk137-473e1e`). ATK 1.3.7's builder, decompiled
+  with the maintainer's yes, puts MaxDistance in §4365 buffer 4. The female kilt's cap is about 2 cm,
+  the tightest of 108 bodies.
+- **T1′ is S1's +10**, plus the female kilt's LOD0 and LOD1:
+  - MaxDistance: 0 for the top 20% of rest height, then linear to 0.5 m at 80% depth;
+  - kind 0, the gravity factor: 1.0 wherever MaxDistance is above 0.
+- **The build is layer 4's** (`71b8fa8`, `claude/harness-repack-74d200`, stage
+  `lane2a-t1prime-modded.stage.json`), in `D:\GRB_Backups\2026-11-30_lane2a\T1prime_modded_repacked\`:
+
+  | Forge | Size | SHA-256 |
+  | --- | ---: | --- |
+  | `DataPC_patch_01` | 1,403,060,224 | `8864A18F…D59D` |
+  | `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` | 44,105,728 | `B2D140B1…EC8E` |
+
+  Its `DataPC_patch_01` is built on `T1_modded_repacked`'s forge. Against T1's forge, only the female
+  kilt differs.
+
+**What was added.**
+- **`T1prime_modded_repacked\README.md`.** There was no README there, so the harness wrote one,
+  modelled on T1's (§11.5). It has three sections: `Variables`, `Put T1prime in` and `Take T1prime out`.
+  - Forges only: each copy goes to a `.harness-partial`, is hashed, then renamed over the live
+    forge.
+  - The take-out is T1's, word for word: it copies the modded profile back from `D:\GRB_Profiles\modded\`.
+- **`lane2a-t1prime.hooks.json`:**
+  - its start and end checks are `lane2a-t1`'s (the modded profile), so each refuses while the
+    other's test is in;
+  - launch is T1′'s two hashes;
+  - the put-in is pinned at `E315E28D…3EDE`, after reading the extracted script, and the take-out at
+    `8BCFFB69…CDE3`.
+- **`t1prime-pad` and `t1prime-bg`** are `t1-pad` and `t1-bg` with the new hooks and T1′ in the
+  probe: `--cloth T1′F --slots --asset-cloth T1′F --asset-cloth T1F`.
+  - **Why T1 is the second reference:** the base `DataPC_patch_01` held T1's kilt before T1′ was
+    swapped in. A copy identical to T1 says T1's kilt loaded.
+  - **The asset block's expected counts**, from the reference files with the probe's own `AssetRef`:
+    - a T1′ copy differs from T1 by 1,530 bytes over the two packages (1,131 in LOD0, 399 in LOD1);
+    - against S1 it differs by 784 (621 and 163), layer 4's and layer 3's count.
+  - **The route, the drive, the probe's flags and bound, and the verdict rules** are T1's (≤ 0.3
+    rides-up, ≥ 0.6 hangs-normally).
+  - **The verdict notes** carry layer 3's T1′ table: O1′, O2′, O3′, a blow-up row and O5. A T1′
+    reading counts only with a framed copy identical to T1′.
+  - **On `t1prime-bg`** (inferred): standing still, +10 still acts on the free particles, so O1′
+    needs no motion. A free hem under O2′ may hang near its rest and look like O3′; `t1prime-pad`
+    separates them.
+- **T1's specs.** The polarity flag that opened their notes is marked superseded in part: the
+  ATK 1.3.7 decompile settled it. T1 as staged leaves MaxDistance alone and can't free the hem
+  (inferred). T1 stays staged, with its amended table kept, and whether it runs is the maintainer's
+  call.
+
+> **Verified (2026-12-06, offline):**
+> - **Hashes:**
+>   - `grb_drive.py` at `afffbf9` is `467AE0B6…3515`, the hub's;
+>   - the other five pinned files equal main's;
+>   - T1′'s two forges hash as `SHA256SUMS.txt` and the hub say;
+>   - T1′'s female kilt is `C681F104…`, and its Bootstrap copy's packages equal the DataPC copy's.
+> - **`plan`, two ways:**
+>   - **From this branch alone,** every pinned spec matches 4 of 5, with `grb_drive.py` the miss.
+>     `t1prime-pad` and `t1prime-bg` report nothing else: both hook pins match.
+>   - **In a throwaway preview worktree:** `5bd4921` with `claude/harness-drive-day`,
+>     `claude/harness-repack-74d200` and `claude/memprobe-atk137-473e1e` merged, plus this change.
+>     Only the research log conflicted, and no file under `tools/` did.
+>     - All 13 pinned specs match 5 of 5.
+>     - `t1prime-pad`, `t1prime-bg`, `t1-pad`, `t1-bg` and `vanilla-pad.sylg5` are ready, with no
+>       problems.
+>     - The rest report only their held hooks, and R2 also its missing put-in.
+>     - The preview worktree was removed.
+> - **The orchestrator's selftest:** 514 checks, all passing, on this branch and in the preview.
+>   Three checks are new:
+>   - T1′'s specs against T1's;
+>   - T1′'s outcome table and expected counts in both verdict notes;
+>   - `lane2a-t1prime` against `lane2a-t1`.
+>
+>   The new specs add three more checks: two loads and a ready wait. A mutation of each new check
+>   fails exactly that check: S1 as the second reference, O3′ dropped, and a vanilla start hash.
+>
+> **Not run:** anything live. Nothing was written to the install.
+
+**Open.**
+- Whether T1 still runs before T1′, or T1′ replaces it, is the maintainer's call.
+- Layer 3's T1′ on vanilla's −10, which would split O2′'s two readings, is not built.
+- The merge batch comes after this report, on the maintainer's word: `claude/harness-drive-day`,
+  `claude/harness-repack-74d200`, `claude/memprobe-atk137-473e1e` and this branch.

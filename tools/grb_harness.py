@@ -2920,6 +2920,73 @@ def selftest():
                and "ASSET" in (tb["verdict"].get("note") or ""),
                "t1-bg.run.json: s1a-bg's background route and verdict, T1's hooks and t1-pad's probe (alone, no "
                "ready file, bound 240 s); the verdict note says the asset block proves T1 loaded")
+            ok(all(all(k in (s_["verdict"].get("note") or "") for k in ("O1", "O2", "O3", "O3C", "O4B", "JITTER", "O5"))
+                   for s_ in (tb, tp)),
+               "t1-pad and t1-bg carry layer 3's outcome table as amended for polarity (2026-12-06): O1, O2, O3, "
+               "O3C, O4B, the jitter row and O5 in each verdict note")
+        # one layer-2 pin per route (2026-12-06): every pad spec pins the same files, every background spec the
+        # same files, so a re-pin can't leave one behind (SylG5's copy sat at 87629c9 when the rest moved on)
+        by_route = {}
+        for f in shipped:
+            sp_ = load_spec(os.path.join(hdir, f))[0]
+            if sp_["pins"] and sp_["to_world"]:
+                rt = "bg" if "--background" in sp_["to_world"]["path"]["args"] else "pad"
+                by_route.setdefault(rt, {}).setdefault(json.dumps(sp_["pins"]["files"], sort_keys=True), []).append(f)
+        ok(all(len(v) == 1 for v in by_route.values())
+           and all(("tools/paths/launch-to-world-bg.json" in json.loads(next(iter(v)))) == (rt == "bg")
+                   for rt, v in by_route.items()),
+           f"every shipped spec on a route pins the same layer-2 files ({', '.join(f'{rt}: {sum(len(x) for x in v.values())} specs' for rt, v in sorted(by_route.items()))}), "
+           f"and each route pins its own path")
+        # T1' (2026-12-06): layer 3's test that discriminates (22355ef), built by layer 4 (71b8fa8). t1-pad / t1-bg
+        # with T1''s hooks and T1' in the probe's references; everything else is T1's
+        t1p_files = ("t1prime-pad.run.json", "t1prime-bg.run.json", "t1-pad.run.json", "t1-bg.run.json")
+        if all(f in shipped for f in t1p_files):
+            pp_, pb_, tp_, tb_ = (load_spec(os.path.join(hdir, f))[0] for f in t1p_files)
+
+            def refs_of(sp_):
+                a_ = sp_["in_world"]["probe"]["args"]
+                return a_[a_.index("--cloth") + 1], [a_[k + 1] for k, x in enumerate(a_) if x == "--asset-cloth"]
+
+            def flags_of(sp_):
+                pr_ = sp_["in_world"]["probe"]
+                return ([x for x in pr_["args"] if not x.lower().endswith(".data")],
+                        {k: v for k, v in pr_.items() if k not in ("args", "note")})
+
+            c_, ac_ = refs_of(pp_)
+            ok(all(os.path.basename(s_["hooks"]) == "lane2a-t1prime.hooks.json" for s_ in (pp_, pb_))
+               and all(a[k] == b[k] for a, b in ((pp_, tp_), (pb_, tb_)) for k in ("to_world", "pins", "end", "steam_input"))
+               and {r: pp_["in_world"][r] for r in ("prepare", "drive")} == {r: tp_["in_world"][r] for r in ("prepare", "drive")}
+               and pb_["in_world"]["prepare"] == tb_["in_world"]["prepare"] and "drive" not in pb_["in_world"]
+               and all({k: v for k, v in a["verdict"].items() if k != "note"}
+                       == {k: v for k, v in b["verdict"].items() if k != "note"} for a, b in ((pp_, tp_), (pb_, tb_)))
+               and flags_of(pp_) == flags_of(tp_) and flags_of(pb_) == flags_of(tb_)
+               and pb_["in_world"]["probe"]["args"] == pp_["in_world"]["probe"]["args"]
+               and c_.lower().endswith("\\t1prime\\datapc_patch_01\\1_-_cloth_ftp_kilt.data")
+               and ac_ == [c_, refs_of(tp_)[0]],
+               "t1prime-pad / t1prime-bg: t1-pad / t1-bg with lane2a-t1prime's hooks and T1' in the probe (--cloth "
+               "T1'F, --asset-cloth T1'F then T1F); route, pins, prepare, drive, end, the probe's flags and bound, and "
+               "the verdict rules unchanged")
+            ok(all(all(k in (s_["verdict"].get("note") or "") for k in ("O1'", "O2'", "O3'", "BLOW-UP", "O5", "ASSET",
+                                                                         "1,530", "784"))
+                   for s_ in (pp_, pb_)),
+               "t1prime-pad and t1prime-bg carry layer 3's T1' outcome table (22355ef): O1', O2', O3', the blow-up row "
+               "and O5, with the asset block's expected counts against T1 (1,530) and S1 (784)")
+        t1ph, t1h_ = hooks_of("lane2a-t1prime.hooks.json"), hooks_of("lane2a-t1.hooks.json")
+        if t1ph and t1h_:
+            hp_ = t1ph["hooks"]
+            q1, q2 = "\\datapc_patch_01.forge", "\\datapc_tgt_worldmap_bootstrap_split_patch_01.forge"
+            ok(not t1ph.get("hold") and set(hp_) == {"putin", "takeout"}
+               and hp_["putin"]["runbook"] == hp_["takeout"]["runbook"]
+               and hp_["putin"]["runbook"].lower().endswith("\\t1prime_modded_repacked\\readme.md")
+               and all(h_["prelude"] == t1h_["hooks"][k]["prelude"] for k, h_ in hp_.items())
+               and t1ph["checks"]["start"] == t1h_["checks"]["start"] and t1ph["checks"]["end"] == t1h_["checks"]["end"]
+               and all(c["kind"] == "sha256" for c in t1ph["checks"]["launch"])
+               and all(len(sha_on(t1ph, "launch", q)) == 1
+                       and not (sha_on(t1ph, "launch", q) & (sha_on(t1h_, "launch", q) | sha_on(t1h_, "start", q)))
+                       for q in (q1, q2)),
+               "lane2a-t1prime: lane2a-t1's start and end checks (the modded profile, so each refuses while the other's "
+               "test is in), T1prime_modded_repacked's README blocks with its own Variables prelude, and launch hashes "
+               "that are neither T1's nor the modded profile's")
         # the copy-in put-ins from layer 4's <step>_repacked folders: their variables come from the runbook
         # in the repo, and check launch pins the exact forge the block copies in
         for hf, fx in (("lane2b-hill.hooks.json", "\\datapc_resources_patch_01.forge"),
