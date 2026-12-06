@@ -897,6 +897,11 @@ ATK unpack, `Extracted\DataPC.forge\` (SylDesk). File reads only; GRB was not to
 >   1.008 / 1.016 in copy 1 (copy 2: 0.02).
 > - T1 changes neither +26 nor +35.
 >
+> - **The corpus is vanilla.** 59 containers date from the unpack (2026-07-02). The two kilt
+>   containers date from 2026-07-03 03:12, July's restore, and are byte-identical (SHA-256) to the
+>   staged vanilla kilt in `D:\GRB_Backups\2026-11-30_lane2a\source\DataPC.forge\`. The modded
+>   profile (2026-12-05) didn't touch this folder.
+>
 > **Not done:** the 192 B SoftBodySettings diff. It needs the resource located in each container.
 
 **What the census says about polarity** (inferred):
