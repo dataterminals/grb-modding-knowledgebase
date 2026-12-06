@@ -9755,6 +9755,30 @@ cloth bodies in the base forge's ATK unpack:
 - **Settle polarity first:** decompile ATK 1.3.7 (needs the maintainer's yes), or R3 (a male
   operator, read-only). A T1-B (kind 0 1.0 → 0.05, kind 2 as authored) is offered, not built.
 
+**ATK 1.3.7 read; MaxDistance found in §4365 (offline, same day).** ATK 1.3.7 was decompiled with
+the maintainer's yes; I read its builder.
+- **VERIFIED (code):**
+  - MaxDistance and BackStop are §4365 buffers 4 and 3, not per-vertex kinds.
+  - The per-vertex channels are `{gravity factor, –, skin-width scale, –, –, –}`.
+  - §4364 holds the sizes, in 16 B units; §4366 the `(Scale, Offset, Magic)` triples.
+- **VERIFIED (bytes):**
+  - The six-buffer layout fits all 108 bodies.
+  - The w-flagged attachment rows read MaxDistance 0 in 101 of 101, so 0 = pinned.
+  - Female kilt LOD0's largest MaxDistance is **0.032 m**, the smallest of 108 bodies (the median
+    is 0.30 m). The hem band reads 20.4 mm.
+  - W5's live per-particle residual matches it: **Spearman 0.989, median difference +0.02 mm**.
+    The particles sit at their caps.
+- **INFERRED:**
+  - Kind 0 is the gravity factor. It's 0 on all female LOD0 particles and on the male kilt's free
+    hem, so S1's +10 acts on nothing.
+  - Kind 2 is a skin-width scale.
+- **Re-ranked:**
+  1. MaxDistance caps the hem at about 2 cm (verified);
+  2. no gravity factor (inferred).
+- **Consequence for T1 as staged:** it can't free the hem; MaxDistance is untouched.
+- **T1′ is specified:** S1, plus buffer 4 at 0 (top 20%) → 0.5 m, plus kind 0 at 1.0 where free.
+  784 bytes, checked in a dry run in memory. Not built; layer 4 builds on the maintainer's go.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
