@@ -1,0 +1,46 @@
+{
+ "schema": "stage_repack/2",
+ "about": "Lane 2A's T1' (layer 3's spec, meta/notes-harness-memory.md 'T1', the test that discriminates') on the MODDED baseline. T1' is S1 plus the female kilt's MaxDistance (section 4365 buffer 4: 0 for the top 20% of rest height, linear to 0.5 m at 80% depth) and kind 0 (the gravity factor: 1.0 wherever MaxDistance is above 0) in LOD0 and LOD1; its .data files are T1prime\\ (built by T1prime\\build_t1prime.py, checked against the spec there). The male cloth and both PrefetchInfo tables are T1's. DataPC_patch_01's base is T1_modded_repacked's forge (lane2a-modded.stage.json: the modded profile's forge plus T1), so the step only swaps the female kilt; nothing here reads the install or D:\\GRB_Profiles\\modded\\. Bootstrap is vanilla in both profiles and is built exactly as T1's Bootstrap is (lane2a.stage.json's pins). Paths are SylDesk's; relative ones are in the lane folder.",
+ "machine": "SylDesk",
+ "lane": "D:\\GRB_Backups\\2026-11-30_lane2a",
+ "forges": [
+  {"label": "DataPC_patch_01",
+   "about": "T1_modded_repacked's DataPC_patch_01 (1,403,060,224 B, 2,486 entries): the modded profile's forge with T1's two kilt cloths and the rebuilt 145 table. By ID it is the hub's verified modded unpack folder (D:\\GRB_Profiles\\build\\patch01\\build\\) plus T1_modded_repacked\\DataPC_patch_01\\, checked 2026-12-05.",
+   "vanilla": {"path": "T1_modded_repacked\\DataPC_patch_01.forge",
+               "sha256": "7CC7C3BE7F2A04C001857DCA583CB2820A4E808EA4CD3B21DF34F29EC102E23C",
+               "forge": "DataPC_patch_01.forge"},
+   "umac_root": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge",
+   "timestamp": 1796342400,
+   "container": null},
+  {"label": "Bootstrap_Split_patch_01",
+   "about": "vanilla in both profiles (FDC8EF01...); built with T1's pins, so the result differs from T1_repacked's Bootstrap only by the female kilt",
+   "vanilla": {"path": "live_backup\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+               "sha256": "FDC8EF0177AD7AFA678E27C355848AD5D9ED7F45BD7324039BCE016CB6FB84CC",
+               "forge": "DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge"},
+   "umac_root": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+   "timestamp": 1796342400,
+   "ties_like": "S1_repacked\\DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge",
+   "ties_like_sha256": "EBAFF45EA4337259089FD14AD0D5B59BE8B3546C6982851281C2082AB2F47AB4",
+   "container": null}
+ ],
+ "steps": [
+  {"name": "T1prime_modded",
+   "about": "T1' on the modded DataPC_patch_01 and on Bootstrap. In DataPC_patch_01 only the female kilt changes (T1's male cloth and 145 table are already in the base, byte for byte the files T1' uses), so that label's put-in copy holds the female kilt only: a GUI put-in onto the hub's modded unpack folder lays T1_modded_repacked\\DataPC_patch_01\\ down first, then this one.",
+   "drop_ins": [
+    {"forge": "DataPC_patch_01", "into": "forge", "replace": true,
+     "target_glob": "*_-_Cloth_FTP_Kilt.data",
+     "copy_as": "1_-_Cloth_FTP_Kilt.data",
+     "source": "T1prime\\DataPC_patch_01\\1_-_Cloth_FTP_Kilt.data",
+     "sha256": "C681F104DBD694BEA5B0A17973FA64532E086A808E0B666DCCD50DD3E36638CF"},
+    {"forge": "Bootstrap_Split_patch_01", "into": "forge",
+     "source": "T1prime\\Bootstrap_Split_patch_01\\1_-_Cloth_0X193A6210EB9.data",
+     "sha256": "B744220AFD75979620897E11AB1749224A61ED6A8262C45605AF43B09DBA844B"},
+    {"forge": "Bootstrap_Split_patch_01", "into": "forge",
+     "source": "T1prime\\Bootstrap_Split_patch_01\\1_-_Cloth_FTP_Kilt.data",
+     "sha256": "5678EC7C9E49E1D07CFC1539614707C694B68ADC9738B5BE90AADFB8E82105B9"},
+    {"forge": "Bootstrap_Split_patch_01", "into": "forge", "replace": true,
+     "source": "prefetch\\Bootstrap_Split_patch_01\\114_-_PrefetchingFileInfos.PrefetchInfo",
+     "sha256": "02FA713AD5F4D655CD4A77FAC6B767A30D111D746A95F5DECFE8B331EC197B8D"}
+   ]}
+ ]
+}

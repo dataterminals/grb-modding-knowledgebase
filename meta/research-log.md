@@ -11964,3 +11964,50 @@ per-game file lists, reference maps) and a GitHub wiki.
   and +26 as a gravity scale, and raises kind 2 as a possible pin weight. T1's table now reads
   each pattern three ways, with a jitter row. `docs/11` is updated to match.
 - A 1.3.7 download and decompile waits for the maintainer's word.
+
+---
+
+## Entry — 2026-12-06 — T1′ built headlessly on the modded baseline (layer 4)
+
+**Trigger:** the hub, relaying the maintainer's "build T1′". The spec is layer 3's
+(`meta/notes-harness-memory.md`, "T1′, the test that discriminates", commit `22355ef` on
+`claude/memprobe-atk137-473e1e`). Offline: GRB closed, nothing read from the install or from
+`D:\GRB_Profiles\modded\`, no ATK GUI.
+
+### VERIFIED (offline, SylDesk)
+- **The T1′ `.data` files** (`D:\GRB_Backups\2026-11-30_lane2a\T1prime\`) are S1's female kilt
+  with the spec applied to LOD0 and LOD1, in both forges' copies.
+  - **784 payload bytes differ from S1 in each copy**, all inside the six spec regions (§4365
+    buffer 4, §4366 entry 4, §4531 ch 0, §4445 #0, §4532 entry 0, §4444 #0). Layer 3's dry run in
+    memory gave the same count.
+  - **Decoded back through motioncloth's section walk** (not the offsets that wrote it):
+    - MaxDistance: each byte the spec's, monotone from waist to hem, 0.5 m at the hem;
+    - 80 of 262 and 42 of 120 particles at byte 0: the top 20% (78 and 41), plus the few just
+      below it that round to 0;
+    - kind 0: only 0 or 1.0, and 0 exactly where MaxDistance is 0;
+    - kind 2, §4357, §4398, the stretching data and every other section are S1's bytes;
+    - gravity sign bytes `41` ×4 per LOD.
+  - The packed payload equals the edited one. The packages are identical across the two forges.
+  - Female `.data`: `C681F104…38CF` (DataPC copy) and `5678EC7C…05B9` (Bootstrap copy). The male
+    cloth is S1's file.
+- **`T1prime_modded_repacked\`** (`tools/harness/lane2a-t1prime-modded.stage.json`, 24 s):
+  - `DataPC_patch_01.forge`: 1,403,060,224 B, `8864A18F1F08454AFCE2FEDA8D92A2D9315B57A25B84995DB08B204EC201D59D`;
+  - `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge`: 44,105,728 B,
+    `B2D140B12CB2DDA5C9E89F94E5796B4C850C5B3704821EE43ACCF064235CEC8E`.
+
+  The checks:
+  - both forges are IN SYNC;
+  - **by ID, the hub's verified modded folder with both put-ins laid over it equals the DataPC
+    forge**, 2,486 of 2,486 entries;
+  - against T1 (`T1_modded`'s DataPC, `T1_repacked`'s Bootstrap), only `Cloth_FTP_Kilt`'s content
+    differs, with the same IDs, order and names;
+  - the 145 tables equal T1's, both kilt records `[040000]` included.
+
+### Decided
+- **DataPC's base is `T1_modded_repacked`'s forge**, because the modded profile was off limits.
+  It holds the modded forge plus T1, and T1's male cloth and 145 table are byte for byte T1′'s. So
+  the step swaps only the female kilt, and the `DataPC_patch_01\` put-in copy holds that file
+  alone. Bootstrap is built from vanilla with T1's pins.
+
+### Not checked
+- Anything in game. The run waits for the integrator's t1prime spec and the maintainer's go.
