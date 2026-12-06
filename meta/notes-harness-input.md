@@ -2090,6 +2090,620 @@ popup). At its second the popup shows and the click loads. That's two runs alike
 **Next for the click:** after the wiggle, wait for `charselect_hover` (the popup) before the button goes
 down, instead of a fixed wait.
 
+**Built (offline, 2026-12-04, after window W; the hub's go, D1 yes, D2/D3 as designed).** Nothing here
+has run live yet.
+- **Swallow mode in the guard** (`Guard.swallow`/`unswallow`/`swallowing`, `SWALLOW_MAX_S` = 3 s).
+  - While it's on, the hooks hold back (return 1, so the event reaches no window): every real key-down,
+    mouse button-down, wheel and mouse move, and everything injected by anyone else.
+  - Each held-back event trips the guard, a single move included.
+  - Ups always pass, so no key or button is left stuck down anywhere.
+  - Our own marked events pass.
+  - The deadline is read inside the hook on every event, so nothing outside the hook can stretch it.
+- **`Keys.blip(press)`**: the nine steps of the design.
+  - It waits for a `BLIP_QUIET_S` = 2 s gap (the guard's `last_real` and `GetLastInputInfo`). If GRB is
+    already in front with nobody at the machine, it doesn't wait for GRB to go behind.
+  - It notes the front window and the pointer, turns swallow mode on and takes the focus (0.3 s).
+  - It settles `QUIET_S`, then calls `press()`, where every event passes `check()`: GRB in front, and
+    inside the swallow window (else `deadline_blip`).
+  - Then it lets go of everything, puts the pointer back (one marked absolute move), gives the front back,
+    and turns swallow mode off.
+  - A touch (`real_input`), a lost front (`focus_lost`), a toast under the click (`click_blocked`) or the
+    swallow window ending (`deadline_blip`) ends the blip as `blip_aborted`, with the trip.
+- **Background mode in `Keys`** (`background`): between blips `check_guard` forgives the maintainer's
+  input (it stops nothing), and `check()` **refuses any outgoing event** (kind `internal`). A wait
+  (`sleep`) is not an event and goes on.
+- **The focus keeper** (`_keep_focus`, its own thread every 50 ms, `keeper_start`).
+  - When GRB takes the front by itself, the front goes back to the maintainer's last window at once, at
+    most once a second.
+  - It stands back only after a real **click, Alt, Win or Tab** within the last second (`last_switch`).
+    Typing alone brings no window forward, so a GRB that pops up mid-sentence is sent back rather than
+    receiving the rest of the sentence.
+- **`await-game --background`**: the launch's windows (Connect's, GRB's splash and main window) each have
+  the front given back the first time they take it. A window brought forward again later is left alone.
+- **The path engine.**
+  - A step's `"focus": "blip"` runs its send inside a blip (in background mode). A `blip_aborted` is
+    tried again at the next gap, up to `BLIP_TRIES` = 5.
+  - **A step's `"press_on"`** makes its button presses wait for those screens: a frame still on the
+    step's screen but not ready is `not_ready`, nothing is pressed, and the send is tried again after
+    `ready_wait_s`, up to `ready_tries`. Past that, `did_not_arrive`.
+  - `run.json` carries each step's `not_ready`, `blip_aborted` and the `trips`.
+  - `path_check` refuses, in background mode, a sending step without `"focus": "blip"`.
+- **The paths.**
+  - `launch-to-world-pad.json` (the foreground route): the character step clicks only on the card's popup,
+    `press_on: ["charselect_hover"]`. The pointer and wiggle go again every 1.5 s, up to 15 times, so the
+    busy spinner no longer costs a wasted click. **Pinned file changed: re-pin.**
+  - **`launch-to-world-bg.json`** (new): the background route's path. `pass-title` is a blip (pad A). The
+    character step is a blip, sized to fit the 3 s swallow window (~2 s): the pointer, the wiggle, the
+    click on the popup, up to 20 not-ready tries 2 s apart.
+- **`run --background`**: for a path JSON. It arms the guard without taking focus, captures through
+  `printwindow`, plugs the pad, starts the keeper, and gives the step budget room for gaps.
+  `kilt-motion` is refused with it, since driving needs the front.
+- **`prepare --observe-only`** (implied by `--background`): the world, HUD and light read from GRB's own
+  frames, with nothing sent, no guard and no focus. Input, camera, stance and third person are flagged
+  (she has been seen spawning standing).
+
+> **Verified (offline):**
+> - **Selftest 41 passed, 1 skipped.** New:
+>   - a blip borrows the front (GRB in front, swallow on, `in_blip`) and gives it back;
+>   - a touch aborts it as `blip_aborted`, given back with swallow off;
+>   - outlasting the swallow window aborts it;
+>   - between blips an event is refused and a wait is not;
+>   - the launch keeper gives the front back once per new window;
+>   - `press_on` waits through two not-ready looks and presses once;
+>   - a path retries an aborted blip.
+> - **Record replay: 14 of 14** (`busy` one click, `pointer_ignored` no click, `bg_path` one click). **S1a's replay:** 7 of 7.
+
+**Written, not yet run: the hub's never-stick checks**, in the selftest's window round (`_never_stick`).
+With the tool's own test window in front, an unmarked F24 is held back while a guard swallows. It must
+reach the window again:
+- **kill:** after the swallowing child process is killed (`TerminateProcess`);
+- **stall:** while the child's hook stalls 1.5 s, past `LowLevelHooksTimeout`, so Windows lets it through
+  despite swallow mode;
+- **blip:** after an exception raised inside a blip.
+
+They need a real desktop: `--selftest` without `--no-window`, in a granted window, with the maintainer's
+keys held back for under 3 s each. Then W3, W4 and W6 live.
+
+**The second reader's review of `687b6c2`, and the fixes.**
+
+It confirmed that swallow mode can't stick:
+- the deadline is checked per event inside the hook;
+- process death removes the hooks;
+- a stalled hook times out and passes the event;
+- `unswallow` sits in the `finally`;
+- no injected down goes out between blips;
+- Delete is unreachable;
+- clicks can't land outside GRB.
+
+Four should-fix findings, all fixed:
+1. **The focus keeper fought the maintainer.** "Chosen" lasted only 1 s after a click or Alt/Tab/Win.
+   Releasing Alt late counted as nothing. Minimising their window brought GRB up, and the keeper then
+   restored the window they had just minimised. `_fg_mine` could be the taskbar or the Alt-Tab switcher.
+   - **Now:** a choice (a click, Alt or Win down **or up**, Tab down within 1 s before GRB came up) is
+     remembered until the front leaves GRB, and blips wait meanwhile.
+   - A minimised (or gone) window is never given the front back: GRB is left in front.
+   - Shell windows (`SHELL_CLASSES`) are never "theirs".
+2. **The give-back had no deadline or fallback.** A main thread late past 3 s would leave GRB holding the
+   keyboard after the swallow window ended. A refused `take_focus(prev)` went unnoticed.
+   - **Now:** a watchdog on the keeper thread (`_blip_watch`) halts the run (`blip_overrun`) and gives the
+     front back when a blip outlasts its swallow window.
+   - The give-back is checked (`_give_back`): refused, or `prev` minimised or gone, means GRB is pushed to
+     the bottom without activation (`SWP_NOACTIVATE`) and the run stops (`give_back_failed`).
+3. **A blip could start with a mouse button held** (a held button sends no events, so the gap passed
+   mid-drag). **Now** a blip needs every mouse button and modifier up (`GetAsyncKeyState`: L, R, M, X1,
+   X2, Shift, Ctrl, Alt, Win).
+4. **A held-back down's up still passed:** a lone left-up at the card, a lone Del-up, would reach GRB.
+   - **Now** (`Guard._hold`) the up of a down that swallow mode held back is held back too, even after
+     the window.
+   - A later down of the same key or button that passes clears the mark.
+   - It can't stick: the system never saw that down.
+
+The nits, also fixed:
+- the quiet gap is re-checked under the keeper's lock before the blip starts;
+- `path_check(background=True)` refuses a popup dismissed by a press;
+- the never-stick blip case leaves the pointer alone;
+- each step attempt has its own `not_ready` and blip budget (the tally keeps the totals).
+
+> **Verified (offline):**
+> - **Selftest 44 passed, 1 skipped**, new:
+>   - the up of a held-back down held back, unrelated ups passing, the mark cleared;
+>   - the keeper's memory of a choice, the self-raised GRB sent back, the taskbar never adopted, a
+>     minimised window never restored;
+>   - the watchdog's halt and give-back; a refused give-back pushing GRB behind; a held button blocking a
+>     blip;
+>   - a popup with a press refused in background mode.
+> - Record replay: 14 of 14. S1a's replay: 7 of 7.
+
+**The reader's re-check of `d034f01`.** All four defects were fixed in substance, and the nits too. Two
+fixes had brought new problems; those, one hardening and the small items are now fixed as well:
+- **A, "chosen" was too sticky.** Any click anywhere, any Tab, or Alt/Win (AltGr typing included) within
+  1 s counted. GRB grabbing the front right after a click in the maintainer's editor would have kept the
+  keyboard, and blips would have waited forever.
+  - **Now a choice is only one of three things:**
+    - a click that **landed on GRB**, or on the taskbar (its button);
+    - **Alt+Tab** (Tab down with Alt held);
+    - the front coming **from a shell window** (the taskbar, the Alt-Tab switcher, task view).
+  - Where a click landed is read by `_top_at`: a z-order walk over window rects, which sends no
+    `WM_NCHITTEST` (so a hung window can't block it), within 50 ms of the click.
+  - AltGr typing is no choice.
+- **B, pushing GRB to the bottom left it active,** with the keyboard; and `SetWindowPos` on a hung GRB
+  could block while holding the keeper's lock.
+  - **Now a refused give-back minimises GRB** (`ShowWindowAsync`, `SW_MINIMIZE`: never blocks), so the
+    next window takes the keyboard, and the run stops.
+  - The keeper decides under its lock and makes every call into another thread's window outside it. A
+    blip's give-back also runs outside the lock.
+- **C, hardening: sticking is now impossible.** `_hold` never holds back an up the system has down
+  (`GetAsyncKeyState`): a down a re-hooked guard missed still gets its up.
+- **The watchdog** gives the front back at most once a second, so a deliberate click on GRB isn't yanked
+  back every 50 ms while the main thread is stuck.
+- **No front window at a blip's start** (`prev` 0): GRB is minimised on give-back.
+- **A `blip_overrun` halts the run**, it doesn't retry. That's on purpose: a main thread that late is a
+  problem to look at, not to repeat.
+
+> **Verified (offline):** selftest 44 passed, 1 skipped. The keeper's check now covers:
+> - a click in their own window, then GRB coming up by itself, sends GRB back;
+> - a click on GRB, Alt+Tab, and the switcher in front are each a choice, remembered until they leave;
+> - the taskbar is never "theirs";
+> - a minimised window is never restored;
+> - the watchdog gives back once within the second and halts;
+> - a refused give-back, or none to give to, minimises GRB;
+> - a held button blocks a blip;
+> - an up the system has down passes.
+> - Replays: record 14 of 14, S1a 7 of 7.
+
+**The reader's last look at `6949180`: "Safe for the never-stick live window: yes."** A, B and C are fixed,
+nothing new is safety-critical, and swallowing can't stick. One should-fix and three nits, all taken:
+- **A choice now needs a window picker** (`PICKER_CLASSES`: taskbar buttons, Alt-Tab, task view;
+  `_is_picker`). The came-from-shell rule and the click rule count only those. The desktop
+  (`Progman`, `WorkerW`) and Start/Search (`Windows.UI.Core.CoreWindow`) are shell but no picker, so a
+  desktop click, Win+D or an open Start, followed by GRB raising itself, sends GRB back. That keeps the
+  maintainer's Start-search typing out of GRB. `_is_shell` still keeps them all out of `_fg_mine`.
+- **No window in front at a blip's start:** GRB is minimised and the run halts cleanly, rather than
+  failing later on black frames.
+- **`_top_at`** reads the visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), not `GetWindowRect`'s invisible
+  ~7 px border.
+- **`_sys_down`** maps the hook's left and right buttons to the physical ones when the buttons are swapped
+  (`SM_SWAPBUTTON`).
+
+> **Verified (offline):** selftest 44 passed, 1 skipped. The keeper's check now tests each rule on its own:
+> the switcher as a picker, Alt+Tab, and the desktop then a GRB self-raise sent back. With no window to give
+> back to, GRB is minimised and the run halted. The replays don't touch the keeper and weren't re-run.
+
+**The never-stick window (live, 2026-12-04, 12:32, SylDesk, GRB closed).** The maintainer said "Run
+never-stick", and the hub gave the go. `--selftest` with the window round, on `d865acf`: **56 passed, 0
+failed, 0 skipped.**
+
+| Check | Result |
+| --- | --- |
+| kill | the child's guard swallowing; F24 #1 held back; the child killed (`TerminateProcess`); F24 #2 reached the test window. Keydowns: 1 |
+| stall | the child's hook sleeping 1.5 s per event inside a 3 s swallow window: Windows timed it out and passed both F24s on. Keydowns: 2 |
+| blip | a real blip on the test window: F24 #1 inside the press held back; an exception in `press()`; afterwards not swallowing, and F24 #2 reached the window. Keydowns: 1 |
+
+> **Verified (live):** swallow mode can't stick. Input flows again after the swallowing process is killed,
+> while its hook is hung, and after an exception inside a blip. The hold times follow from the test's own
+> waits (~0.3 s kill, ~0.7 s blip, the stalled hook's timeout per event); they weren't clocked.
+
+Next: W3, W4 and W6, with GRB, in the background.
+
+**The blip checks (live, 2026-12-04, 12:34–12:38, SylDesk, vanilla; on `d865acf`).** The maintainer said
+"Run the blip checks"; the hub launched GRB (pid 45348) through layer 1's watch. Run dir
+`D:\GRB_Backups\harness-runs\20261204-123435_blips`, with a read-only foreground log (20 ms) beside it.
+
+| Check | Result |
+| --- | --- |
+| launch (D3) | `await-game --background` gave the front back to the maintainer's window for Connect's window (0.19 s) and for GRB's splash. **Then GRB's main window held the front for 53 s** (until the maintainer clicked into their window) |
+| **W3** | **Passed:** blip 1 at the title held the front 1.0 s; pad A passed the title (connecting followed) |
+| **W4** | **Failed, a finding:** 20 blips at character select, each 1.7–2.8 s, ~4 s apart, ~80 s in all. **The busy spinner never cleared:** the click frames show it still turning at click 20, and the card's popup never showed, so nothing was pressed and the step ran out of ready tries (`did_not_arrive`) |
+| W6 | **Not done:** the maintainer's one Shift tap (on the beep cue) fell inside those 53 s, not inside a blip |
+
+> **Verified (live):**
+> - a blip with pad A passes the title. **But** the pad was plugged (the run's start, ~756.1 on the
+>   epoch clock) and the title came up (~756.5) while GRB held the front (728.99–782.35), so this run
+>   doesn't show that either works with GRB behind;
+> - with only short blips of focus, character select doesn't finish loading. With GRB in front
+>   continuously (11:13) the spinner was gone within ~25 s; here it was still turning after ~80 s of 2 s
+>   blips.
+
+> **Inferred:** character select's loading needs GRB focused, continuously or for longer than a blip. It
+> doesn't progress, or starts over, while GRB is in the background.
+
+**A flaw in the focus keepers (layer 2's).** Verified from the foreground log and await's `index.jsonl`:
+- GRB's main window is its own window (`ScimitarEngineWindowClass`), apart from its two splash windows
+  (`ScimitarSplashScreenWindow`). It took the front 20 s after the splash.
+- `await-game --background`'s keeper tried once, about 0.2 s later, and was refused: the front went to
+  no window for 0.2 s, then back to GRB. It had marked the window as handled before trying, so it never
+  tried again. await-game ended on "ready" 0.5 s later. (The old notes' "the splash, resized" was wrong.)
+- Nothing kept the front for the ~26 s between await-game's end and the run's start.
+- The run's keeper then started with GRB already in front, had no window of the maintainer's to return
+  to, and treated that as their choice. So blips waited, and anything typed in those 53 s went to GRB.
+  Only one Shift tap went there, at the title, and nothing came of it.
+
+**The fix (built).**
+- The launch keeper is now the run's own keeper (`Keys._keep_decide`), on its own 50 ms thread, with a
+  guard that only listens. Every time a launch window takes the front by itself it's sent back, and a
+  refused give-back is tried again each second. A click on a launch window or on a window picker,
+  Alt+Tab, or the front coming from a picker is the maintainer's choice, left alone until they leave it.
+- Neither keeper takes a GRB or Connect window for the maintainer's (`_game_window`). The keeper thread
+  can see a new launch window a tick before await-game tells it the window is one of the launch's.
+- A run that starts with GRB in front sends it back to the maintainer's topmost app window
+  (`_their_window`: the z-order, filtered roughly as Alt-Tab lists windows). GRB in front at the start
+  is no choice the run can see, so it's sent back once; a click on it afterwards is their choice.
+  A read-only look on SylDesk, with GRB up behind: it skipped 25 overlay and tool windows above the
+  maintainer's window and picked theirs.
+- Selftest `--no-window`: 44 passed, 1 skipped (the background check now covers both keepers).
+
+**The second reader on the fix** (a read-only review subagent, given the code; all fixed):
+- **Confirmed: blind before any launch window.** With nothing listed yet, the launch keeper didn't follow
+  the maintainer's window at all, so it could give the front to a window they had left. Now it follows
+  their window from the start.
+- **Confirmed: a choice dropped on GRB's next window.** await-game lists windows every 0.5 s and the
+  keeper looks every 50 ms. When GRB's main window took the front from a splash the maintainer had
+  clicked, the keeper saw an unlisted window, forgot the choice, and sent GRB back. Now any GRB window
+  counts as GRB (`_grb_window`), for a choice and for a click. Connect's windows don't: the maintainer
+  may be using one.
+- **Plausible: give-backs with no limit.** Give-backs that GRB undoes now back off to 2, 4, then 8 s
+  apart, and reset after a quiet spell.
+- **Confirmed: their window gone.** When the window the keeper would give back to is gone (a dialog that
+  closed, say), it now falls back to their topmost window instead of leaving GRB in front. A minimised
+  window of theirs still leaves GRB there, as designed.
+- **The pick.** `_app_window` now skips off-screen windows, and skips owned popups only when the owner is
+  shown. A window disabled under a modal dialog gives the front to that dialog.
+- **The tail.** await-game's keeper keeps on 5 s after "ready", and the await loop no longer waits on a
+  give-back.
+- **The selftest** now runs the run's wiring through `_keeper_arm`, and tests a refused give-back and the
+  back-off. Four mutations, each putting back one old line, all fail the check.
+
+**To check at the next live window** (inferred risks, not seen yet). With the fix, GRB stays behind
+from its main window on:
+- does the title still come up with GRB behind? (Character select doesn't load there.)
+- does GRB take a pad plugged while it's behind?
+
+**Open, with the hub and the maintainer:** how character select is crossed in the background route.
+- **A:** one announced foreground hold there (≤ ~30 s, the maintainer hands off).
+- **B:** a probe of what holds the loading.
+- **C:** the background route stops before character select.
+
+**Probe B (live, 2026-12-04, ~12:55, SylDesk, on `2d0b0d5`).** The maintainer said "do (b) now" (via the
+hub) and went hands off. Same GRB (pid 45348), at character select, behind the maintainer's window since
+W4 (~16 min). Run dir `D:\GRB_Backups\harness-runs\20261204-hold-b`: `hold.json`, the frames, and the
+path's run under `path\`.
+- **The probe** (a scratch script; nothing new in `grb_drive.py`):
+  - one frame with GRB still behind;
+  - `acquire()` (foreground mode, the guard first, nothing injected), then a hold of up to 45 s, a frame
+    every 0.5 s;
+  - once the spinner was clear, the foreground path's `character`, `load-world` and `settle` steps,
+    with all their gates (`grb_drive.py run`);
+  - the front back to the maintainer's window unless the world loaded.
+- **The spinner** is read as the count of cyan pixels in its ring, mid-screen (0.47–0.53, 0.44–0.56 of
+  the client area). Calibrated on the earlier frames: busy 274–303, ready 0.
+
+| What | Result |
+| --- | --- |
+| before the front | **character select had finished loading in the background**: no spinner (cyan 0; checked by eye), the operator model up, GRB at 20 fps (its background limit) |
+| the hold | clear at the first look (0.21 s after the front came), so it ended there |
+| the character step | 10 gate looks over ~41 s, each with the pointer on the card and the 4 px wiggle. **The card's popup never showed**, so nothing was clicked (`not_ready` each time). In W and in the done run it showed by the second look |
+| the stop | `real_input`: **one mouse move, not injected** (`flags` 0, `extra` 0), **at exactly our pointer** (`from_ours_px` 0.0), with no movement |
+| after | no world; the front went back to the maintainer's window; GRB still at character select, behind |
+
+> **Verified (live):** character select finishes loading with GRB in the background, given time: not
+> within W4's ~80 s of blips, but within ~16 min. W4's "never clears" holds for those 80 s only.
+
+> **Inferred, not checked:**
+> - **The popup.** Why it never showed is open. GRB had sat behind for ~16 min, its pad was unplugged
+>   at the end of the blip checks, and it was given the front by `take_focus` alone. Each of those
+>   differs from W and the done run.
+> - **The zero-movement move.** Either GRB warping its cursor (SetCursorPos) or a tiny bump of the
+>   mouse; nothing here tells which. The guard counts any unmarked event as a touch, which is as
+>   designed.
+
+**Then:**
+- the maintainer, in this session, said "Yes, one click": one click gated on the spinner, not on the popup;
+- the hub then relayed the maintainer's later "build the spinner gate and leave GRB parked" and "build the
+  guard exception too".
+
+The click was never run. GRB 45348 stays parked at character select, untouched.
+
+**The spinner gate (built, offline).** A step's `"press_when"` names ready checks (`READY_CHECKS`); the
+character steps of `launch-to-world-pad.json` and `launch-to-world-bg.json` use `["charsel_loaded"]`
+instead of `"press_on": ["charselect_hover"]`.
+- **`charsel_loaded`** (`charsel_busy()`) needs two things on each look:
+  - **no cyan spinner ring:** 0 px with g > 150, b > 150, r < 110 in `SPINNER_BOX` (0.47–0.53, 0.44–0.56);
+  - **the operator model up:** at least 30 % of `MODEL_BOX` (0.44–0.56, 0.12–0.40) lit, meaning luma above 40.
+
+  Both are needed because two busy looks are on record:
+
+  | Frames | Ring px | Model lit |
+  | --- | --- | --- |
+  | the 04:28 record's busy (00141–00151) | **0** | **0.0** (no model) |
+  | M3b, the 07:00 m3a, W (first look) | 268–303 | 0.0 |
+  | W click 1, the blip checks (20 frames) | 274–308 | ~0.53 |
+  | every loaded frame (the record's plain and hover frames, W click 2, probe B, the 07:00 windows) | **0** | **0.51–0.64** |
+
+  The cyan count alone would have passed the record's busy look.
+- **Held:** `READY_HOLD` (3) looks in a row, `READY_HOLD_GAP_S` (0.15 s) apart.
+- **Before each try, looks only.** Each try first waits up to `"ready_wait_s"` for that, with looks only:
+  nothing is sent, and in the background route there's no blip, so GRB loads behind the maintainer's
+  window without a single focus grab. A try that isn't ready sends nothing; after `"ready_tries"` the
+  step stops (`did_not_arrive`, "never ready").
+- **The gate re-checks.** It looks 3 more times right before the button goes down. The other gates on the
+  click stay as before: the guard saw the move, the spot re-check, GRB's window under the point, the
+  heartbeat. The retries stay too.
+- **The budgets:**
+  - the pad path: 15 tries × 4 s (~60 s);
+  - the background path: 20 tries × 15 s (~5 min; loading behind is slow);
+  - a run's input deadline now counts ready waits.
+- **Not the popup:** GRB's hover follows its own cursor; probe B never saw it on a loaded screen, and the
+  click never needed it (08:05, M3b, the done run).
+- **Tested (offline):**
+  - **Selftest** `--no-window`: 46 passed, 1 skipped. `charsel_busy` on synthetic frames, plus the engine:
+    3 ready looks in a row, then the gate's 3; one ready frame between busy ones isn't enough; busy again
+    at the gate is tried again; never ready sends nothing.
+  - **`replay_record.py --today`: 17/17**, with three new cases on today's frames:
+    - `today_busy`: busy, then loaded with no popup; 1 click;
+    - `today_bg`: the same on the background path; 1 click;
+    - `today_stuck`: busy throughout; never ready, 0 clicks.
+
+    Each busy case must also show that the gate waited (`not_ready` > 0).
+  - **`pointer_ignored`** now clicks 3 times and stops, since the click no longer needs the popup.
+  - **`replay_s1a.py`:** 7/7.
+  - **The fake's frame size.** Today's frames are served at full size: halved, today's busy frames read
+    `unknown`, so a first run passed `today_busy` without the gate ever seeing busy.
+
+**The zero-move guard exception (built, offline; to be reviewed before any live run).**
+- **The rule.** One unmarked mouse event is ignored, and kept as `ignored_warp`, only when all of these
+  hold:
+  - it's a move, not injected and not marked;
+  - its point is the last point the mouse hook saw, so it moves nothing;
+  - that point is exactly our own last marked mouse point;
+  - it comes within `WARP_WINDOW_S` (5 s) of our last marked mouse event.
+
+  An ignored warp isn't counted toward `MOVE_TRIP`. Past `WARP_CAP` (20) in a guard's life, which is one
+  run, each one trips (`mouse-warp-cap`). A run's output carries `ignored_warps` (the count and the first
+  ten).
+- **Why 5 s.** Probe B's trip: the last gate frame at 942.76, so our last marked move, the wiggle back, was
+  ~941.8–942.0; the trip at 945.439; our next move was due ~945.8. That's ~3.5 s after our last move, so a
+  2 s window wouldn't have covered it.
+- **What it lets through:** zero-movement moves at our point, within 5 s of our own move. Live, that is GRB
+  (inferred) or a mouse reporting a move without motion. They move nothing, so they can't move the cursor
+  away from our point. A hand that actually moves the mouse moves the cursor, and trips as before.
+- **What it doesn't:** buttons, the wheel, keys, injected events, any move that moves the cursor, a
+  zero-move anywhere else, or later than 5 s. In a blip, a warp is still held back like any move, but it
+  doesn't trip.
+- **Note on probe B's trip.** The guard trips on the third unmarked move within 0.25 s (`MOVE_TRIP`), so
+  probe B's trip was at least three such moves; the record keeps only the third.
+- **Tested (offline):**
+  - **Selftest** `--no-window`: 47 passed, 1 skipped. The new check feeds the hook made-up events:
+    - three zero-moves at our point are ignored;
+    - 1 px moves at and around it trip;
+    - zero-moves elsewhere trip, and so do zero-moves 6 s late;
+    - a button, the wheel and a key trip;
+    - the 21st warp trips;
+    - in a blip, a warp is held back but doesn't trip;
+    - a foreign injected move isn't a warp.
+  - **Mutations:** switching off the exception, the window, the zero-move test or the cap each fails the
+    check.
+- **The second reader** (a read-only review subagent, given the code): "nothing serious". Their reading of
+  the worst case: across a run, a real hand can have at most 20 mouse events go uncounted (~20 ms of motion
+  at 1000 Hz, ~160 ms at 125 Hz), then the run trips. Their suggestions, all taken:
+  - **The real cursor too.** "Moves nothing" was judged by the hook's last point alone, which can be stale
+    after events the hook missed, or pinned by a game. Now the cursor (`GetCursorPos`) must also be at the
+    point. For hardware input the hook runs before the cursor moves. The process is per-monitor-v2 DPI
+    aware (`set_dpi_aware`), so both are physical pixels.
+  - **The evidence.** Probe B's trip record kept only the third of at least three moves, and
+    `from_ours_px` is the distance from our point, not from the previous event. So it doesn't prove all
+    three moved nothing. Trip records now carry `from_last_px`, how far the event moved the cursor, and a
+    `MOVE_TRIP` carries all its moves (`moves`), so the next live trip answers that.
+  - **Every command reports.** Every command's output, not only `run`'s, now carries `ignored_warps`
+    (`emit`, from every guard of the process).
+  - **Background mode.** Between blips the exception is off (`warp_ok`): after a blip we put the pointer
+    back with a marked move, and the maintainer's own zero-moves there would otherwise use up the cap.
+    It's on only inside a blip.
+  - **Left as is.** An ignored warp still reaches GRB, and doesn't count as the maintainer's input for the
+    quiet gap (`blip()` also checks `idle_s()`); the cap bounds both.
+- **Re-tested:** selftest 47 passed, 1 skipped, with two more cases (the cursor elsewhere; switched off)
+  and the blip and `_keeper_arm` switching it. Seven mutations each fail the check: the exception, the
+  window, the cursor check, the zero-move test, `warp_ok`, the blip's switch-off, the cap.
+- **Not yet:** any live run. It waits for the maintainer's go.
+
+**The character-select retest (live, 2026-12-04, ~13:51, SylDesk, on `08fae9b`).** The maintainer said "Yes,
+hands off" in this session. Same parked GRB (pid 45348); the probe script as before, with the committed
+path's character step (`press_when charsel_loaded`) set to **one** click (`retries` 0), then `load-world`
+and `settle`. Run dir `D:\GRB_Backups\harness-runs\20261204-retest-gate`.
+
+| What | Result |
+| --- | --- |
+| the gate | passed at once: loaded (cyan 0, the model up), 0.26 s after the front came |
+| the click | one click on the card (gate frame `00_character_click1.png`, epoch ~670.1); nothing tripped, no ignored warps |
+| after it | **character select stayed 12 s** (`did_not_arrive`). The stuck frame (~683.7) shows **the card highlighted and its popup open** (Select, Delete character) |
+| after | the front back to the maintainer's window; GRB at character select with the popup open |
+
+> **Verified (live):** the spinner gate let the click through on a loaded screen; our click landed on the
+> card. A first click on the card only highlighted it and opened its popup.
+
+> **Inferred:** loading the character takes a second click (or Select) once the card is highlighted. That
+> fits every earlier run:
+> - the done run needed 2 attempts;
+> - at 11:13, the "first click on the spinner" plus a second loaded;
+> - at 08:05, one click loaded, plausibly because the card was already highlighted by the maintainer's
+>   real mouse resting there.
+>
+> The popup was never a sign that GRB was ready. It's the card's selected state.
+
+- **The classifier.** It read the stuck frame, popup open, as plain `charselect`, not `charselect_hover`, so
+  the reference for the popup doesn't match today's popup (its position or look differs from the record's).
+  A two-click step that waits for the popup needs a reference or a detector for it.
+- **A stray toast.** The click frame shows a desktop notification (the Claude app's) at GRB's bottom-right.
+  It was nowhere near the card. One over the click spot would have blocked the click (`click_blocked`),
+  as designed.
+
+**The second click (live, ~13:56).** The maintainer said "Yes, one more click"; the same probe, one click.
+Run dir `D:\GRB_Backups\harness-runs\20261204-retest-click2`.
+- No world again. The front went back to the maintainer's window, and GRB is at character select with
+  the popup open.
+- But the second click wasn't tested: **the popup had closed while GRB was behind.** The frame before the
+  front was taken (GRB behind, 20 fps) shows no popup and no highlight, and so does the click's gate
+  frame. Our click was a first click again: the stuck frame 12 s later shows the card highlighted and the
+  popup open, as at 13:51. Nothing tripped; no ignored warps.
+
+> **Verified (live):** the card's selection (the highlight and its popup) resets when GRB loses the front.
+
+> **Inferred, still to test:** a second click within the same stretch in front loads the character. The
+> test: the click, ~1.5 s for the popup, the click again, in one hold (or one blip). The same toast sat at
+> GRB's bottom-right again, away from the card.
+
+**Two clicks in one hold (live, ~13:58).** The maintainer said "Yes, two clicks". The same probe, with the
+character step's send ending `click:0.209,0.159 wait:1500 click:0.209,0.159`, each click through every
+gate, no retry. Run dir `D:\GRB_Backups\harness-runs\20261204-retest-2clicks`.
+
+| What | Result |
+| --- | --- |
+| click 1 | its gate frame (~063.1) shows **the popup already open** and the card highlighted. This time the selection had lasted the ~1.5 min behind |
+| then | connecting by the second click's gate (~066.3): **click 1 loaded the character** |
+| click 2 | refused by its gate (`screen_changed`: "connecting" before the button): nothing pressed, as designed |
+| after | the probe gave the front back (it only knew "world or not"). A read-only printwindow look (nothing sent) found GRB **in the world by ~120.3, loaded with GRB behind**, in under a minute from the click. GRB 45348 stays in the world, behind |
+
+> **Verified (live):**
+> - a click on the card **loads** when the card's popup is open at click time, and **only opens it**
+>   otherwise (13:51, 13:56; here);
+> - **the world loads with GRB in the background**, in under a minute from the click.
+
+> **Inferred:** whether the selection lasts while GRB is behind varies (closed after ~4.5 min at 13:56,
+> open after ~1.5 min here). Perhaps it's GRB's own cursor, which the hover follows, still on the card or
+> moved off. A path can't count on either.
+
+**What the character step needs (a proposal, not built):**
+- **Two clicks in one hold, one blip in the background route:** click, ~1.5 s, click again. Whichever
+  click finds the popup open loads.
+- **Arrival on the gate:** if the screen has already moved on to one of the step's `until` screens
+  (connecting, loading), the gate should count that as arrival, not stop the run (`screen_changed`).
+- **Kept:** the spinner gate and every click gate. The step's retries, each a new hold or blip, stay as
+  the fallback.
+
+**The two-click step (built, offline; the maintainer: "Yes, build it").** Built from the proposal above,
+with one finding that reshaped it.
+- **`classify` costs ~0.8 s per full-size frame** (timed on 2026-12-04's frames; `charsel_busy` ~24 ms).
+  That's most of a blip's 1.7–2.8 s (the blip checks).
+  - **A bug, caught before any live background run:** the spinner gate's in-blip check took 3 looks
+    (~2.7 s), which would have overrun the blip's 3 s swallow window every time.
+  - **Two gated clicks don't fit in one blip** (~0.5 s settle + ~0.4 s of moves + 2 × ~0.9 s gates is
+    ~2.7 s before any pause).
+- **The gate's hold:** one look, not three, when the step's ready wait (3 looks from behind, nothing
+  sent) passed within `READY_FRESH_S` (5 s), and always inside a blip. Otherwise three, as before.
+- **Arrival:** a gate that finds the screen already on one of the step's `until` screens (connecting,
+  loading) presses nothing and counts it as arrival (kind `arrived`, `arrived_early` in the step's log). The
+  step then looks for its goal as usual.
+- **Moved on (found by the replays):** right after a click that loads, the first frame is a fade
+  (`unknown`; the record's 00209, with `loading` from 00210). If an earlier press of the same try already
+  went out, a gate that sees the screen changed presses nothing and leaves it to the step's look for its
+  goal (kind `moved_on`). The first press of a try still stops on a changed screen, as before.
+- **A ready run finishes (found by the replays):** a look costs ~0.8 s, so 3 ready looks in a row may not
+  fit a try's window, and the count started over each try, so a ready screen could miss forever. A run in
+  progress now finishes past the window (at most 2 more looks).
+- **`launch-to-world-pad.json`:** two clicks on the card in one hold, `click … wait:1500 click`. Whichever
+  click finds the popup open loads.
+- **`launch-to-world-bg.json`:** one click per blip. The next try, a new blip, comes after 6 s
+  (`timeout_s`, was 12) and clicks again while the popup is likely still open. That it stays open for 6 s
+  behind is **inferred** (it lasted ~1.5 min once and not ~4.5 min once); the live background run will tell.
+- **Tested (offline):**
+  - **Selftest:** 47 passed, 1 skipped. The press_when check covers:
+    - the one-look gate; the 3-look gate when the wait is stale; one look in a blip;
+    - two clicks while the screen stays;
+    - arrival when the first click already loaded;
+    - `moved_on` after a fade;
+    - a ready run finishing past a short window.
+  - **Mutations:** arrival, the fresh shortcut, the in-blip shortcut, `moved_on` and the run finishing each
+    fail the check.
+  - **Replays:** `replay_record.py --today` 18/18 (the second click refused by `moved_on` where the record
+    fades); `replay_s1a.py` 7/7.
+  - **The replays' fake GRB** now has today's two-click card (`two_click`, today's popup frames). The
+    cases:
+    - `today_busy`: busy, then two clicks in one hold; loads;
+    - `today_selected`: the popup already open; one click loads, and the second's gate arrives;
+    - `today_bg`: two blips, one click each (after the fast gate below: two clicks in one blip);
+    - on the record's one-click card, the second click's gate arrives (`happy` checks it);
+    - `click_dead` and `pointer_ignored`: three tries of two clicks.
+
+**The fast in-blip gate: two clicks in one blip after all (built, offline).** The hub pointed out a problem
+with one click per blip: the selection did reset behind (13:56), so each blip's click could just reopen the
+popup, forever. It asked for both clicks in one blip within the existing 3 s.
+- **Measured** (2026-12-04's frames; the CPU at 96–100 % load from GRB in the world and the other sessions):
+
+  | What | ms |
+  | --- | --- |
+  | `classify`, full size | ~150–250 (the earlier ~0.8 s was under heavier load) |
+  | `classify`, half size | **~35–45** |
+  | `charsel_busy` | ~7–24 |
+  | printwindow grab (GRB) | ~20–28 |
+  | PNG write, a full-size frame | ~110–130 |
+
+- **Half scale is the references' own scale** (they come from the record's half-size frames). There it
+  reads every screen right (loaded, the popup open, connecting, loading, the world, the title) except
+  busy character select, which reads `unknown`. A third or a quarter of the scale is unreliable.
+- **The gate in a blip** classifies at half scale and keeps that answer only when it is one of the step's
+  own screens or goals. `unknown` and `gone` are never decided at half scale: any other answer gets the
+  full-size look, as before. Busy, for instance, gets the full look and then `not_ready`.
+- **Frames kept during a blip** (the click frames, the `seen_` frames) are held in memory and written after
+  the blip, at the end of the step's send. Nothing is lost.
+- **`launch-to-world-bg.json`:** two clicks in one blip again, `point … wait:100 mouse:4,0 wait:80
+  mouse:-4,0 wait:300 click … wait:1000 click`.
+- **The in-blip time,** through the real `run_path` gate code on today's frames (loaded, then the popup,
+  then connecting), with each grab padded by 22 ms, at 100 % CPU:
+  - the press: **1.69–1.72 s** (3 runs, both clicks out, the step `ok`);
+  - with the blip's 0.5 s settle and take_focus: **~2.27–2.30 s of the 3.0 s window**.
+
+  `SWALLOW_MAX_S` stays 3 s.
+- **Tested (offline):**
+  - **Selftest:** 48 passed, 1 skipped. The new check covers the trusted half-scale answer, the full look
+    when the half-scale answer isn't one the gate may decide, and no frame written before the button in a
+    blip.
+  - **Mutations:** no half-scale look, `unknown` trusted, and no deferral each fail the check.
+  - **Replays:** 18/18 with `--today` (`today_bg`: two clicks in one try), S1a 7/7.
+  - **Inferred, not seen live:** that the second click 1 s after the first finds the card selected. Today's
+    clicks were 1.5 s apart (13:58); GRB is in the world, and nothing was sent today to measure it.
+
+**The modded install's first look (live, read-only, 2026-12-05, SylDesk).** From 2026-12-05 layer 2 runs
+on the **modded** install (184 mods, build 25349072): the maintainer restored their mods to play and
+dropped the kilt-specific tests. So everything calibrated on vanilla needs a re-check: the reference
+screens, `charsel_busy` (the cyan ring box and the model-lit box were fitted on the vanilla operator) and
+the world detector. With the maintainer's go, a read-only watcher rode along. It sent nothing and took no
+focus; it used printwindow grabs only.
+- **The plan:** ten looks at the GRB already running (the maintainer playing, GRB in front), then the
+  maintainer's next launch from the title to the world, with each look classified at full and half scale
+  and the spinner gate's marks on character select.
+- **What it got:** only the first part.
+  - The running GRB read `world` on all 10 looks, at both scales.
+  - GRB closed about 27 min after the watch began.
+  - No new launch came within the watch's 4 h, so the title, character select and loading on modded
+    are **not yet seen**. Neither is `charsel_busy` on the modded operator.
+- **The world detector on modded: it passes, but the arrow's margin is thin.** The frame is a night
+  scene, the operator prone in jungle with the HUD on. The minimap's three cues, against the floors
+  (ring ≥ 0.40, arrow ≥ 0.02, around ≤ 0.05):
+
+  | Frame | Scale | ring | arrow | around |
+  | --- | --- | --- | --- | --- |
+  | modded, night (2026-12-05) | full | 0.812 | **0.040** | 0.0 |
+  | modded, night | half | 0.479 | **0.035** | 0.0 |
+  | vanilla, day (2026-12-04, 13:58 retest) | full | 0.823 | 0.216 | 0.0 |
+  | vanilla, day | half | 0.573 | 0.235 | 0.0 |
+
+  Every other reference screen fails by far (corr ≤ 0.10 on both frames).
+- **Why the arrow reads low (verified from pixels; the cause behind it is inferred).**
+  - The player arrow on this frame points up-left, not up: the map turns with the camera, and the
+    arrow shows the operator's own facing. A prone operator looking around isn't facing the camera's way.
+  - Most of the arrow is a darker blue that fails the test's `B > 140`. Only its bright core passes.
+  - In the same box, a relaxed test (`B > 110`, `B > R + 60`, `G > R + 20`) reads 0.132 full and 0.142
+    half; the vanilla frame reads 0.251 and 0.266.
+  - Whether night, a mod's HUD or a post-process makes the arrow darker isn't known from one frame. A
+    fine checker pattern lies over the whole modded frame.
+- **What it means for the gates:** nothing breaks today. The fast in-blip gate keeps a half-scale answer
+  only when it is a screen it may decide. A world frame that misses at half scale gets the full-size look.
+  A miss at both scales would read "not world" (fails closed): a run would wait or time out, not press
+  wrongly.
+- **Not changed:** the detector's colour test. Two frames are too few to retune it, and `around` uses
+  the same test, so loosening it could let blue water on the map through. Next: keep modded world frames
+  (day and night, several facings) on the next window, then retune with the `around` check alongside.
+- **Run dir:** `D:\GRB_Backups\harness-runs\20261205-modded-watch` (`watch.json`, the first world frame).
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

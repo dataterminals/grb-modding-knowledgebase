@@ -10974,6 +10974,125 @@ maintainer kept working; GRB 56288 was launched by the hub.
 - **So the background route holds.** Still to build and check: the blips (W3, W4, W6), and a click
   gated on the popup.
 
+**Then (offline, layer 2): the background route, built** (notes §3.4, "Built"). Swallow mode in the
+guard (held back from every window, at most 3 s, the deadline read inside the hook; ups always pass),
+`Keys.blip()`, background mode (between blips any outgoing event is refused and the maintainer's input
+stops nothing), a focus keeper that stands back only after a real click or Alt/Win/Tab,
+`await-game --background`, path steps with `"focus": "blip"`, `run --background`,
+`prepare --observe-only`, and `launch-to-world-bg.json`.
+- **The character click now waits for the card's popup** (`press_on`) on both routes: the spinner is
+  no longer clicked into.
+- **VERIFIED (offline):** selftest 41 + 1 skip (blip, abort, swallow deadline, refusal between blips,
+  the launch keeper, `press_on`, blip retries); record replay 14/14; S1a 7/7.
+- **NOT YET RUN:** the never-stick checks (window round: kill, stall, an exception in a blip) and W3, W4
+  and W6. Both need a granted window, and a second reader reviews the swallow and blip code before the
+  merge.
+- **Then the second reader's review of `687b6c2`:** swallow mode can't stick (confirmed). Four
+  should-fixes, all fixed and selftested (notes §3.4):
+  - the focus keeper remembers a choice until the front leaves GRB, counts Alt/Win ups, never restores
+    a minimised window, never adopts shell windows;
+  - a watchdog halts the run and gives the front back if a blip outlasts its swallow window; a refused
+    give-back pushes GRB behind and stops the run;
+  - no blip with a mouse button or modifier held;
+  - the up of a held-back down is held back too.
+  - Selftest 44 + 1 skip; replays 14/14 and 7/7.
+- **Then the reader's re-check of `d034f01`:** fixed A (a choice is only a click that landed on GRB or
+  the taskbar, Alt+Tab, or the front coming from the shell; AltGr typing is no choice), B (a refused
+  give-back minimises GRB, asynchronously, and no cross-thread window call runs under the keeper's
+  lock), C (an up the system has down is never held back), and the small items (the watchdog at most
+  once a second; no front window at a blip's start minimises GRB). `blip_overrun` halts the run, on
+  purpose. Selftest 44 + 1 skip; replays 14/14 and 7/7.
+- **Then the reader's last look at `6949180`:** "Safe for the never-stick live window: yes". Fixed the
+  one should-fix: a choice of GRB needs a window picker (taskbar buttons, Alt-Tab, task view); the
+  desktop and Start/Search are shell but no picker. Also: no window in front at a blip's start halts the
+  run; `_top_at` uses DWM's visible frame; swapped mouse buttons are mapped. Selftest 44 + 1 skip.
+- **Then (live, 12:32): the never-stick window.** The full selftest window round on `d865acf`: 56/56.
+  Input flowed again after the swallowing process was killed, while its hook was hung, and after an
+  exception inside a blip. Swallow mode can't stick.
+- **Then (live, 12:34–12:38): the blip checks.** W3 passed: a 1.0 s blip with pad A passed the title.
+  W4 found that character select's busy spinner never clears with only 2 s blips of focus (20 blips,
+  ~80 s; with GRB in front it cleared within ~25 s), so the background route can't cross character
+  select as built. A keeper flaw: GRB's main window held the front for 53 s after the launch. W6 not
+  done. Open: how to cross character select (notes §3.4).
+- **Then (offline): the keeper flaw, read and fixed.** The first reading ("the splash, resized") was
+  wrong. GRB's main window is its own window (`ScimitarEngineWindowClass`). The launch keeper's one
+  try for it was refused, and it never tried again: it marked a window as handled before trying. Then
+  the run started with GRB in front and took that for the maintainer's choice. Now the launch keeper
+  is the run's keeper on its own thread (every self-raise, the same choice rules, retried each second).
+  Neither keeper takes a GRB or Connect window for the maintainer's. A run that starts with GRB in front
+  sends it back to their topmost window. Not yet seen live: whether the title comes up and a pad is
+  taken with GRB behind, since in the blip checks both happened with GRB in front.
+- **Then (live, ~12:55): probe B, a foreground hold at character select.** Before the front was taken,
+  GRB, still behind, already showed character select with no spinner: it finishes loading in the
+  background, given time (~16 min here; not within W4's 80 s). Held in front, the foreground character
+  step looked 10 times over ~41 s and the card's popup never showed, so nothing was clicked. Then one
+  non-injected mouse move with no movement, at exactly our pointer, stopped the run (`real_input`).
+  No world; the front was given back (notes §3.4).
+- **Then (offline): the second reader on the keeper fix.** Four confirmed findings, all fixed:
+  - the launch keeper was blind before any launch window was listed;
+  - a choice of GRB was dropped when GRB's next window came up unlisted;
+  - a window of theirs that was gone left GRB in front;
+  - the selftest didn't test the run's wiring.
+  One plausible finding: give-backs had no limit, and now back off to 2, 4, then 8 s apart. Four
+  mutations of the old lines each fail the check (notes §3.4).
+- **Then (offline): the spinner gate.** The character click now waits for character select to be loaded
+  (`press_when: charsel_loaded`), not for the card's popup: no cyan spinner ring AND the operator model up,
+  on 3 looks in a row. The waiting is looks only: nothing is sent, and in the background route there's no
+  blip. Two busy looks are on record, the cyan ring (M3b, W, the blip checks) and no model at all (the 04:28
+  record, which reads 0 cyan); every loaded frame reads 0 cyan and 51–64 % lit. GRB 45348 stays parked
+  (notes §3.4).
+- **Then (offline): the zero-move guard exception, built, not yet reviewed or live.** An unmarked,
+  not-injected mouse move is ignored when it moves nothing (its point is the last the hook saw), lands
+  exactly at our own last marked point, and comes within 5 s of our last marked mouse event. The 21st in
+  a run trips. Everything else trips as before. Why 5 s: probe B's trip came ~3.5 s after our last move,
+  and the guard counts three moves within 0.25 s before it trips (notes §3.4).
+- **Then (offline): the second reader on the zero-move exception: "nothing serious".** Their suggestions
+  are taken. The real cursor must also be at the point (`GetCursorPos`). Trip records carry how far each
+  event moved the cursor, and a `MOVE_TRIP` carries all its moves, since probe B's record can't show that
+  all three moved nothing. Every command reports `ignored_warps`. Between blips in background mode the
+  exception is off. Seven mutations each fail the check (notes §3.4).
+- **Then (live, ~13:51): the character-select retest.** The spinner gate passed at once and one click
+  landed on the card, but character select stayed: the click highlighted the card and opened its popup
+  (Select, Delete character), and nothing more. Inferred: a second click loads the character, which fits
+  the done run's 2 attempts and 11:13. The popup is the card's selected state, not a ready signal. The
+  classifier reads today's popup as plain charselect (notes §3.4).
+- **Then (live, ~13:56): one more click.** No world. The popup from 13:51 had closed while GRB was behind
+  (the frame before the front was taken shows none), so the click was a first click again and only
+  reopened it. The card's selection resets when GRB loses the front. Still to test: two clicks within one
+  stretch in front (notes §3.4).
+- **Then (live, ~13:58): two clicks in one hold, and the world.** The popup was still open this time, so
+  click 1 loaded the character, and the gate refused click 2 because the screen had already moved on to
+  connecting. The probe gave the front back; a read-only look found GRB in the world within a minute,
+  loaded with GRB behind. A click loads when the card's popup is open, and only opens it otherwise.
+  Proposal: two clicks in one hold (one blip), and the gate counts a screen already on `until` as arrival
+  (notes §3.4).
+- **Then (offline): the two-click step.** classify costs ~0.8 s per full-size frame. So the spinner gate's
+  3-look check inside a blip would have overrun the 3 s window (a bug caught before any live background
+  run), and two gated clicks can't share one blip. Now:
+  - the gate takes one look right after a fresh ready wait, and always in a blip;
+  - a gate that finds connecting or loading counts it as arrival;
+  - the pad path clicks twice in one hold;
+  - the background path clicks once per blip and tries again after 6 s.
+
+  Replays and the selftest cover today's two-click card (notes §3.4).
+- **Then (offline): the fast in-blip gate, so two clicks fit one blip.** The hub's concern: the selection
+  can reset behind, so one click per blip could loop forever. Inside a blip the gate now classifies at half
+  scale, the reference screens' own scale (~40 ms against ~165 ms full, measured at 96–100 % CPU). It trusts
+  that answer only for the step's own screens and goals, never `unknown`. Frames kept during the blip are
+  written after it. The background path clicks twice in one blip, measured through the real gate code at
+  ~2.3 s of the 3 s window (notes §3.4).
+- **2026-12-05 (live, read-only): the modded install's first look.** Layer 2 moved to the modded install
+  (the maintainer's decision). A watcher rode along, sending nothing. It got ten looks at the running GRB,
+  a night scene in the world, and all read `world` at both scales. The maintainer didn't launch again
+  within its 4 h, so the title, character select and `charsel_busy` on modded are still unseen.
+  - **Verified:** the minimap detector passes, but with a thin arrow margin: 0.040 full and 0.035 half,
+    against a 0.02 floor. Vanilla day reads 0.216 and 0.235.
+  - **Verified:** the arrow pointed up-left (the operator's facing, not the camera's). Most of its blue is
+    too dark for the test's `B > 140`; a relaxed test reads 0.13–0.14.
+  - **Inferred:** night, a mod or a post-process darkens it.
+
+  The colour test is not retuned on two frames. Next: modded world frames on the next window (notes §3.4).
+
 ---
 
 ## Entry — 2026-12-05 — Mods back on SylDesk: the 2026-10-08 update was small, no mod collided with it, and 184 mods are rebased onto it
