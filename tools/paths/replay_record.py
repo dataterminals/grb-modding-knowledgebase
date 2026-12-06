@@ -253,7 +253,7 @@ def main():
             if len(hits) != 1:
                 sys.exit(f"frame {i:05d} not found once in {fd}")
             frames[i] = gd.png_read(hits[0])
-    today = None
+    today, modded_checked = None, 0
     if a.today:
         r = a.today
         busy = [os.path.join(r, "20261204-070056_full", "m3a", "seen_09_charselect.png"),
@@ -274,6 +274,15 @@ def main():
                     sys.exit(f"{fp}: charsel_busy says {gd.charsel_busy(f)}, expected {'busy' if want_busy else 'loaded'}")
                 frames[f"{kind}:{i}"] = f
                 today[kind].append(f"{kind}:{i}")
+        # The modded install's first launch (2026-12-06), checked only: busy (no model, the grey ring) and
+        # loaded (a dark outfit and mask, which the old luma > 40 floor called busy). Skipped when absent.
+        for name, want_busy in (("launch_charselect_00_t157.png", True), ("launch_charselect_01_t160.png", False)):
+            fp = os.path.join(r, "20261206-modded-watch2", name)
+            if os.path.exists(fp):
+                f = gd.png_read(fp)
+                if (gd.charsel_busy(f) is not None) != want_busy:
+                    sys.exit(f"{fp}: charsel_busy says {gd.charsel_busy(f)}, expected {'busy' if want_busy else 'loaded'}")
+                modded_checked += 1
     A, N = {"buttons": ["A"]}, {}
     ok_all = [("pass-title", "ok"), ("connect", "ok"), ("load", "ok"), ("character", "ok"), ("load-world", "ok"),
               ("settle", "ok")]
@@ -327,7 +336,7 @@ def main():
                 and waited.get(name, lambda r: True)(r))
         bad += not good
         print(json.dumps(dict(r, case=name, ok=good)), flush=True)
-    print(json.dumps({"cases": len(want), "failed": bad}))
+    print(json.dumps({"cases": len(want), "failed": bad, "modded_frames_checked": modded_checked}))
     sys.exit(1 if bad else 0)
 
 

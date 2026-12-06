@@ -2704,6 +2704,84 @@ focus; it used printwindow grabs only.
   (day and night, several facings) on the next window, then retune with the `around` check alongside.
 - **Run dir:** `D:\GRB_Backups\harness-runs\20261205-modded-watch` (`watch.json`, the first world frame).
 
+**The modded install's first launch, watched (live, read-only, 2026-12-06, SylDesk).** The watch was re-armed
+on the maintainer's go and caught their next launch. They clicked through themselves. The watcher sent
+nothing and took no focus; it used printwindow grabs only.
+- **The ride:** GRB pid 35296.
+  - The main window was found, and the first look came at 99 s into the watch.
+  - The title came at 113 s and the world at 187 s, so about 74 s from the title to the world.
+  - The watcher then took 20 world samples, one a minute, over ~19 min of play, until GRB closed.
+- **Run dir:** `D:\GRB_Backups\harness-runs\20261206-modded-watch2`. The frames show the character
+  name and stay out of the repo.
+- **Every screen reads the same at full and half scale** (the launch's 58 looks):
+
+  | Screen | Looks | Reads |
+  | --- | --- | --- |
+  | before the title (ReShade's compile screen, black) | 16 | `unknown` |
+  | the title | 13 | `title` |
+  | connecting | 2 | `connecting` |
+  | loading | 18 | `loading` |
+  | character select | 4 | `charselect` |
+  | the world | 5 | `world` |
+
+  The modded title, connecting and loading screens match the vanilla references as they are. Nothing new
+  is needed there.
+- **ReShade 6.6.2 is on the modded install (verified).** Its banner is on the first frames: "Compiling
+  (123 effects remaining)", with an update notice. Its effects are in every printwindow frame. The fine
+  checker pattern noted on 2026-12-05 is most likely ReShade's (**inferred**).
+  - The harness never sends Home, ReShade's overlay key.
+  - The compile adds about 10 s of `unknown` before the title.
+- **Character select: the spinner gate would have stalled on the modded operator (found, fixed offline).**
+  - The maintainer clicked within ~5 s, so there are 4 looks.
+  - **The busy look** shows no model, and a grey ring at about (0.50, 0.62). That ring is outside
+    `SPINNER_BOX`, so ring_px reads 0. Vanilla's 04:28 record shows the same grey ring with no model: this
+    is not new.
+  - **The model cue caught the busy look** (lit 0.0).
+  - **The loaded looks read lit 0.25, then 0.31** at the old luma > 40. The modded operator wears a black
+    mask and a dark top. Under the old floor of 0.30, the first loaded look read busy. With the 3-look
+    hold, a run could have waited out its tries on a ready screen (**inferred**; nothing was clicked).
+  - **The fix:** "lit" is now luma > 12 (`MODEL_LUMA`), with a floor of 0.10. The cue values, per group:
+
+    | Character select frames | n | lit (> 40) | lit (> 12) | luma SD |
+    | --- | --- | --- | --- | --- |
+    | busy, no model (vanilla 04:28, blip click 1, modded t157) | many | 0.0 | 0.0 | ~0.7 (box max luma 5) |
+    | vanilla loaded (probe B, the retests, the record's) | 69 | 0.52–0.64 | 0.58–0.70 | 62–74 |
+    | modded loaded (t160) | 1 | 0.249 | 0.486 | 29.4 |
+
+  - **The 0.03–0.07 frames.** The record has frames between those (lit 0.03–0.07), but they are the title
+    and a loading screen with hints. The check only judges frames classified as character select
+    (`wait_ready`), so they never count.
+  - **The cyan ring cue stays:** busy with the model up (M3b, W, the blips) is only seen by it.
+- **The world on modded: 23 world frames, all `world` at both scales.**
+  - **Minimap ring:** 0.82–0.97 full and 0.63–0.87 half.
+  - **Around:** ≤ 0.015.
+  - **Arrow:** 0.042–0.296 full and 0.048–0.325 half. Two samples read under 0.07 (0.042/0.048 and
+    0.067/0.066), each with the arrow turned off upright, as on 2026-12-05 (0.040/0.035).
+  - **Off-world (55 looks):** two samples were GRB's in-game Options menu, read `unknown` (correct). The
+    ring reaches 0.30 at half scale on a loading screen (the docstring said ≤ 0.23), the arrow is 0
+    everywhere, and the minimap is never seen.
+  - The arrow's darker blue, turned, is likely ReShade's (**inferred**). Its floor of 0.02 holds on all
+    24 modded world frames, with a minimum of 0.035. It is not retuned.
+- **Tested (offline):**
+  - **Selftest:** 50 passed, 1 skipped. Two new checks:
+    - a dark outfit (luma ~24) reads ready, and an empty box at luma 5 reads busy;
+    - a dark model filling a quarter of the box reads ready, which pins the floor below 0.25.
+
+    Without the second check, every frame on hand reads 0.0 or ≥ 0.48 at luma > 12, and no test told 0.10
+    from 0.30.
+  - **Mutations:** each of these, in a copy, fails the selftest:
+    - the old floor (0.30) alone;
+    - the old luma (40) alone;
+    - both together, which is the old check. This one also fails the replay on the real modded loaded
+      frame (`charsel_busy says {'model_lit': 0.25}, expected loaded`).
+  - **`replay_record.py --today`:** 18/18. It now also checks the two modded frames (t157 busy, t160
+    loaded) when present: `modded_frames_checked: 2`.
+  - **`replay_s1a.py`:** 7/7.
+- **The watcher** is `watch_launch2.py` (the session's scratch). It waits for a GRB main window, then
+  takes a look a second to the world. Each look gets full and half classify, the minimap at both scales,
+  and the gate marks on character select. Then one world sample a minute, rewriting `watch.json` after
+  each saved frame.
+
 ## 4. The hem metric (v2)
 
 The memory probe (layer 3) measures the hem directly, and its `ratio_to_rest` is the harness's

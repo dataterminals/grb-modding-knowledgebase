@@ -11055,3 +11055,18 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
   - **Inferred:** night, a mod or a post-process darkens it.
 
   The colour test is not retuned on two frames. Next: modded world frames on the next window (notes §3.4).
+- **2026-12-06 (live, read-only, then offline): the modded install's first launch, watched; the spinner
+  gate's model cue fixed.** The re-armed watcher rode the maintainer's own launch (about 74 s from the title
+  to the world), then took 20 world samples, sending nothing.
+  - **Verified:** every screen reads the same at full and half scale (58 looks). The modded title,
+    connecting, loading and character select match the vanilla references.
+  - **Verified:** ReShade 6.6.2 is on the modded install. Its compile banner is on the first frames.
+  - **Verified:** the modded operator (black mask, dark top) reads a lit share of only 0.25–0.31 at
+    luma > 40. Under the old floor of 0.30, a loaded character select read busy.
+  - **The fix:** "lit" is now luma > 12, with a floor of 0.10. Busy frames with no model read 0.0
+    (box max luma 5); vanilla loaded reads 0.58–0.70, the modded 0.49.
+  - **Verified:** all 23 modded world frames read `world` at both scales. The arrow is 0.042–0.325 (0.035
+    on 12-05), low only when turned. Off-world, the minimap is never seen.
+  - **Inferred:** ReShade darkens the arrow. It is not retuned.
+
+  Selftest 50 + 1 skip; replays 18/18 (plus the two modded frames) and 7/7 (notes §3.4).
