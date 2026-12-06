@@ -3116,12 +3116,20 @@ def path_check(path, refs, input="keys", background=False):
 
 # Character select's busy marks (notes §3.4, probe B). Two looks of busy are on record: a cyan spinner ring on
 # the operator's chest (2026-12-04: 268-308 px in SPINNER_BOX at 1584 wide, the model up or not) and, in the
-# 04:28 record, no operator model at all (MODEL_BOX dark, share lit 0.0, no ring there). Loaded, every frame
-# we have reads 0 ring px and a lit share of 0.51-0.64 (the record, M3b, W, probe B). So ready = no ring AND
-# the model up, on READY_HOLD looks in a row READY_HOLD_GAP_S apart. Not the card's popup: GRB's hover
-# follows its own cursor, and probe B never saw the popup though the screen was ready.
+# 04:28 record, no operator model at all (MODEL_BOX near black, a grey ring lower down, outside SPINNER_BOX).
+# Loaded, every frame we have reads 0 ring px. "Lit" is luma > MODEL_LUMA, set from the modded install's
+# first launch (2026-12-06, notes §3.4):
+# - every busy frame with no model, vanilla and modded, reads a lit share of 0.0 (box max luma 5);
+# - vanilla operators read 0.51-0.64 (the record, M3b, W, probe B);
+# - the modded operator, in a dark outfit and mask, read only 0.25-0.31 at luma > 40 (the old floor of 0.30
+#   called it busy), and 0.49 at luma > 12.
+# Frames that read in between (0.03-0.07 in the record) are the title and a loading screen: the check only
+# ever judges frames classified as character select. So ready = no ring AND the model up, on READY_HOLD looks
+# in a row READY_HOLD_GAP_S apart. Not the card's popup: GRB's hover follows its own cursor, and probe B never
+# saw the popup though the screen was ready.
 SPINNER_BOX = (0.47, 0.44, 0.53, 0.56)          # fractions of the client area: x0, y0, x1, y1
-MODEL_BOX, MODEL_LIT_MIN = (0.44, 0.12, 0.56, 0.40), 0.30    # her head and chest; share of pixels with luma > 40
+MODEL_BOX, MODEL_LIT_MIN = (0.44, 0.12, 0.56, 0.40), 0.10    # her head and chest; share of pixels lit
+MODEL_LUMA = 12                                 # lit = luma (0-255) above this; no model reads <= 5
 READY_HOLD, READY_HOLD_GAP_S = 3, 0.15
 # The gate's own check right before the button takes one look, not READY_HOLD, when the step's ready wait passed
 # within READY_FRESH_S, and inside a blip: classify costs ~0.8 s a full-size frame (2026-12-04), so 3 looks in
@@ -3142,7 +3150,8 @@ def charsel_busy(f):
     b, g, r = _box_planes(f, SPINNER_BOX)
     ring = sum(1 for i in range(len(b)) if g[i] > 150 and b[i] > 150 and r[i] < 110)
     b, g, r = _box_planes(f, MODEL_BOX)
-    lit = sum(1 for i in range(len(b)) if 299 * r[i] + 587 * g[i] + 114 * b[i] > 40000) / max(1, len(b))
+    lim = MODEL_LUMA * 1000
+    lit = sum(1 for i in range(len(b)) if 299 * r[i] + 587 * g[i] + 114 * b[i] > lim) / max(1, len(b))
     why = {}
     if ring:
         why["spinner_px"] = ring
@@ -5009,9 +5018,9 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
 
     sw, sh = 200, 100                              # charsel_busy on synthetic frames (BGRA)
 
-    def _cs(model, ring):
-        px = bytearray(b"\x00\x00\x00\xff" * (sw * sh))
-        boxes = ([(MODEL_BOX, (90, 100, 110))] if model else []) + \
+    def _cs(model, ring, model_bgr=(90, 100, 110), bg=(0, 0, 0), model_box=MODEL_BOX):
+        px = bytearray(bytes(bg) + b"\xff") * (sw * sh)
+        boxes = ([(model_box, model_bgr)] if model else []) + \
             ([((0.48, 0.47, 0.52, 0.53), (220, 200, 40))] if ring else [])     # lit grey; cyan (B, G, R)
         for (x0, y0, x1, y1), bgr in boxes:
             for y in range(int(y0 * sh), int(y1 * sh)):
@@ -5023,6 +5032,13 @@ def selftest(no_input=False, keep_dir=None, force_window=False, no_window=False)
     ok("charsel_busy: loaded (the model up, no ring) is ready; the cyan ring, or no model, is busy",
        cbusy[0] is None and (cbusy[1] or {}).get("spinner_px", 0) > 0 and "model_lit" not in (cbusy[1] or {})
        and cbusy[2] == {"model_lit": 0.0}, cases=cbusy)
+    cdark = [charsel_busy(_cs(True, False, model_bgr=(22, 24, 26))), charsel_busy(_cs(False, False, bg=(5, 5, 5)))]
+    ok("charsel_busy: a dark outfit (luma ~24, the modded operator's mask and top) is ready; the empty box at "
+       "luma 5 (no model) is busy", cdark[0] is None and cdark[1] == {"model_lit": 0.0}, cases=cdark)
+    x0, y0, x1, y1 = MODEL_BOX                     # a model filling a quarter of the box (a slim or turned operator)
+    cpart = charsel_busy(_cs(True, False, model_bgr=(22, 24, 26), model_box=(x0, y0, x0 + (x1 - x0) / 4, y1)))
+    ok("charsel_busy: a dark model filling a quarter of MODEL_BOX is ready (the floor is 0.10, not 0.30: the "
+       "modded operator read 0.25 at the old luma)", cpart is None, case=cpart)
 
     ready_t = Frame(title.w, title.h, title.data)  # the same picture, another object: "ready" for the stub check
     READY_CHECKS["_selftest"] = lambda f: None if f is ready_t else {"busy": 1}
