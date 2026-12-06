@@ -10973,3 +10973,55 @@ maintainer kept working; GRB 56288 was launched by the hub.
     the second.
 - **So the background route holds.** Still to build and check: the blips (W3, W4, W6), and a click
   gated on the popup.
+
+## Entry — 2026-12-06 — ATK's author's wiki on cloth, mapped to GRB; ATK is at 1.3.7; which way kind 0 points is open
+
+**Why:** the maintainer asked the hub to clone ATK's repo, then to dig into what it says about cloth.
+ATK's source isn't public. Its author publishes `Kamzik123/AnvilToolkit-Resources` (tutorials,
+per-game file lists, reference maps) and a GitHub wiki.
+
+**Done (offline, nothing run against GRB):**
+- **Cloned on SylDesk** into `H:\Github Repositories\`, next to this repo:
+  - `AnvilToolkit-Resources`, blobless (full history, current files only; head `5147058`, 2.47 GB on disk);
+  - `AnvilToolkit-Resources.wiki` (head `a7ee3e0`).
+- **Nexus** (Modding Tools, mod 455), read in the browser: the current release is **1.3.7**
+  (2026-09-09, 26.4 MB). The 1.3.2–1.3.7 changelog entries for GRB and cloth are in
+  [`../docs/04-anvil-toolkit.md`](../docs/04-anvil-toolkit.md).
+  - None names GRB for cloth.
+  - 1.3.3 stops GRB vertex colour 3 being deleted on import.
+  - 1.3.5 adds a mesh-to-cloth UI.
+  - 1.3.7 adds Unity and Syndicate custom cloth and fixes Unity+ cloth colours being read wrongly.
+  - Not downloaded: the maintainer's "not yet".
+- **A read-only helper compared** the wiki's Creating Custom Cloth and Cloth Settings pages
+  with `docs/11`, `reference/cloth-section-types.md` and this log. The hub checked the claims it
+  wrote up against the sources. The full table is now in
+  [`../docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md#what-atks-own-wiki-says-about-cloth-mapped-to-grb).
+
+**Verified:**
+- The wiki's cloth pages never mention GRB.
+- The Cloth Settings page scopes itself to AC1–Rogue (legacy cloth), so its gravity-bone and
+  skinning fields don't describe MotionCloth.
+- `docs/11`'s lineage table wrongly put Unity and Syndicate under legacy cloth. ATK's
+  `ClothProperties.Write` already truncates per game for both (decompile), and the wiki agrees.
+  Corrected.
+
+**Inferred (needs GRB bytes, a live read or a 1.3.7 decompile):**
+- **Kind 0's polarity.** The wiki authors Colour 0 as rigidity (white = pinned, unpainted =
+  pinned). This KB reads GRB's kind 0 as ATK 1.3.1's MaxDistance (0 = pinned), by array order.
+  - The male kilt's kind 0 runs 0.99 at the waist → 0 at the hem (2026-12-04). Read as
+    rigidity, that's natural. Read as MaxDistance, it's backwards.
+  - If GRB stores rigidity, T1's gradient frees the waist and pins the hem harder. Its
+    pre-registered outcomes would then misread the result.
+  - The hub flagged this to layer 3, with the maintainer's go, before T1 runs. What settles it:
+    R3 (read-only), the attachment rows across all vanilla cloths (offline), or a 1.3.7
+    decompile.
+- **New, unchecked on GRB:** the manifold-cage rule and the mesh's "Dynamic" flag.
+- **Conflict:** the wiki's single global Gravity Scale vs the per-vertex `GravityScale` array in
+  ATK's format (the female kilt paints it 1.0 → 0.02).
+- **Correction to the hub's own first read:** `UseGravityBone` isn't a lead for the kilt.
+  It belongs to legacy `ClothSettings`.
+
+**Next:**
+- Layer 3 amends T1's outcome table for both polarities, adds a jitter row, and ranks the
+  ways to settle polarity.
+- A 1.3.7 download and decompile waits for the maintainer's word.

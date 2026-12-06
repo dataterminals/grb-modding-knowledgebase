@@ -19,8 +19,10 @@ The Anvil engine has had two cloth systems, and ATK implements both:
 
 | System | Classes | Used by |
 | --- | --- | --- |
-| **Legacy cloth** | `Cloth`, `ClothLOD`, `ClothSettings`, `ClothState`, `ClothActionSettings` | older AC games (AC2–Rogue, Unity, Syndicate) |
-| **MotionCloth** (modern) | `ClothPackage` → `MotionBody` → `MotionSection`s | **Origins/Odyssey-era and GRB** |
+| **Legacy cloth** | `Cloth`, `ClothLOD`, `ClothSettings`, `ClothState`, `ClothActionSettings` | older AC games (AC1/AC2–Rogue) |
+| **MotionCloth** (modern) | `ClothPackage` → `MotionBody` → `MotionSection`s | **Unity, Syndicate, Origins/Odyssey-era and GRB** |
+
+> **Corrected 2026-12-06:** this table used to put Unity and Syndicate under legacy cloth. ATK's own `ClothProperties.Write`, a MotionCloth section, truncates per game for Unity and Syndicate (see "Per-game truncation" below, verified by decompile). ATK's author's wiki also names Unity, Syndicate and Origins as MotionCloth games. ATK 1.3.1 still reads all of them through its `Cloth : SoftBody` class, which is why Unity and Syndicate appear in `SoftBody.SupportedGames` (see "The tooling gap" below).
 
 **GRB uses MotionCloth.** ATK added `ClothPackage` support in v1.3.0, can load Cloth/SoftBody/MotionSoftBody in the Mesh Viewer, export them to GLB, and (per its changelog) "port Unity+ cloth to the older games." The rest of this doc focuses on **MotionCloth**, the GRB-relevant one.
 
@@ -250,6 +252,12 @@ A key clarification for anyone weight-painting cloth: the value that controls cl
 
 > **How the paint is stored on GRB (verified 2026-07-03).** ATK's `MotionSoftBodyLOD` reader (for its *supported* games) expects the 6 per-sim-vertex paint arrays — `VertexMaxDistance`, `BackStop`, `GravityScale`, `Damping`, `SkinWidth`, `Friction` (in that order, MaxDistance first) — **length-prefixed**. GRB writes them **BARE instead: `6 × byte[V]` contiguous** (no length prefixes), the whole block ending exactly at the `ClothPackage`'s trailing `int32 blobLen`. So to locate/edit `VertexMaxDistance` in a GRB cloth, take the **first `V` bytes** of that `6·V` run. Verified on both Tactical Kilt cloths and both their LODs. (A spatial correlation to the §4363 sim positions was weak, so the paint uses a different vertex order than the position buffer.)
 
+> ⚠️ **Polarity is unverified on GRB (raised 2026-12-06).** "0 = pinned" is ATK 1.3.1's MaxDistance convention, and "GRB's first per-vertex kind is MaxDistance" rests on ATK's array order. ATK's author's wiki (see [below](#what-atks-own-wiki-says-about-cloth-mapped-to-grb)) teaches the opposite convention for *authoring*: Color 0 is **rigidity**, white (1) = pinned, black (0) = free, and unpainted counts as pinned.
+> - **Our bytes** (research log 2026-12-04, "per-vertex data"): the male Tactical Kilt's kind 0 runs 0.99 at the waist → 0 at the hem. Read as rigidity, that's a waist pinned and a hem free. Read as MaxDistance, it's backwards: the hem pinned, the waist free.
+> - **Which one GRB stores is open.** ATK 1.3.7's changelog fixes "Unity+ cloth colours being read incorrectly", so 1.3.1's colour mapping is suspect too.
+> - **What settles it:** a read-only window on a male operator (R3 in [`../meta/notes-harness-memory.md`](../meta/notes-harness-memory.md)), the attachment rows across all vanilla cloths, or a decompile of 1.3.7's converter.
+> - Until then, read any paint edit, T1 included, under both polarities.
+
 ### The tooling gap (why it "can't be used right now")
 
 **ATK v1.3.1's hardcoded cloth reader is gated off for GRB** — so the Mesh-Viewer, GLB export, `ToMesh`, and cloth **generation** never run on GRB cloth. `Cloth : SoftBody` uses `SoftBody.Read`, whose very first line throws unless the game is in `SoftBody.SupportedGames` = {AC2, Brotherhood, Revelations, AC3, AC3Remastered, BlackFlag, Rogue, Unity, Syndicate} — **`GhostReconBreakpoint` is not in it**. The exception is caught and the resource is marked `Failed`, so its states/LODs/ClothPackage are never parsed by that path. In the GUI a GRB cloth never reaches the Mesh Viewer: `FileHandler.ProcessFile` first looks up the class's `SupportedGames` (for `Cloth`, the one it inherits from `SoftBody`) and, when the active game isn't in it, sends the file to the schema path below, which for GRB hands it to Windows. The Mesh-Viewer cloth action repeats the same check. *(Verified 2026-12-03: decompile, plus reflection on the loaded DLL, which finds `SoftBody`'s list on `Cloth`.)* (This is also why the `MotionClothLOD`/`ClothLOD` LOD schemas don't describe GRB's bytes — both LOD families exclude GRB too; see the render↔sim section below.)
@@ -264,6 +272,39 @@ A key clarification for anyone weight-painting cloth: the value that controls cl
 > - The same gap stops the shader-graph export, a developer test entry in the explorer (`Context_TestCompileShader_Click`) that reads a `MaterialTemplate` through `ActiveSchema` without a null check.
 >
 > So "tune GRB cloth via ATK XML" is not an untested route: ATK 1.3.1 doesn't have one.
+
+## What ATK's own wiki says about cloth, mapped to GRB
+
+ATK's author keeps a tutorial wiki on GitHub (`Kamzik123/AnvilToolkit-Resources`). This section compares two of its pages with what this KB has on GRB:
+- **Creating Custom Cloth**, edited 2026-08-01/02;
+- **Cloth Settings**, 2026-04-09.
+
+Compared on 2026-12-06 against wiki commit `a7ee3e0`.
+
+**The wiki never mentions GRB.** Treat every row below as author documentation for other Anvil games: inferred for GRB unless the status says verified. The Cloth Settings page itself says it covers only AC1 to Rogue. So its `ClothSettings` fields, including `UseGravityBone`, `GravityBoneID` and `GravityBoneScale`, describe legacy cloth and have no known MotionCloth counterpart. The closest GRB analogue is Reflex3's gravity node ([`../reference/skeleton-reflex3-physics.md`](../reference/skeleton-reflex3-physics.md)).
+
+| Wiki concept (MotionCloth) | What the wiki says | GRB status in this KB |
+| --- | --- | --- |
+| Visual mesh driven by a small simulation mesh | A detailed mesh is projected onto a cage of about 50–200 points, and the cage must sit close to it | **Verified on GRB:** the render↔sim mapping (below) rebuilds the render mesh from the cage to 0.45 mm; the kilt's LOD0 cage has 262 particles |
+| Both meshes skinned to one skeleton | Required | **Verified on GRB** (the sim cage and the render mesh are both skinned) |
+| Manifold cage | Each cage edge is shared by at most two triangles, or MotionCloth rejects the cage | **New.** Checkable offline from `ClothMeshIndexBuffer` (4371) for every vanilla cage |
+| "Dynamic" flag on the mesh | The visual mesh must carry it for cloth to work | **New, unchecked on GRB** |
+| Colour 0: rigidity | White = pinned, black = free, unpainted = pinned; stay at 0.05 or above, since fully free points go unstable | **Conflicts in polarity** with ATK 1.3.1's MaxDistance (0 = pinned). See the polarity warning [above](#the-weight-paint-is-maxdistance-stored-as-a-vertex-color) |
+| Colours 1–4: BackStop, damping, skin width, friction | Optional per-point layers | GRB has six per-vertex kinds; the kilt enables kinds 0 and 2. Which colour is which kind is **inferred** from ATK's array order |
+| Gravity Scale | One global multiplier, "not painted per point" | **Conflict:** ATK's arrays include a per-vertex `GravityScale`, and the female kilt's kind 2 runs 1.0 → 0.02 from waist to hem, scaled by §4357 +26 (research log 2026-12-04) |
+| Gravity (0, 0, −10), Z up | The default | **Verified stored and loaded:** four copies per body. S1's +10 reached the live instance, yet the hem still hangs, so whether the solver uses this field is open |
+| Blend Factor, Max Speed | Higher blend hugs the animated pose; Max Speed caps runaway points | **Inferred:** ATK's field order fits GRB's §4357 only up to about +34, and the kilt's +34 reads −0.0 |
+| Structural / Shearing / Bending / Stretching constraints | On / off / on / on by default | **Location verified** (§4356 flags); vanilla values not surveyed |
+| Sphere Radius Scale | Not used by MotionCloth | **New** |
+| Convert to Cloth | Needs ATK 1.3.7+ for MotionCloth games | **Unknown for GRB:** 1.3.1 gates GRB out ("The tooling gap" above). See [`04`](04-anvil-toolkit.md) for the 1.3.2–1.3.7 changelog |
+
+**For the poncho** ([`../meta/project-goal.md`](../meta/project-goal.md)): the wiki's pipeline builds a fresh cage for a new mesh. Our rebind keeps the coat's cage, paint and constraints and regenerates only the mapping (approach 4 below). The wiki's rule that the visual mesh must sit close to its cage carries over: a poncho has to be fitted to the coat's cage. *Inferred:* even if 1.3.7 runs for GRB, its generator may not write GRB's layout. In 1.3.1 it produces `VisualVertexMappings`, which real GRB cloths leave empty; GRB uses the barycentric `ClothAdditionalVertices*` sections instead (research log, "`VisualVertexMappings` = 0").
+
+**For the pinned kilt hem**, the wiki adds candidates rather than answers. Layer 3 triages them in [`../meta/notes-harness-memory.md`](../meta/notes-harness-memory.md):
+- the polarity question;
+- Blend Factor at §4357 +34;
+- the global scalar at +26;
+- an undecoded 192-byte `SoftBodySettings` that could hold a skinning floor.
 
 ## A practical approach to cloth modding (current best guidance)
 

@@ -221,7 +221,11 @@ only the embedded `ClassID` decides what the game replaces.
   (community-reported, 2026-10-04 entry); this KB's format facts were decompiled from **1.3.1**.
   Confirm nothing relevant changed before treating 1.3.1 behaviour as current. *(Partly settled
   2026-08-09: the build installed on SylDesk — `E:\Anvil Toolkit\` — **is 1.3.1**, so KB facts match the
-  tool actually in use. A 1.3.4 build still hasn't been examined.)*
+  tool actually in use. A 1.3.4 build still hasn't been examined.)* **2026-12-06:** Nexus lists
+  **1.3.7** (2026-09-09) as current. Its changelog adds custom cloth for Unity/Syndicate and fixes
+  GRB vertex colour 3 being deleted on import (1.3.3). Not downloaded: the maintainer's "not yet".
+  A decompile would settle whether GRB passes the cloth gate and how paint colours map to the
+  arrays ([`../docs/04-anvil-toolkit.md`](../docs/04-anvil-toolkit.md)).
 - **BuildTable unknowns:** ~~the `Type` code~~ (resolved 2026-09-16; Vector4 `0x0D0000` added
   2026-11-30). Whether `ForceBuilTableTOCOrder` (ATK's spelling) is ever populated. Resolve
   field-name hashes `x73B5D0A0` / `x67660D91`. ~~Only one export seen~~: weapons, solid colours,
@@ -243,6 +247,11 @@ side quest; don't let it become the objective again.
 Can a modified cloth take effect *at all*? Everything in route (A) depends on the answer. **For
 loading, yes (2026-12-04):** the game reads our cloth file from the patch-forge override, and its
 values reach the runtime instance. What a gravity flip *does* is still open.
+
+> ⚠️ **Before T1 (2026-12-06):** ATK's author's wiki authors cloth paint as *rigidity* (1 = pinned).
+> T1 assumes kind 0 is MaxDistance (0 = pinned). The male kilt's waist→hem values fit rigidity
+> better. Layer 3 is amending T1's outcome table for both polarities. See
+> [`../docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md#the-weight-paint-is-maxdistance-stored-as-a-vertex-color).
 
 > **🟢 2026-12-04 04:14–04:23: S1 again, with layer 3's read. Our cloth loads; the hem still
 > hangs.** Research-log 2026-12-04 has the run in full.
