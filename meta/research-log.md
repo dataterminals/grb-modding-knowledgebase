@@ -11959,6 +11959,8 @@ per-game file lists, reference maps) and a GitHub wiki.
   It belongs to legacy `ClothSettings`.
 
 **Next:**
-- Layer 3 amends T1's outcome table for both polarities, adds a jitter row, and ranks the
-  ways to settle polarity.
+- ~~Layer 3 amends T1's outcome table~~ Done the same day (the 2026-12-03 (seventh) addendum):
+  a 108-body census leans MaxDistance 5:2 without settling it. It kills +34 as Blend Factor
+  and +26 as a gravity scale, and raises kind 2 as a possible pin weight. T1's table now reads
+  each pattern three ways, with a jitter row. `docs/11` is updated to match.
 - A 1.3.7 download and decompile waits for the maintainer's word.

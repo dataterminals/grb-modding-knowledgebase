@@ -264,7 +264,10 @@ values reach the runtime instance. What a gravity flip *does* is still open.
 
 > ⚠️ **Before T1 (2026-12-06):** ATK's author's wiki authors cloth paint as *rigidity* (1 = pinned).
 > T1 assumes kind 0 is MaxDistance (0 = pinned). The male kilt's waist→hem values fit rigidity
-> better. Layer 3 is amending T1's outcome table for both polarities. See
+> better. Layer 3's 108-body census (2026-12-06) leans MaxDistance 5:2 without settling it, and
+> adds a risk: kind 2 may be a pin weight, which T1 sets to 1.0. T1's outcome table now reads
+> each pattern three ways. Settle polarity first: decompile ATK 1.3.7 (needs the maintainer's
+> yes), or R3 (read-only). See
 > [`../docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md#the-weight-paint-is-maxdistance-stored-as-a-vertex-color).
 
 > **🟢 2026-12-04 04:14–04:23: S1 again, with layer 3's read. Our cloth loads; the hem still

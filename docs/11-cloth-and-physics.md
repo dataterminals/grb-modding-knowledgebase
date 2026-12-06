@@ -291,20 +291,20 @@ Compared on 2026-12-06 against wiki commit `a7ee3e0`.
 | "Dynamic" flag on the mesh | The visual mesh must carry it for cloth to work | **New, unchecked on GRB** |
 | Colour 0: rigidity | White = pinned, black = free, unpainted = pinned; stay at 0.05 or above, since fully free points go unstable | **Conflicts in polarity** with ATK 1.3.1's MaxDistance (0 = pinned). See the polarity warning [above](#the-weight-paint-is-maxdistance-stored-as-a-vertex-color) |
 | Colours 1–4: BackStop, damping, skin width, friction | Optional per-point layers | GRB has six per-vertex kinds; the kilt enables kinds 0 and 2. Which colour is which kind is **inferred** from ATK's array order |
-| Gravity Scale | One global multiplier, "not painted per point" | **Conflict:** ATK's arrays include a per-vertex `GravityScale`, and the female kilt's kind 2 runs 1.0 → 0.02 from waist to hem, scaled by §4357 +26 (research log 2026-12-04) |
+| Gravity Scale | One global multiplier, "not painted per point" | **Conflict:** ATK's arrays include a per-vertex `GravityScale`, and the female kilt's kind 2 runs 1.0 → 0.02 from waist to hem (research log 2026-12-04). In the kilt, §4357 +26 holds kind 2's range. Across all 108 vanilla bodies, +26 is a small value with equal copies: a length, not a gravity scale (census, 2026-12-06) |
 | Gravity (0, 0, −10), Z up | The default | **Verified stored and loaded:** four copies per body. S1's +10 reached the live instance, yet the hem still hangs, so whether the solver uses this field is open |
-| Blend Factor, Max Speed | Higher blend hugs the animated pose; Max Speed caps runaway points | **Inferred:** ATK's field order fits GRB's §4357 only up to about +34, and the kilt's +34 reads −0.0 |
+| Blend Factor, Max Speed | Higher blend hugs the animated pose; Max Speed caps runaway points | **Not at +34 (verified 2026-12-06):** §4357 +34 is a zero byte in all 108 vanilla bodies, so GRB's layout has shifted from ATK's there; the float at +35 reads 1.0–1.06. Where GRB keeps Blend Factor is open |
 | Structural / Shearing / Bending / Stretching constraints | On / off / on / on by default | **Location verified** (§4356 flags); vanilla values not surveyed |
 | Sphere Radius Scale | Not used by MotionCloth | **New** |
 | Convert to Cloth | Needs ATK 1.3.7+ for MotionCloth games | **Unknown for GRB:** 1.3.1 gates GRB out ("The tooling gap" above). See [`04`](04-anvil-toolkit.md) for the 1.3.2–1.3.7 changelog |
 
 **For the poncho** ([`../meta/project-goal.md`](../meta/project-goal.md)): the wiki's pipeline builds a fresh cage for a new mesh. Our rebind keeps the coat's cage, paint and constraints and regenerates only the mapping (approach 4 below). The wiki's rule that the visual mesh must sit close to its cage carries over: a poncho has to be fitted to the coat's cage. *Inferred:* even if 1.3.7 runs for GRB, its generator may not write GRB's layout. In 1.3.1 it produces `VisualVertexMappings`, which real GRB cloths leave empty; GRB uses the barycentric `ClothAdditionalVertices*` sections instead (research log, "`VisualVertexMappings` = 0").
 
-**For the pinned kilt hem**, the wiki adds candidates rather than answers. Layer 3 triages them in [`../meta/notes-harness-memory.md`](../meta/notes-harness-memory.md):
-- the polarity question;
-- Blend Factor at §4357 +34;
-- the global scalar at +26;
-- an undecoded 192-byte `SoftBodySettings` that could hold a skinning floor.
+**For the pinned kilt hem**, the wiki adds candidates rather than answers. Layer 3 triaged them on 2026-12-06 with a census of all 108 vanilla cloth bodies; details are in [`../meta/notes-harness-memory.md`](../meta/notes-harness-memory.md) and the research log's 2026-12-03 (seventh) addendum:
+- **Polarity: open, leaning MaxDistance.** The w flags (−1/−2) mark the top attachment rows in 101 bodies, so the free bottom is what tells the two readings apart. There, kind 0 ≈ 1 in five bodies (the Arcturus jacket ×4, female kilt LOD1) and ≈ 0 in two (the male kilt). MaxDistance (0 = pinned) also explains female LOD0's all-zero kind 0 as the pin we measured. *Inferred, 5:2, not settled.*
+- **Killed:** Blend Factor at +34 (a zero byte everywhere), and +26 as a gravity scale.
+- **New risk:** kind 2 is shaped like a pin weight (1.0 at the waist → 0.02 at the hem). With 17 solver steps a frame, even 0.02 could hold a particle. T1 sets kind 2 to 1.0, which would then pin the whole kilt and read as "nothing changed". T1's outcome table now reads each pattern under all three readings.
+- **Still open:** an undecoded 192-byte `SoftBodySettings` that could hold a skinning floor.
 
 ## A practical approach to cloth modding (current best guidance)
 
