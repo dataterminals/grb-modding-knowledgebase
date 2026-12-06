@@ -87,8 +87,12 @@ def atk_selection(folder):
         files.append((n, _number(n), cid))
         if cid in picked:
             continue
-        stem = os.path.splitext(n)[0].split("_-_", 1)[-1]
-        picked[cid] = Pick(n, _number(n), tid, "" if stem.lower() == "unnamed" else stem,
+        # ATK names the record GetAfterOrEmpty("_-_") of the file's stem: a file named without
+        # "_-_" packs with an EMPTY name (seen 2026-12-05: two TEAMMATE_Template records
+        # named "VAR_Sentinel_Snow.BuildTable" etc. are nameless in every ATK repack).
+        stem = os.path.splitext(n)[0]
+        name = stem.split("_-_", 1)[1] if "_-_" in stem else ""
+        picked[cid] = Pick(n, _number(n), tid, "" if name.lower() == "unnamed" else name,
                            b[:h], b[h:])
     return picked, files
 

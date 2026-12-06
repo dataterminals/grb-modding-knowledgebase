@@ -36,9 +36,23 @@
 > ATK's `Backups\` (the oldest state — pre-update on SylDesk) or from the July
 > `D:\GRB_KnownGood_ForgeBackup_2026-07-02\` copies (pre-update and modded). Lanes 2A and 4 repack the
 > same forge from the same folder: run one test at a time, each starting and ending on
-> `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. SylDesk's install is vanilla except
+> `forge_inspect.py <forge> --folder <unpack folder>` IN SYNC. ~~SylDesk's install is vanilla except
 > MaungaNui's split patch, which carries W7 (live since 2026-10-10). Where the 2A, 2B and 4 steps say
-> "vanilla", they mean the forges those tests touch.
+> "vanilla", they mean the forges those tests touch.~~
+>
+> **🔁 Since 2026-12-05 SylDesk's install runs the MODDED profile:** the maintainer's 184 mods,
+> rebased onto the 2026-10-08 update ([research log, 2026-12-05](research-log.md)). After checking
+> them in game the maintainer decided: *"we're not testing on vanilla anymore"*. The live baseline is
+> now `DataPC_patch_01` `D4AB3374…`, `DataPC_Resources_patch_01` `33D5376A…` (38.26 GB),
+> `DataPC_extra_patch_01` `D3AF1C0E…`. The Bootstrap patch is still vanilla (`FDC8EF01…`), and
+> MaungaNui still carries W7. Every 2A, 2B and 4 step below that says "vanilla" or pins `754F960E…` /
+> `8C295AFD…` was written for the old baseline, and its unpack folders are vanilla-based, so
+> repacking them would wipe the mods. Restaging is the hub's call. `python tools/grb_profile.py
+> status` says which profile is live; `switch vanilla` puts the vanilla set back, stored in
+> `D:\GRB_Profiles\vanilla\`. **New mods go in through the workspace `D:\GRB_Profiles\workspace\`**
+> (its `README.txt` has the loop). GRB Mod Manager 1.0.6 points there since 2026-12-05, not at
+> `<install>\Extracted\`, whose `DataPC_patch_01.forge\` folder is the harness's
+> ([research log, 2026-12-05 (second)](research-log.md)).
 >
 > The dated callouts that used to sit between here and the lane table (2026-08-31 to 2026-11-30)
 > are in [*Provenance*](#provenance) at the end, text unchanged.
@@ -1234,7 +1248,9 @@ reverts byte for byte, and a vanilla copy with checksums is in `tbf_vanilla\`, b
 the maintainer's explicit OK.
 
 > ⚠️ **SylDesk's install is vanilla except MaungaNui's split patch, which carries W7 (live since
-> 2026-10-10; checked 2026-11-30, file metadata only).** The live
+> 2026-10-10; checked 2026-11-30, file metadata only).** *(Since 2026-12-05 `DataPC_patch_01`,
+> `DataPC_Resources_patch_01` and `DataPC_extra_patch_01` run the modded profile; MaungaNui and the
+> Bootstrap patch are untouched by that. See Start here.)* The live
 > `DataPC_TGT_WorldMap_MaungaNui_Split_patch_01.forge` is 829,652,992 B, written 2026-10-10 14:06:
 > W7, not the 779,780,096 B vanilla copy in the backup folder (SHA-256 `20BA95E3…8638`, re-hashed
 > 2026-12-01). The `.tbf` files are untouched (2025-09-30). **W7 is this lane's clean state:** every
