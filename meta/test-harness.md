@@ -1258,6 +1258,8 @@ The pin was first `3abfccf`, then `7ad4203` (the done run), then `73760a8` (the 
 - `grb_drive.py` and `grb_drive_pad.py`;
 - `paths/launch-to-world-pad.json`, `paths/grb-launch-screens.json` and `paths/connect-screens.json`.
 
+Since 2026-12-06 every pinned spec pins layer 2 at `f703a17`, on main since `7c36f86` (§11.6).
+
 > **Verified (2026-12-04, offline):**
 > - **The orchestrator's selftest: 446 checks on fake tools, all passing** (410 before the second
 >   reader's review; its seven new scenarios are in the research log). Ten of the first scenarios
@@ -1331,7 +1333,8 @@ its second reader, with the never-stick checks 56/56 live). The specs are `s1a-b
 
 - **No drive, no cues, no camera cross-check:** the camera isn't behind her.
 - **The path's time:** by `grb_drive`'s own formula its budget is 1,818 s worst case (1,071 s of
-  steps, 747 s of room for gaps in the maintainer's input). So `--deadline-s 1200` sits under a
+  steps, 747 s of room for gaps in the maintainer's input), at `d865acf`. At `f703a17` it is 3,020 s,
+  with the ready waits from behind counted (§11.6). So `--deadline-s 1200` sits under a
   1,260 s bound: twenty minutes to reach the world, then it stops itself with its JSON.
 - **A touch mid-blip:** it is swallowed, the blip aborts, and it is retried at the next gap, up to 5
   times; after that the path stops `did_not_arrive`.
@@ -1494,6 +1497,7 @@ one-call T1 probe.
   from layer 3, such as "a framed, identical copy of reference *k*". It is proposed, not built.
 
 **It runs when layer 2 is at `d865acf`.** Like S1a-pad on this branch, it pins layer 2 at `d865acf`.
+(Superseded: layer 2 is on main at `f703a17`, and every spec pins that since 2026-12-06, §11.6.)
 Main still has `87629c9`, so a run from main refuses on two pins until layer 2's branch is merged.
 A `t1-bg` spec follows the background route once that route is merged. It would keep the probe's
 reads and lose `kilt-motion`.
@@ -1600,3 +1604,95 @@ for mods-restore's branch, coordinated through the hub.
 > - Under heavy load (GRB running, 253 s) `pad-launch-hang` failed once and then passed twice. It is
 >   timing-sensitive, and is noted as a follow-up.
 > - `plan` reports the hold for all ten shipped specs. The only other problem is R2's missing put-in.
+
+### 11.6 Layer 2 re-pinned at `f703a17` (2026-12-06)
+
+**What changed.** Main `7c36f86` merged layer 2's background route through `f703a17`, plus its modded
+first look (`36b83e9`, notes only). Every spec still pinned `d865acf`, and SylG5's
+`vanilla-pad.sylg5` pinned `87629c9`. So `plan` refused on main: `grb_drive.py` and both paths no
+longer matched. All eleven pinned specs now pin `f703a17`:
+
+| File | At `f703a17` (the same on main `7c36f86`) |
+| --- | --- |
+| `tools/grb_drive.py` | `305EF7DB…8039` |
+| `tools/paths/launch-to-world-pad.json` | `913768DB…DFB7` |
+| `tools/paths/launch-to-world-bg.json` | `518E997B…670C` |
+| `grb_drive_pad.py`, `grb-launch-screens.json`, `connect-screens.json` | unchanged |
+
+**What's new in layer 2 since `d865acf`.** Each pin's `of` lists it:
+- **The spinner gate** (`45ee8a4`). The character click waits, with looks only, until character
+  select is loaded: no spinner ring, and the operator model up. Before, it waited for the card's
+  popup.
+- **The zero-move guard exception** (`87a5b64`, reviewed in `08fae9b`). An unmarked mouse move that
+  moves nothing, at our own point and at the real cursor, within 5 s of our own move, is logged in
+  `ignored_warps` instead of tripping as a hand. At most 20 in a run; off between blips.
+- **The keeper fixes** (`2d0b0d5`, reviewed in `7da85da`). The focus keepers send back every launch
+  window that takes the front by itself, follow the maintainer's window from the start, and back off.
+- **The two-click character step** (`6a61aa2`). A click loads only with the card's popup open, and
+  otherwise opens it, so there are two clicks. A gate that finds connecting or loading presses nothing
+  and counts it as arrival.
+- **The fast in-blip gate** (`f703a17`). Inside a blip, classify runs at half scale, and frames are
+  written after the blip.
+
+**What the specs' notes now say.**
+- **The pad path's own budget** is 1,311 s worst case: 1,071 s of steps, the 60 s grace, and 180 s of
+  ready waits at character select. `--deadline-s 600` is unchanged.
+- **The background path's** is 3,020 s: 1,053 s of steps, the 60 s grace, 900 s of ready waits from
+  behind, and 1,007 s of room for gaps.
+  - `--deadline-s 1200` is unchanged, under its 1,260 s bound.
+  - How long character select takes to load behind is open: not within ~80 s of blips at
+    `d865acf`, but within ~16 min in probe B. So a stop with `did_not_arrive` inside the twenty
+    minutes is possible. The deadline stays until a live background run says more.
+- **The background `await-game` note** describes the fixed keepers.
+- **Not yet seen live,** marked in every pin:
+  - this pad path end to end at `f703a17`, so the two-click step;
+  - the blips W3, W4 and W6, the ready waits from behind, and the two clicks in one blip;
+  - the modded install's title and character select, and `charsel_busy` on the modded operator.
+    Layer 2's re-armed watch is collecting them.
+
+  Since `d865acf`, only a scratch probe on `08fae9b` has run live, with GRB held in front: the
+  spinner gate on a loaded screen (13:51), and two clicks in one hold (13:58).
+
+**T1's specs.**
+- **Layer 3's amended outcome table** (`meta/notes-harness-memory.md`, 2026-12-06) is in both verdict
+  notes: O1, O2, O4B, O3, O3C, O4, the jitter row and O5. Each gives its band pattern and what the
+  verdict line reads.
+  - The verdict line reads only the hem ratio.
+  - The slots bands tell O3 from O3C and O4B.
+  - The asset block still decides O5.
+- **The open polarity call** opens both specs' notes. The maintainer hasn't decided whether to settle
+  kind 0's polarity first or run T1 as staged. The two ways to settle it are an ATK 1.3.7 decompile
+  (which needs their download yes) or R3.
+  - It is a flag, not enforced: T1 and its hooks are unchanged, and `plan` is clean for both specs.
+- **On `t1-bg`,** nothing swings the hem, so a freed band may show less standing still (inferred).
+  O1 against the rest is what that route tells surely.
+
+**The rest of the specs.**
+- The lane 2B and lane 4 notes now name `f703a17` for the background route.
+- Their hooks stay held, and so do lane 2A's S1 and the vanilla calibrations. `vanilla-pad` and
+  `vanilla-bg` start from vanilla.
+- SylG5's `vanilla-pad.sylg5` takes `vanilla-pad`'s pins, as its own about asks ("a change to any of
+  them belongs in both files").
+
+**Open: no modded calibration spec.** On this install the vanilla calibrations stay held. A modded
+twin would be `vanilla-pad`'s route with nothing put in, and start and end on `D4AB3374…`. It would
+give a baseline reading on the modded install before T1. T1's band comparisons use vanilla W5. The
+kilt's cloth is the base forge's in both profiles, since the modded patch_01 carries no kilt cloth.
+Not built; the hub's call.
+
+> **Verified (2026-12-06, offline):**
+> - **`plan` on every run spec,** from this branch at main `7c36f86`:
+>   - all eleven pinned specs match their pins, 5 of 5;
+>   - `t1-pad`, `t1-bg` and `vanilla-pad.sylg5` report no problems;
+>   - the rest report only their held hooks file, and R2 also its missing put-in.
+> - **The pins' hashes** are taken from `git show f703a17:<file>`, CRLF read as LF. They equal the
+>   working tree at `7c36f86` and the prefixes the hub reported.
+> - **The orchestrator's selftest:** 508 checks, all passing. Two are new:
+>   - every shipped spec on a route pins the same layer-2 files, and each route pins its own path;
+>   - both T1 verdict notes carry the amended table.
+>
+>   A mutation of each fails exactly its own check: SylG5's old `grb_drive.py` pin put back, and O4B
+>   dropped from `t1-bg`.
+>
+> **Not run:** anything live. The maintainer was playing GRB, with layer 2's read-only watch riding
+> along.

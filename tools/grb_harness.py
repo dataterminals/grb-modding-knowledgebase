@@ -2920,6 +2920,23 @@ def selftest():
                and "ASSET" in (tb["verdict"].get("note") or ""),
                "t1-bg.run.json: s1a-bg's background route and verdict, T1's hooks and t1-pad's probe (alone, no "
                "ready file, bound 240 s); the verdict note says the asset block proves T1 loaded")
+            ok(all(all(k in (s_["verdict"].get("note") or "") for k in ("O1", "O2", "O3", "O3C", "O4B", "JITTER", "O5"))
+                   for s_ in (tb, tp)),
+               "t1-pad and t1-bg carry layer 3's outcome table as amended for polarity (2026-12-06): O1, O2, O3, "
+               "O3C, O4B, the jitter row and O5 in each verdict note")
+        # one layer-2 pin per route (2026-12-06): every pad spec pins the same files, every background spec the
+        # same files, so a re-pin can't leave one behind (SylG5's copy sat at 87629c9 when the rest moved on)
+        by_route = {}
+        for f in shipped:
+            sp_ = load_spec(os.path.join(hdir, f))[0]
+            if sp_["pins"] and sp_["to_world"]:
+                rt = "bg" if "--background" in sp_["to_world"]["path"]["args"] else "pad"
+                by_route.setdefault(rt, {}).setdefault(json.dumps(sp_["pins"]["files"], sort_keys=True), []).append(f)
+        ok(all(len(v) == 1 for v in by_route.values())
+           and all(("tools/paths/launch-to-world-bg.json" in json.loads(next(iter(v)))) == (rt == "bg")
+                   for rt, v in by_route.items()),
+           f"every shipped spec on a route pins the same layer-2 files ({', '.join(f'{rt}: {sum(len(x) for x in v.values())} specs' for rt, v in sorted(by_route.items()))}), "
+           f"and each route pins its own path")
         # the copy-in put-ins from layer 4's <step>_repacked folders: their variables come from the runbook
         # in the repo, and check launch pins the exact forge the block copies in
         for hf, fx in (("lane2b-hill.hooks.json", "\\datapc_resources_patch_01.forge"),

@@ -11964,3 +11964,65 @@ per-game file lists, reference maps) and a GitHub wiki.
   and +26 as a gravity scale, and raises kind 2 as a possible pin weight. T1's table now reads
   each pattern three ways, with a jitter row. `docs/11` is updated to match.
 - A 1.3.7 download and decompile waits for the maintainer's word.
+
+## Entry — 2026-12-06 (second) — Layer 2 re-pinned at `f703a17`; T1's specs carry the amended outcome table
+
+**Trigger:** the hub, after main `7c36f86` merged layer 2's background route through `f703a17`.
+Every spec still pinned `d865acf`, or `87629c9` in SylG5's copy, so `plan` refused on main.
+Offline. The maintainer was playing GRB, so nothing was launched and nothing was written to the
+install.
+
+### VERIFIED
+- **Layer 2's files at `f703a17`,** hashed from `git show` with CRLF read as LF, equal the working
+  tree at `7c36f86`:
+  - `grb_drive.py` is `305EF7DB…8039`;
+  - `launch-to-world-pad.json` is `913768DB…DFB7`;
+  - `launch-to-world-bg.json` is `518E997B…670C`;
+  - `grb_drive_pad.py` and both screen files are unchanged.
+- **`grb_drive`'s own input budget** (its formula at `f703a17`, run on the path files):
+  - pad path: 1,311 s worst case (1,071 s of steps, the 60 s grace, 180 s of ready waits);
+  - background path: 3,020 s (1,053 s of steps, the 60 s grace, 900 s of ready waits, 1,007 s of
+    room for gaps).
+
+  The same formula at `d865acf`, which didn't count ready waits, gives 1,131 s and 1,878 s. The
+  orchestrator reads only `blip_aborted` and `not_ready` from the path's steps, and both tallies are
+  unchanged at `f703a17`.
+- **`plan` on every run spec:**
+  - all eleven pinned specs match, 5 of 5;
+  - `t1-pad`, `t1-bg` and `vanilla-pad.sylg5` report no problems;
+  - the rest report only their held hooks, and R2 also its missing put-in.
+- **The orchestrator's selftest:** 508 checks, all passing. Two are new: one layer-2 pin per route
+  across every shipped spec, and the amended table in both T1 verdict notes. Each fails under a
+  mutation: SylG5's old pin put back, and O4B dropped.
+
+### What was changed
+- **Every pinned spec now pins `f703a17`:** eight pad specs (SylG5's included) and three background
+  specs. Each pin's `of` names what changed since `d865acf`:
+  - the spinner gate (`45ee8a4`);
+  - the zero-move exception (`87a5b64`, reviewed in `08fae9b`);
+  - the keeper fixes (`2d0b0d5`, `7da85da`);
+  - the two-click step (`6a61aa2`);
+  - the fast in-blip gate (`f703a17`).
+
+  It also marks what is not yet seen live: the blips W3, W4 and W6, and the modded title and
+  character select.
+- **The path notes and the background `await-game` note** describe `f703a17`'s steps and budgets.
+  `--deadline-s 600` (pad) and `1200` (background) are unchanged.
+- **`t1-pad` and `t1-bg`:**
+  - their verdict notes carry layer 3's amended outcome table: O1, O2, O4B, O3, O3C, O4, the jitter
+    row and O5;
+  - their notes open with the maintainer's open call on settling polarity first (an ATK 1.3.7
+    decompile, or R3);
+  - T1 and its hooks are unchanged.
+
+### INFERRED, open
+- **How long character select takes to load with GRB behind.** It didn't within ~80 s of blips, and
+  did within ~16 min in probe B. With `--deadline-s 1200`, a background run may stop
+  `did_not_arrive` before it loads.
+- **On `t1-bg`,** with no drive, a freed band may show less standing still than under `kilt-motion`.
+
+### Next
+- Live: the blips and the modded title and character select (layer 2's watch), then a T1 run once
+  the maintainer decides on polarity.
+- Offered, not built: a modded calibration spec, since the vanilla calibrations stay held on this
+  install.
