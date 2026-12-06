@@ -1259,6 +1259,7 @@ The pin was first `3abfccf`, then `7ad4203` (the done run), then `73760a8` (the 
 - `paths/launch-to-world-pad.json`, `paths/grb-launch-screens.json` and `paths/connect-screens.json`.
 
 Since 2026-12-06 every pinned spec pins layer 2 at `f703a17`, on main since `7c36f86` (§11.6).
+Later that day `grb_drive.py` moved to `afffbf9`, which is not on main yet (§11.7).
 
 > **Verified (2026-12-04, offline):**
 > - **The orchestrator's selftest: 446 checks on fake tools, all passing** (410 before the second
@@ -1498,6 +1499,8 @@ one-call T1 probe.
 
 **It runs when layer 2 is at `d865acf`.** Like S1a-pad on this branch, it pins layer 2 at `d865acf`.
 (Superseded: layer 2 is on main at `f703a17`, and every spec pins that since 2026-12-06, §11.6.)
+(T1′, layer 3's test that discriminates, is §11.7: `t1prime-pad` and `t1prime-bg`. T1 as staged
+can't free the hem, inferred.)
 Main still has `87629c9`, so a run from main refuses on two pins until layer 2's branch is merged.
 A `t1-bg` spec follows the background route once that route is merged. It would keep the probe's
 reads and lose `kilt-motion`.
@@ -1607,6 +1610,8 @@ for mods-restore's branch, coordinated through the hub.
 
 ### 11.6 Layer 2 re-pinned at `f703a17` (2026-12-06)
 
+(Superseded for `grb_drive.py` the same day by `afffbf9`, §11.7. The rest of this section holds.)
+
 **What changed.** Main `7c36f86` merged layer 2's background route through `f703a17`, plus its modded
 first look (`36b83e9`, notes only). Every spec still pinned `d865acf`, and SylG5's
 `vanilla-pad.sylg5` pinned `87629c9`. So `plan` refused on main: `grb_drive.py` and both paths no
@@ -1696,3 +1701,114 @@ Not built; the hub's call.
 >
 > **Not run:** anything live. The maintainer was playing GRB, with layer 2's read-only watch riding
 > along.
+
+### 11.7 T1′ wired, and `grb_drive.py` re-pinned at `afffbf9` (2026-12-06)
+
+**The re-pin.**
+- **What changed:** layer 2's `afffbf9` is on `claude/harness-drive-day`, one commit past main's
+  `f703a17`. It fixes the spinner gate's model cue:
+  - "lit" is now luma > 12, with a floor of 0.10;
+  - it was luma > 40 with a floor of 0.30;
+  - the modded operator's black mask and dark top read 0.25–0.31 under the old cue, so a loaded
+    character select read busy.
+- **What it moves among the pinned files:** only `grb_drive.py`, from `305EF7DB…8039` to
+  `467AE0B6…3515`. Both paths are unchanged (pad `913768DB…`, background `518E997B…`), checked
+  against `git show afffbf9`. `grb_drive`'s budget formula is unchanged, so the path notes' budgets
+  stand (1,311 s pad, 3,020 s background).
+- **Where it applies:** all eleven pinned specs and the two new ones pin `afffbf9`. Main doesn't have
+  it yet. On any branch without it, `plan` lists `grb_drive.py`, and a run refuses until layer 2's
+  branch is merged.
+- **What each pin's `of` now says:**
+  - **Seen, read-only:** layer 2's watcher rode the maintainer's own launch of the modded install
+    (2026-12-06) and sent nothing.
+    - The modded title, connecting, loading, character select and world classify as on vanilla, at
+      both scales.
+    - ReShade 6.6.2 is on that install.
+    - The fixed cue reads that launch's busy and loaded frames right, offline.
+  - **Not yet seen live:**
+    - this pad path end to end, with its two-click step and the spinner gate passing the modded
+      operator in a drive;
+    - the blips W3, W4 and W6.
+
+**T1′, the test that discriminates.**
+- **The spec is layer 3's** (`22355ef`, `claude/memprobe-atk137-473e1e`). ATK 1.3.7's builder, decompiled
+  with the maintainer's yes, puts MaxDistance in §4365 buffer 4. The female kilt's cap is about 2 cm,
+  the tightest of 108 bodies.
+- **T1′ is S1's +10**, plus the female kilt's LOD0 and LOD1:
+  - MaxDistance: 0 for the top 20% of rest height, then linear to 0.5 m at 80% depth;
+  - kind 0, the gravity factor: 1.0 wherever MaxDistance is above 0.
+- **The build is layer 4's** (`71b8fa8`, `claude/harness-repack-74d200`, stage
+  `lane2a-t1prime-modded.stage.json`), in `D:\GRB_Backups\2026-11-30_lane2a\T1prime_modded_repacked\`:
+
+  | Forge | Size | SHA-256 |
+  | --- | ---: | --- |
+  | `DataPC_patch_01` | 1,403,060,224 | `8864A18F…D59D` |
+  | `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` | 44,105,728 | `B2D140B1…EC8E` |
+
+  Its `DataPC_patch_01` is built on `T1_modded_repacked`'s forge. Against T1's forge, only the female
+  kilt differs.
+
+**What was added.**
+- **`T1prime_modded_repacked\README.md`.** There was no README there, so the harness wrote one,
+  modelled on T1's (§11.5). It has three sections: `Variables`, `Put T1prime in` and `Take T1prime out`.
+  - Forges only: each copy goes to a `.harness-partial`, is hashed, then renamed over the live
+    forge.
+  - The take-out is T1's, word for word: it copies the modded profile back from `D:\GRB_Profiles\modded\`.
+- **`lane2a-t1prime.hooks.json`:**
+  - its start and end checks are `lane2a-t1`'s (the modded profile), so each refuses while the
+    other's test is in;
+  - launch is T1′'s two hashes;
+  - the put-in is pinned at `E315E28D…3EDE`, after reading the extracted script, and the take-out at
+    `8BCFFB69…CDE3`.
+- **`t1prime-pad` and `t1prime-bg`** are `t1-pad` and `t1-bg` with the new hooks and T1′ in the
+  probe: `--cloth T1′F --slots --asset-cloth T1′F --asset-cloth T1F`.
+  - **Why T1 is the second reference:** the base `DataPC_patch_01` held T1's kilt before T1′ was
+    swapped in. A copy identical to T1 says T1's kilt loaded.
+  - **The asset block's expected counts**, from the reference files with the probe's own `AssetRef`:
+    - a T1′ copy differs from T1 by 1,530 bytes over the two packages (1,131 in LOD0, 399 in LOD1);
+    - against S1 it differs by 784 (621 and 163), layer 4's and layer 3's count.
+  - **The route, the drive, the probe's flags and bound, and the verdict rules** are T1's (≤ 0.3
+    rides-up, ≥ 0.6 hangs-normally).
+  - **The verdict notes** carry layer 3's T1′ table: O1′, O2′, O3′, a blow-up row and O5. A T1′
+    reading counts only with a framed copy identical to T1′.
+  - **On `t1prime-bg`** (inferred): standing still, +10 still acts on the free particles, so O1′
+    needs no motion. A free hem under O2′ may hang near its rest and look like O3′; `t1prime-pad`
+    separates them.
+- **T1's specs.** The polarity flag that opened their notes is marked superseded in part: the
+  ATK 1.3.7 decompile settled it. T1 as staged leaves MaxDistance alone and can't free the hem
+  (inferred). T1 stays staged, with its amended table kept, and whether it runs is the maintainer's
+  call.
+
+> **Verified (2026-12-06, offline):**
+> - **Hashes:**
+>   - `grb_drive.py` at `afffbf9` is `467AE0B6…3515`, the hub's;
+>   - the other five pinned files equal main's;
+>   - T1′'s two forges hash as `SHA256SUMS.txt` and the hub say;
+>   - T1′'s female kilt is `C681F104…`, and its Bootstrap copy's packages equal the DataPC copy's.
+> - **`plan`, two ways:**
+>   - **From this branch alone,** every pinned spec matches 4 of 5, with `grb_drive.py` the miss.
+>     `t1prime-pad` and `t1prime-bg` report nothing else: both hook pins match.
+>   - **In a throwaway preview worktree:** `5bd4921` with `claude/harness-drive-day`,
+>     `claude/harness-repack-74d200` and `claude/memprobe-atk137-473e1e` merged, plus this change.
+>     Only the research log conflicted, and no file under `tools/` did.
+>     - All 13 pinned specs match 5 of 5.
+>     - `t1prime-pad`, `t1prime-bg`, `t1-pad`, `t1-bg` and `vanilla-pad.sylg5` are ready, with no
+>       problems.
+>     - The rest report only their held hooks, and R2 also its missing put-in.
+>     - The preview worktree was removed.
+> - **The orchestrator's selftest:** 514 checks, all passing, on this branch and in the preview.
+>   Three checks are new:
+>   - T1′'s specs against T1's;
+>   - T1′'s outcome table and expected counts in both verdict notes;
+>   - `lane2a-t1prime` against `lane2a-t1`.
+>
+>   The new specs add three more checks: two loads and a ready wait. A mutation of each new check
+>   fails exactly that check: S1 as the second reference, O3′ dropped, and a vanilla start hash.
+>
+> **Not run:** anything live. Nothing was written to the install.
+
+**Open.**
+- Whether T1 still runs before T1′, or T1′ replaces it, is the maintainer's call.
+- Layer 3's T1′ on vanilla's −10, which would split O2′'s two readings, is not built.
+- The merge batch comes after this report, on the maintainer's word: `claude/harness-drive-day`,
+  `claude/harness-repack-74d200`, `claude/memprobe-atk137-473e1e` and this branch.

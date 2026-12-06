@@ -12026,3 +12026,55 @@ install.
   the maintainer decides on polarity.
 - Offered, not built: a modded calibration spec, since the vanilla calibrations stay held on this
   install.
+
+## Entry — 2026-12-06 (third) — T1′ wired (`t1prime-pad`, `t1prime-bg`); `grb_drive.py` re-pinned at `afffbf9`
+
+**Trigger:** the hub, on the maintainer's go. Offline: no launch, no install writes, and no layer's
+branch merged into this one.
+
+### VERIFIED
+- **Layer 2's `afffbf9`** (`claude/harness-drive-day`), hashed from `git show` with CRLF read as LF:
+  - `grb_drive.py` is `467AE0B6…3515`, as the hub said;
+  - the pad and background paths, `grb_drive_pad.py` and both screen files equal main's.
+
+  The commit moves only the model cue (luma > 12, floor 0.10), so `grb_drive`'s budget formula is
+  unchanged.
+- **T1′'s forges** in `T1prime_modded_repacked\`:
+  - `DataPC_patch_01` is `8864A18F…D59D`, 1,403,060,224 B;
+  - the Bootstrap patch is `B2D140B1…EC8E`, 44,105,728 B.
+
+  Both match `SHA256SUMS.txt` and the hub. The female kilt is `C681F104…`.
+- **The asset block's expected counts**, from the reference files through `grb_memprobe`'s own
+  `AssetRef`:
+  - a T1′ copy differs from T1 by 1,530 bytes over female LOD0 and LOD1 (1,131 and 399);
+  - from S1 by 784 (621 and 163), equal to layer 4's build count and layer 3's dry run;
+  - from T1′'s Bootstrap copy by 0.
+- **`plan`:**
+  - **From this branch alone,** the pinned specs match 4 of 5 (`grb_drive.py` is the miss), and
+    `t1prime-pad` and `t1prime-bg` have no other problem.
+  - **In a throwaway preview merge** (this branch with `claude/harness-drive-day`,
+    `claude/harness-repack-74d200` and `claude/memprobe-atk137-473e1e`; only the research log
+    conflicted), all 13 pinned specs match 5 of 5.
+    - `t1prime-pad`, `t1prime-bg`, `t1-pad`, `t1-bg` and `vanilla-pad.sylg5` are ready.
+    - The rest report only their held hooks.
+- **The orchestrator's selftest:** 514 checks, all passing. Three are new, and each fails under its
+  own mutation.
+
+### What was changed
+- **Every pinned spec pins `grb_drive.py` at `afffbf9`.** Each pin's `of` records:
+  - the model-cue fix;
+  - the read-only sight of the modded install's screens (2026-12-06);
+  - what is still not seen live: the pad path end to end and the blips W3, W4 and W6.
+- **New:** `t1prime-pad`, `t1prime-bg` and `lane2a-t1prime.hooks.json`, with
+  `T1prime_modded_repacked\README.md` holding the put-in and take-out blocks.
+  - The probe reads `--cloth T1′F --slots --asset-cloth T1′F --asset-cloth T1F`.
+  - The verdict notes carry layer 3's T1′ table (O1′, O2′, O3′, a blow-up row, O5).
+- **T1's specs:** the open polarity flag is marked superseded in part by layer 3's decompile.
+
+### INFERRED, open
+- **T1 as staged can't free the hem** (layer 3, 22355ef). Whether it still runs is the maintainer's
+  call.
+- **On `t1prime-bg`,** O2′ may look like O3′ with nothing moving; `t1prime-pad` separates them.
+
+### Next
+- The merge batch, then a live T1′ run, each on the maintainer's word.
