@@ -8,7 +8,9 @@
 > Everything below is verified offline only, with one exception. **2A's STEP 1 ran in game twice
 > (2026-12-03 and 2026-12-04):** GRB loads our modified kilt cloth, and its flipped gravity reaches
 > the cloth instance in memory, but the hem still hangs normally
-> ([STEP 1](#step-1--the-prerequisite-fork)). Nothing this repo's tools wrote
+> ([STEP 1](#step-1--the-prerequisite-fork)). **Why, as of 2026-12-06:** MaxDistance caps the hem
+> at 3.2 cm (verified), and no gravity factor reaches it (inferred). T1′ tests both: it is built and
+> wired, and waits for a live run (STEP 1's "T1′ supersedes T1"). Nothing this repo's tools wrote
 > for lanes 2B or 4 has been in game. The staged keyboard tests, all on SylDesk, each need the maintainer at
 > the keyboard and their explicit yes. Run them in the [keyboard order](#keyboard-order-across-lanes-set-2026-12-01)
 > below, one at a time:
@@ -237,9 +239,10 @@ only the embedded `ClassID` decides what the game replaces.
   2026-08-09: the build installed on SylDesk — `E:\Anvil Toolkit\` — **is 1.3.1**, so KB facts match the
   tool actually in use. A 1.3.4 build still hasn't been examined.)* **2026-12-06:** Nexus lists
   **1.3.7** (2026-09-09) as current. Its changelog adds custom cloth for Unity/Syndicate and fixes
-  GRB vertex colour 3 being deleted on import (1.3.3). Not downloaded: the maintainer's "not yet".
-  A decompile would settle whether GRB passes the cloth gate and how paint colours map to the
-  arrays ([`../docs/04-anvil-toolkit.md`](../docs/04-anvil-toolkit.md)).
+  GRB vertex colour 3 being deleted on import (1.3.3). **Decompiled later that day** (the
+  maintainer's yes; `D:\ATK\v1.3.7\` on SylDesk, never run): GRB is still gated out of cloth,
+  and its new ClothPackage builder mapped §4365 MaxDistance. The rest of 1.3.7 is unread
+  ([`../docs/04-anvil-toolkit.md`](../docs/04-anvil-toolkit.md)).
 - **BuildTable unknowns:** ~~the `Type` code~~ (resolved 2026-09-16; Vector4 `0x0D0000` added
   2026-11-30). Whether `ForceBuilTableTOCOrder` (ATK's spelling) is ever populated. Resolve
   field-name hashes `x73B5D0A0` / `x67660D91`. ~~Only one export seen~~: weapons, solid colours,
@@ -262,12 +265,14 @@ Can a modified cloth take effect *at all*? Everything in route (A) depends on th
 loading, yes (2026-12-04):** the game reads our cloth file from the patch-forge override, and its
 values reach the runtime instance. What a gravity flip *does* is still open.
 
-> ⚠️ **Before T1 (2026-12-06):** ATK's author's wiki authors cloth paint as *rigidity* (1 = pinned).
-> T1 assumes kind 0 is MaxDistance (0 = pinned). The male kilt's waist→hem values fit rigidity
-> better. Layer 3's 108-body census (2026-12-06) leans MaxDistance 5:2 without settling it, and
-> adds a risk: kind 2 may be a pin weight, which T1 sets to 1.0. T1's outcome table now reads
-> each pattern three ways. Settle polarity first: decompile ATK 1.3.7 (needs the maintainer's
-> yes), or R3 (read-only). See
+> ✅ **T1′ supersedes T1 (2026-12-06).** ATK 1.3.7's decompile and layer 3's bytes closed the
+> polarity question. MaxDistance is §4365 buffer 4, 0 = pinned (verified). Female kilt LOD0's cap
+> is 3.2 cm, the tightest of 108 bodies, and the live particles sit at it (verified). Kind 0 is
+> the gravity factor, 0 on every particle (inferred). T1 leaves the cap alone, so it can't free
+> the hem. **T1′** frees buffer 4 (to 0.5 m) and sets the gravity factor. It is built
+> (`D:\GRB_Backups\2026-11-30_lane2a\T1prime_modded_repacked\`, `8864A18F…` / `B2D140B1…`) and
+> wired as `t1prime-pad` / `t1prime-bg`. Next: a live run on the maintainer's go. Whether T1
+> still runs is the maintainer's call. See
 > [`../docs/11-cloth-and-physics.md`](../docs/11-cloth-and-physics.md#the-weight-paint-is-maxdistance-stored-as-a-vertex-color).
 
 > **🟢 2026-12-04 04:14–04:23: S1 again, with layer 3's read. Our cloth loads; the hem still

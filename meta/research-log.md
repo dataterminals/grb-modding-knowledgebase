@@ -12002,7 +12002,39 @@ per-game file lists, reference maps) and a GitHub wiki.
   a 108-body census leans MaxDistance 5:2 without settling it. It kills +34 as Blend Factor
   and +26 as a gravity scale, and raises kind 2 as a possible pin weight. T1's table now reads
   each pattern three ways, with a jitter row. `docs/11` is updated to match.
-- A 1.3.7 download and decompile waits for the maintainer's word.
+- ~~A 1.3.7 download and decompile waits for the maintainer's word~~ Done the same day (below).
+
+**Addendum, same day: ATK 1.3.7 downloaded and decompiled (the hub).**
+
+**Trigger:** the maintainer said yes, and signed in to Nexus themselves.
+
+**Where it is:**
+- the zip: `D:\ATK\v1.3.7\download\`, 27,663,716 B, SHA-256 `2D6D02E8…E219`;
+- the DLL: 1.3.7.0;
+- the decompile: `ilspycmd 11.1`, 996 `.cs` files, in `D:\ATK\v1.3.7\decompiled\` on SylDesk.
+
+Nothing was executed. `E:\Anvil Toolkit\` (1.3.1) is untouched.
+
+### VERIFIED (code)
+- **GRB is still gated out of cloth.** `SoftBody.SupportedGames` is AC2…Rogue, Unity, Syndicate and now Origins. `MotionSoftBodyLOD` and `MotionSoftBodyState` support Unity, Syndicate and Origins.
+- **The import convention.** `MotionClothGenerator.BuildLod` reads Colour 0's luminance per sim vertex:
+  - at 0.999 or above, the vertex is pinned: MaxDistance byte 0, gravity 0;
+  - otherwise, MaxDistance = (1 − lum) × `ScaleMaxDistance`.
+
+  The wiki's "rigidity" is the authoring colour, inverted on import, so it is the same rule as MaxDistance 0 = pinned.
+- **Where each colour goes:**
+  - Colours 2 and 4 (damping, friction) go only to the LOD's editor arrays.
+  - `MotionClothPackageBuilder` writes `ClothProperties.Damping` and `Friction` as the global value, or 0 when the per-vertex option is on.
+- **The exports.** Both now write MaxDistance to `Color0`, where 1.3.1 used `Color1`:
+  - `Cloth.cs` writes 255 − MaxDistance;
+  - `SoftBody.cs` writes it raw, defaulting to 255.
+- **The ClothPackage.** `MotionClothPackageBuilder` cooks it: the per-vertex channels and §4365's six quantized buffers. Layer 3 matched that layout to GRB's bytes (the 2026-12-03 (seventh) addendum, "ATK 1.3.7 read").
+
+### Not checked
+- Whether 1.3.7's Convert to Cloth menu runs with GRB active.
+- Whether 1.3.7's mesh, prefetch or texture code differs from 1.3.1's for GRB.
+
+`docs/04` and `docs/11` are updated with the merge batch that brought in layer 3's `22355ef`.
 
 ---
 

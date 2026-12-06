@@ -4,13 +4,19 @@
 
 > **Reference version for this doc:** `AnvilToolkit_Release_v1.3.1` (distributed as a zip; the studied copy is `AnvilToolkit_Release_v1.3.1-16-1-3-1-1753733025.zip`). Facts here come from ATK's bundled `README.txt`, its `AnvilToolkit.dll.config`, and its `Libs/` dependency set.
 
-> **Newer releases exist (checked 2026-12-06); this KB has not studied them.** The Nexus page (Modding Tools, mod 455, by Kamzik123) lists **v1.3.7**, uploaded 2026-09-09, 26.4 MB. Its changelog entries for 1.3.2–1.3.7 that touch GRB or cloth are paraphrased here, read from the page, not from a decompile:
+> **Newer releases exist (checked 2026-12-06); this KB has decompiled 1.3.7 for cloth only.** The Nexus page (Modding Tools, mod 455, by Kamzik123) lists **v1.3.7**, uploaded 2026-09-09, 26.4 MB. Its changelog entries for 1.3.2–1.3.7 that touch GRB or cloth are paraphrased here, read from the page, not from a decompile:
 > - **1.3.2:** Origins Cloth and SoftBody support; GRB material hashes; some GRB vertex formats fixed.
 > - **1.3.3:** GRB **vertex colour 3 no longer deleted on import**.
 > - **1.3.5:** a UI to convert meshes to cloth; better porting of Unity+ cloth to older games; better GRB PrefetchingFileInfos support; Breakpoint pixel formats fixed.
 > - **1.3.7:** custom cloth support for Unity and Syndicate; Unity+ cloth colours were being read incorrectly, now fixed.
 >
-> No entry names GRB for cloth. Whether 1.3.7 lets GRB through `SoftBody.SupportedGames` (gated off in 1.3.1, see [`11`](11-cloth-and-physics.md#the-tooling-gap-why-it-cant-be-used-right-now)) needs a decompile. *Inferred, untested:* a GRB mesh imported with 1.3.1 may lose its vertex colour 3, so check a 1.3.1 mesh import for that before trusting it.
+> No entry names GRB for cloth.
+>
+> **The 1.3.7 decompile (2026-12-06).** It was downloaded from that page with the maintainer's yes and decompiled with `ilspycmd`, never run. The copy is in `D:\ATK\v1.3.7\` on SylDesk: the zip is 27,663,716 B, SHA-256 `2D6D02E8…E219`, and the DLL reports 1.3.7.0. *Verified (decompile):*
+> - **GRB is still gated out of cloth.** `SoftBody.SupportedGames` adds only Origins to 1.3.1's list ([`11`](11-cloth-and-physics.md#the-tooling-gap-why-it-cant-be-used-right-now)).
+> - **The new `MotionClothPackageBuilder` cooks a ClothPackage from authored paint.** Its layout matched GRB's §4364–§4366 and §4529–§4532 bytes in all 108 vanilla bodies, and it is how MaxDistance was found in §4365 ([`11`](11-cloth-and-physics.md#the-weight-paint-is-maxdistance-stored-as-a-vertex-color)).
+>
+> The rest of 1.3.7 (meshes, prefetch, textures) has not been compared with 1.3.1. *Inferred, untested:* a GRB mesh imported with 1.3.1 may lose its vertex colour 3, so check a 1.3.1 mesh import for that before trusting it.
 >
 > **ATK's author also keeps tutorials and file lists** in the GitHub repo `Kamzik123/AnvilToolkit-Resources` and its wiki: per-game `.gfl` file lists (including `GhostReconBreakpoint.gfl`, a compressed binary ATK reads), reference maps, and pages on cloth, skeletons, Reflex3, BuildTables and materials. What its cloth pages mean for GRB is mapped in [`11`](11-cloth-and-physics.md#what-atks-own-wiki-says-about-cloth-mapped-to-grb).
 
