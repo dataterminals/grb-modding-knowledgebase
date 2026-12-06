@@ -1,0 +1,98 @@
+{
+ "name": "lane2b-hill",
+ "about": "Lane 2B's Hill test (the Hill backpack's straps rig, BP_wStraps_Hill_MEDIUMVEST, edited), staged on SylDesk in D:\\GRB_Backups\\2026-11-29_poncho-rig\\. The take-out is the 'Take out, after every test' block of lane 2B's put-in/take-out runbook in meta/next-session.md (lane 2, STEP 2, block 4), with the $G/$F/$XR/$ST lines of the 'Put in, take out' block (block 3) as its prelude, extracted at run time and pinned by SHA-256. start = the runbook's clean start plus the backup the take-out copies back and the staged file against SHA256SUMS.txt; launch = the file landed (IN SYNC, its hash in the unpack folder); end = the vanilla forge and IN SYNC (an extra file left in the folder reads NOT IN SYNC). The put-in is the block in H_hill_repacked\\README.md (heading 'H_hill, already repacked'): it copies the forge as layer 4's headless repack wrote it (4bc5104, from the 8C295AFD... backup, saved 2026-12-04) and the staged file into the unpack folder; its prelude is the same block-3 variables, from next-session.md (schema 2: prelude.runbook). start's first check is runbook step 0: $XR must be a fresh extract of the live forge, IN SYNC (it refuses while $XR is the pre-update folder or missing). Paths are SylDesk's.",
+ "hold": "Needs restaging on the modded baseline (2026-12-05). The install is on the maintainer's MODDED profile for good ('not testing on vanilla anymore'): DataPC_Resources_patch_01 is 33D5376A... (38,259,720,192 B), not the vanilla 8C295AFD... these checks expect, and the put-in would copy a vanilla-based forge over the modded one. Restaging waits for the maintainer's word, through the hub.",
+ "machine": "SylDesk",
+ "schema": 2,
+ "hooks": {
+  "putin": {
+   "runbook": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\H_hill_repacked\\README.md",
+   "heading": "H_hill, already repacked",
+   "block": 0,
+   "prelude": {
+    "runbook": "<repo>\\meta\\next-session.md",
+    "heading": "STEP 2 — the real work",
+    "block": 3,
+    "assignments_only": true
+   },
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "B45EDB4AB8C69B9CF9C3C8A87FEFCAEEC2A2948859EE6B81FF8CC0A9E691B167"
+  },
+  "takeout": {
+   "runbook": "<repo>\\meta\\next-session.md",
+   "heading": "STEP 2 — the real work",
+   "block": 4,
+   "prelude": {
+    "heading": "STEP 2 — the real work",
+    "block": 3,
+    "assignments_only": true
+   },
+   "cwd": "<repo>",
+   "timeout": 900,
+   "sha256": "04BDFEABD3F74F01B171E6F6C48A0BC7ADD5F6F610AD333BE8A4C5A9375A1624"
+  }
+ },
+ "checks": {
+  "start": [
+   {
+    "kind": "sync",
+    "about": "runbook step 0: $XR is a fresh extract of the live forge, IN SYNC with it. It refuses while $XR is the pre-update folder (old mod content: NOT IN SYNC), while it is missing (mods-restore's archive step removes it; forge_inspect exits 1), or while it is out of step. The re-extract into that path is an install write: the hub's, with the maintainer",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   },
+   {
+    "kind": "sha256",
+    "about": "clean start: the vanilla DataPC_Resources_patch_01 (8C295AFD..., 2026-11-29)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sha256",
+    "about": "the backup the take-out copies back is there and vanilla",
+    "path": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\live_backup\\DataPC_Resources_patch_01.forge",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sha256",
+    "about": "the staged Hill file (SHA256SUMS.txt)",
+    "path": "D:\\GRB_Backups\\2026-11-29_poncho-rig\\H_hill\\1_-_BP_wStraps_Hill_MEDIUMVEST.data",
+    "expect": "BED130816F2AC4F2C4570379A9E474E7051B3704C15DB7E85097010C00751F8C"
+   }
+  ],
+  "launch": [
+   {
+    "kind": "sha256",
+    "about": "the H_hill forge, as layer 4 repacked it (H_hill_repacked README)",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "expect": "2FA5794A53F2BA3B0809075A3CB560E7AA32DF1A9D16D57CE8D552D6A4BA33A0"
+   },
+   {
+    "kind": "sha256",
+    "about": "the Hill file is in the unpack folder",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge\\1_-_BP_wStraps_Hill_MEDIUMVEST.data",
+    "expect": "BED130816F2AC4F2C4570379A9E474E7051B3704C15DB7E85097010C00751F8C"
+   },
+   {
+    "kind": "sync",
+    "about": "IN SYNC, 1,438 entries: the forge is exactly the fresh folder plus the file",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   }
+  ],
+  "end": [
+   {
+    "kind": "sha256",
+    "about": "clean end: the vanilla DataPC_Resources_patch_01 again",
+    "path": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "expect": "8C295AFD5DB73D11902050362F9C49CD12DC2060604D1EC3BF3A418C224813BF"
+   },
+   {
+    "kind": "sync",
+    "about": "clean end: IN SYNC (none of the three 2B files left in the folder)",
+    "forge": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\DataPC_Resources_patch_01.forge",
+    "folder": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_Resources_patch_01.forge"
+   }
+  ]
+ }
+}

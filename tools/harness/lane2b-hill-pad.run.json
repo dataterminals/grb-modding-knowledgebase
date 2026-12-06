@@ -1,0 +1,109 @@
+{
+ "contract": 1,
+ "label": "2B-Hill-pad",
+ "lane": "2B",
+ "machine": "SylDesk",
+ "about": "Lane 2B, Hill, unattended on the pad route (M5; the maintainer's answer to test-harness.md section 8, 2026-12-04: \"Yes, it owns it\"). From GRB closed: the put-in, then layer 2's await-game listens while layer 1 launches through Steam and guards the launch; layer 2's pad path takes GRB from the title through character select into the world; prepare sets a known start; kilt-motion drives the operator and saves frames; layer 2 quits; the take-out. Nobody touches the machine: a touch (real_input) stops layer 2 and the run goes straight to quit and the take-out. Does the game load a Reflex3 blob it did not compile (the Hill rig, edited), and do the straps sway when the operator sprints, stops and turns? A hang at the splash or the load answers it too: then R1 and R2 are skipped (next-session.md, 'How the Hill result changes this path').",
+ "note": "THE VERDICT. Automated: the game loads and reaches the world without a hang or a crash (layer 1's launch watch for the hang and the crash, layer 2's path classifier for the world), and kilt-motion's frames of the operator in third person, still (stand, stop, settle, settle2) and moving (walk, sprint, the camera turn), saved under the drive's run folder (motion\\, with frames.json naming each frame's phase), plus prepare's frames. With no verdict block a run that reaches the world reads 'loaded, needs eyes'. Whether the backpack's straps swing right (sway, lag and settle against the vanilla look) stays a human or frame-review verdict for now: no layer reads bone motion, and kilt-motion's own camera metric measures a kilt's hem region, so it is not used. A drive that stops (did_not_arrive, real_input) keeps the frames it took, and the verdict is still 'loaded, needs eyes'; a prepare that stops leaves no frames, and the report says no known start. BEFORE THE RUN (the harness cannot check or change it): the save's operator wears the Hill backpack with its straps (BP_wStraps_Hill_MEDIUMVEST) when the game loads; nothing in the run changes the loadout. The background route (s1a-bg/vanilla-bg, layer 2 at d865acf) can replace the pad route once it is merged and live (W3, W4, W6), but on that route nothing takes focus, so there is no kilt-motion and no frames: only the load verdict. The frames need this pad route until layer 2 has a background motion script.",
+ "hooks": "lane2b-hill.hooks.json",
+ "refs": null,
+ "repack": null,
+ "pins": {
+  "of": "layer 2 at d865acf (claude/harness-drive-day): await-game, the launch path, prepare's sprint stand-up, kilt-motion and quit (live on 2026-12-04: M3b and M4 at 3abfccf, the done run at 7ad4203, the two S1a-pad runs at 73760a8), with the second reader's fixes (7ad4203), the pointer wiggle (73760a8), the guard's trip details (87629c9), and since d865acf a character click that waits for the card's popup (press_on charselect_hover) instead of a fixed wait",
+  "files": {
+   "tools/grb_drive.py": "8A3575942D6AF0DDE6306B01C3CDF1840A03BB5C5DDA55B6954520724302B6B6",
+   "tools/grb_drive_pad.py": "89D824F1D1D124C23F4A1414878A2C88439DA9B7F5022E2E63B218C10786520A",
+   "tools/paths/launch-to-world-pad.json": "FB4C0683564F4EC0112E6980AE3551A270A8A63600E996C484ECDD736EFCE1E3",
+   "tools/paths/grb-launch-screens.json": "E4047D9DC6AFE2584916CA77D026EA2A7CFB5A11E3B02896AAE254C445485088",
+   "tools/paths/connect-screens.json": "98FF794FC5A00CD53F8D0FA5CD6E881BDA989909A167DFA3C738A19E70F657C2"
+  },
+  "note": "SHA-256 of each file with CRLF read as LF, taken from git show d865acf:<file>. A run refuses (exit 5) if any differs; plan lists them."
+ },
+ "steam_input": "off",
+ "preflight": [
+  {
+   "tool": "grb_drive_pad.py",
+   "args": [
+    "probe"
+   ],
+   "note": "Layer 2's pad tool: opens the ViGEm bus and checks its version, plugs nothing (exit 0; 3 no bus). That is all it checks. GRB closed and Steam Input off for GRB are layer 1's probe (the first pre-flight step; Steam Input from the logged-in account's localconfig.vdf, read-only), and the orchestrator also stops the run if Steam isn't running: started by the launch itself, Steam and GRB would sit in layer 1's process tree. None of these is ever changed here."
+  }
+ ],
+ "launch": "steam",
+ "until": "world",
+ "watch_minutes": 30,
+ "to_world": {
+  "await": {
+   "tool": "grb_drive.py",
+   "args": [
+    "await-game",
+    "--max-s",
+    "300"
+   ],
+   "note": "Read-only: watches Ubisoft Connect and GRB's windows from before the launch until GRB's main window is up (pid, hwnd). It leaves out windows already open when it starts, so the orchestrator starts it first and launches only after its 'waiting up to' line. Stops (exit 1): connect_screen (a sign-in, terms, an update: a person decides), connect_stuck, did_not_arrive. Live 3 times, exit 0 (38.5-69.5 s). The orchestrator launches only after await-game's 'for GRB's main window' line, and only while await-game still runs."
+  },
+  "path": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "tools/paths/launch-to-world-pad.json",
+    "--input",
+    "pad",
+    "--take-focus",
+    "--wait-focus",
+    "60",
+    "--deadline-s",
+    "600"
+   ],
+   "bound": 660,
+   "note": "--deadline-s 600 under its 660 s bound (layer 2's advice): its own step budget, the default deadline, is 1083 s worst case (1143 s with the 60 s grace, grb_drive.py at 7ad4203 and 73760a8), so without it a stuck load would be killed by the orchestrator instead of stopping itself with its JSON. M3b took about 110 s. Title to world: pad A at the title, then at character select one left click on the character card, gated on character select and on GRB's window being under the point; up to 4 clicks 17 s apart while its busy spinners show (3abfccf; the 5 s wait and retries are not yet proven live). Its screen classifier is the authority for the world: layer 1's read volume can't tell character select (~1.6 GB) from the world without the HUD minimap. Stops (exit 1): unknown_screen, stop_screen, screen_changed, did_not_arrive, click_blocked, real_input. Live end to end once (M3b, 2026-12-04 08:22-08:24, exit 0)."
+  }
+ },
+ "in_world": {
+  "prepare": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "prepare",
+    "--input",
+    "pad",
+    "--take-focus",
+    "--deadline-s",
+    "100"
+   ],
+   "bound": 120,
+   "note": "A known start before the frames: in the world, HUD on, light read (night flagged), the pad acting, camera behind, standing (a held sprint, checked on the minimap). ~25-60 s. If it stops (not_in_world, stance_unclear, did_not_arrive, real_input), nothing is driven: quit, then the take-out. --deadline-s 100 under its 120 s bound, so it stops itself, neutral and unplugged, with its JSON."
+  },
+  "drive": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "kilt-motion",
+    "--input",
+    "pad",
+    "--take-focus",
+    "--deadline-s",
+    "100"
+   ],
+   "bound": 120,
+   "note": "kilt-motion on the pad (stand 3 s, walk 2, stop 2, sprint 3, settle 3.5, turn 1.6, settle2 2; ~17 s), taking focus itself, for its frames only: half-size frames every 100 ms under its run folder's motion\\, each labelled with its phase. No probe runs beside it (there is no kilt to measure), so it starts as soon as prepare is done. Its motion check (did_not_arrive when the frames show no motion) is kept: frames that don't move prove nothing. --deadline-s 100 under its 120 s bound (kilt-motion took 69 s wall time in M4, most of it writing frames)."
+  }
+ },
+ "end": {
+  "tool": "grb_drive.py",
+  "args": [
+   "run",
+   "--script",
+   "quit",
+   "--wait-exit",
+   "90"
+  ],
+  "bound": 120,
+  "fallback": "maintainer",
+  "note": "WM_CLOSE; 3.0-3.5 s live, no dialog. If it fails, the orchestrator's line asks for a quit (the hub relays it) and layer 1's exit watch waits; a game still up then is test-still-in, with no take-out."
+ },
+ "end_wait_minutes": 10
+}

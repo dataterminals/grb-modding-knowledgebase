@@ -1,6 +1,7 @@
 {
  "name": "lane2a-s1",
  "about": "Lane 2A STEP 1 (S1a, S1b) on SylDesk, without ATK. The put-in is the block in S1_repacked\\README.md: it copies the two forges exactly as the maintainer's ATK repack wrote them (saved 2026-12-03), and keeps both unpack folders in step. Its variables are the lane README's 'Variables' block, one folder up. The take-out is the lane README's 'Take a test out' block. Both are extracted at run time and pinned by SHA-256 (schema 2: prelude.runbook). start = the vanilla state a put-in expects; launch = S1 in; end = vanilla again. Paths are SylDesk's.",
+ "hold": "Needs restaging on the modded baseline (2026-12-05). The install is on the maintainer's MODDED profile for good ('not testing on vanilla anymore'): DataPC_patch_01 is D4AB3374... (1,402,404,864 B), not the vanilla 754F960E... these checks expect, and the put-in would copy a vanilla-based forge over the modded one. Used by s1a, s1a-pad, s1a-bg, vanilla-pad and vanilla-bg. Restaging waits for the maintainer's word, through the hub.",
  "machine": "SylDesk",
  "schema": 2,
  "hooks": {

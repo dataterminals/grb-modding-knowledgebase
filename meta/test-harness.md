@@ -280,7 +280,8 @@ vanilla run exists to collect these.**
 A lane's put-in and take-out stay the text the maintainer already reviewed in its runbook. The hooks
 file ([`tools/harness/lane2a-s1.hooks.json`](../tools/harness/lane2a-s1.hooks.json),
 [`lane2a.hooks.json`](../tools/harness/lane2a.hooks.json),
-[`lane4.hooks.json`](../tools/harness/lane4.hooks.json); schema in [§10.3](#103-the-hooks-file-schema-2))
+[`lane4.hooks.json`](../tools/harness/lane4.hooks.json),
+[`lane2b-hill.hooks.json`](../tools/harness/lane2b-hill.hooks.json), `lane2b-r1` and `lane2b-r2`; schema in [§10.3](#103-the-hooks-file-schema-2))
 names three things:
 - **where the block lives**: a heading, a block index, and a prelude of the runbook's own `$VAR = …`
   lines;
@@ -291,8 +292,10 @@ names three things:
 | Lane | Hook block | Prelude | Checks |
 | --- | --- | --- | --- |
 | 2A, S1 (`lane2a-s1`) | **put-in:** `D:\GRB_Backups\2026-11-30_lane2a\S1_repacked\README.md`, its one block. It copies the two forges as ATK repacked them on 2026-12-03 and keeps both unpack folders in step. **Take-out:** the lane README's *Take a test out* | the lane README's *Variables* block (`prelude.runbook`, one folder up) | start: both vanilla forges, both IN SYNC. Launch: S1's forges `69B41D46…5BA5` and `EBAFF45E…7AB4`, IN SYNC at 2,411 and 117. End: as the 2A row |
+| 2A, T1 (`lane2a-t1`), **modded baseline** since 2026-12-05 | **put-in** and **take-out:** `D:\GRB_Backups\2026-11-30_lane2a\T1_modded_repacked\README.md`, its *Put T1 in* and *Take T1 out* blocks. Forges only: each copy goes to a `.harness-partial`, is hash-checked, then renamed over the live forge. The take-out copies back from `D:\GRB_Profiles\modded\` | the README's own *Variables* block | start: the modded patch_01 `D4AB3374…` and Bootstrap `FDC8EF01…`, in the install and at the take-out's source. Launch: T1's `7CC7C3BE…E23C` and `93466483…C877`. End: as start. Exact hashes only, no IN SYNC (§11.5) |
 | 2A (`lane2a`, a put-in through ATK's GUI) | *Take a test out* | the README's *Variables* block | launch: both forges IN SYNC with their folders. End: both vanilla forge hashes, both vanilla 145 tables, both IN SYNC |
-| 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9) |
+| 4 | [`next-session.md`](next-session.md#lane-4--the-gameplay--ai-database), lane 4 step 8, *Undo, always* | the `$G`/`$X`/`$DB`/`$ST`/`$PK` lines of step 2's block (assignments only; its copy and move lines are left out) | start (added 2026-12-04): step 1 (the vanilla forge, IN SYNC 2,409, the vanilla DB `.data`) and the backup and DB `.data` the take-out copies back. Launch: IN SYNC + `db_patch --compare` "changed 0" (step 6). End: the vanilla forge, the vanilla DB `.data`, IN SYNC (step 9). **Put-in** (2026-12-04): `omniscience_repacked\README.md`'s block, from layer 4's headless repack; launch adds its forge and container hashes (§11.3) |
+| 2B, Hill / R1 / R2 (`lane2b-hill`, `-r1`, `-r2`) | [`next-session.md`](next-session.md), lane 2, STEP 2, the poncho rig's *Take out, after every test* (block 4 of STEP 2); the same in all three | the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block (block 3; its rename, backup and copy lines are left out) | start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy, the step's staged files against `SHA256SUMS.txt`. Launch: the repacked forge's hash (Hill, R1), the step's file in the unpack folder, IN SYNC 1,438. End: `8C295AFD…`, IN SYNC. Start's first check is step 0: `$XR` a fresh extract, IN SYNC (refuses on the pre-update folder or none). **Put-in** (Hill, R1; 2026-12-04): `<step>_repacked\README.md`'s block; R2 has none yet (§11.3) |
 
 - **Pinned 2026-12-03:**
 
@@ -301,6 +304,11 @@ names three things:
   | lane 2A take-out | `940B654B…5522`, re-checked against the README later that day |
   | S1's put-in | `40072D61…F47C` |
   | lane 4 take-out | `4985E209…8C7F`, the same on main's `next-session.md` at `6cd01a8` |
+  | T1's put-in (vanilla baseline, superseded) | `2757C387…F94A`, pinned 2026-12-04; lane 2A's take-out re-checked (`940B654B…5522`) |
+  | T1 on the modded baseline: put-in, take-out | `68F42878…319C`, `9C0CC919…6F01`, pinned 2026-12-05 |
+  | lane 2B put-ins: Hill, R1 | `B45EDB4A…B167`, `6D0FD7E4…CD2C`, pinned 2026-12-04 |
+  | lane 4 put-in | `054DEE09…25BA`, pinned 2026-12-04 |
+  | lane 2B take-out (all three steps) | `04BDFEAB…1624`, pinned 2026-12-04 from main's `next-session.md` at `8614bf1`; lane 4's re-checked |
 
   The session that wrote the harness pinned them after reading each extracted script line by line
   against its runbook. **The hub re-reads `hook show` before the first live run.**
@@ -314,6 +322,7 @@ names three things:
   copied in. A put-in that ends in ATK's GUI repack (the plain `lane2a` file) stays with the hub and
   the maintainer, and the launch checks confirm the repack landed. Layer 4 may later make that a step
   too, on copies.
+- **A held hooks file runs nothing** (`hold`, §10.3): every hooks file staged on vanilla is held since the install moved to the modded profile (§11.5).
 - **A put-in runs only from the start state** (`checks.start`, the vanilla hashes and IN SYNC), with
   no `GRB.exe` and no `AnvilToolkit.exe` alive.
 
@@ -1024,7 +1033,8 @@ when a test needs it:
               "cwd": "<repo>", "timeout": 900, "sha256": "…"},
   "takeout": {"…": "the same fields"}
  },
- "checks": {"start": [], "launch": [], "end": []}
+ "checks": {"start": [], "launch": [], "end": []},
+ "hold": "…why it is parked (optional)…"
 }
 ```
 
@@ -1033,6 +1043,13 @@ when a test needs it:
 - **`checks.start`** is the state a put-in expects: vanilla. `launch` is the state after the put-in;
   `end` is the state after the take-out.
 - Check kinds are unchanged: `sha256`, `sync` (`forge_inspect --folder`, exit 0 = IN SYNC) and `cmd`.
+- **`hold`** (2026-12-05) parks a hooks file staged on a baseline the install has left.
+  - `hook run`, a watch given the file, and an orchestrator run all refuse it (exit 5, nothing
+    written, the reason in the error). The orchestrator refuses before its first call.
+  - `plan` lists the hold as a problem.
+  - `hook show`, `hook pin` and `check` still read it, so a held file can be reviewed and re-pinned
+    while it is restaged.
+  - See §11.5.
 
 ## 11. The orchestrator: one test, end to end
 
@@ -1285,14 +1302,301 @@ The pin was first `3abfccf`, then `7ad4203` (the done run), then `73760a8` (the 
 > **Inferred:** only `UseSteamControllerConfig "0"` is read as off. Which other values mean what is
 > not documented by Steam, so the check fails closed on them.
 
----
+### 11.2 The background route (2026-12-04)
 
-*Sources: files on SylDesk read 2026-12-03:*
-- *the install's `ReShade.log`, `ReShade.ini`, `graphicstatedump.txt`, `logs\`, `DefaultBindings.map`;*
-- *the Steam manifest and the launch-option line of `localconfig.vdf`;*
-- *Ubisoft Connect's `launcher_log.txt`, `api_r1_log.txt` and `game_starter_log.txt`;*
-- *`GRB.ini`.*
+**Why.** The unattended route (§11.1) owns the machine for about six minutes. The background route
+runs while the maintainer works:
+- GRB stays behind their windows;
+- focus is borrowed only in two short **blips** (pad A at the title, about 1 s; the click on the
+  character card, about 2 s), each at a 2 s gap in their input;
+- their keystrokes during a blip are swallowed (decision D1: "Yes, swallow them").
 
-*Also: the research log 2026-10-09 (third, fourth), 2026-10-10 (second, third, fourth);
-[docs/15](../docs/15-runtime-and-photo-mode.md); [`toolkit-design.md`](toolkit-design.md); web
-searches on offline mode and launch options (2026-12-03).*
+Between blips they may use the PC freely. Layer 2 built it (its notes §3.4; `d865acf`, reviewed by
+its second reader, with the never-stick checks 56/56 live). The specs are `s1a-bg.run.json` and
+`vanilla-bg.run.json` (`putin: false`, this route's own calibration).
+
+**The route, against §11.1:**
+
+| Step | Background route | Unattended route |
+| --- | --- | --- |
+| pre-flight | the same (Steam running, Steam Input off, ViGEm, pins) | |
+| put-in | the same (none in `vanilla-bg`) | |
+| `await-game` | `--background`: each launch window's first grab of the front is given back | as is |
+| layer 1's launch watch | the same, ended by its stop file | |
+| the path | `launch-to-world-bg.json --input pad --background --deadline-s 1200`, bound 1,260 s | `launch-to-world-pad.json --take-focus` |
+| `prepare` | `--observe-only`: the world, HUD and light read from frames; nothing sent | sets the stance by a sprint |
+| the measurement | layer 3's probe alone, 60 s, GRB in the background | the probe, and `kilt-motion` |
+| the verdict | the probe's **whole-run** median: every sample is the spawn stance, standing still | the standing median over `stand` and `settle2` |
+| quit, take-out | the same (`WM_CLOSE` worked in the background: 7.0 s, window W) | |
+
+- **No drive, no cues, no camera cross-check:** the camera isn't behind her.
+- **The path's time:** by `grb_drive`'s own formula its budget is 1,818 s worst case (1,071 s of
+  steps, 747 s of room for gaps in the maintainer's input). So `--deadline-s 1200` sits under a
+  1,260 s bound: twenty minutes to reach the world, then it stops itself with its JSON.
+- **A touch mid-blip:** it is swallowed, the blip aborts, and it is retried at the next gap, up to 5
+  times; after that the path stops `did_not_arrive`.
+- **The report** counts the path's aborted blips and not-ready looks, from its per-step tallies.
+
+**What it needed from the orchestrator:** nothing new in the flow.
+- A `to_world` spec with `prepare` and a probe alone was already supported, and so was a verdict
+  with no segments. Every exit path is §11.1's.
+- New: the specs, the report's blip line, `plan`'s notes for a background path and a probe that runs
+  alone, and selftest coverage. That's a `bg-route` scenario on fakes, plus checks on the shipped
+  pair: `--background` on `await-game` and the path, no `--take-focus` anywhere, `prepare
+  --observe-only`, no drive, no cues, every step required, the path stopping itself under its bound,
+  and the background path pinned.
+
+> **Verified (2026-12-04, offline):** the orchestrator's selftest has 458 checks, all passing. On a
+> scratch copy of the tools with layer 2's `d865acf` files and main's own `grb_memprobe.py`, `plan`
+> has no problems for `s1a-bg`, `vanilla-bg`, `s1a-pad`, `vanilla-pad` and `s1a`, with every tool
+> pin matching.
+>
+> **Not yet run live:** the blips (layer 2's W3, W4 and W6), and so the route. Window W (11:03–11:24)
+> showed what it rests on: covered capture, focus round-trips, the cloth simulating in the
+> background (layer 3: 0.944 behind, 0.921 in front), and a background quit.
+
+### 11.3 Lane 2B and lane 4 on the pad route (2026-12-04)
+
+**What they are.** The other staged keyboard tests, written to ride the unattended route (§11.1):
+- `lane2b-hill-pad`, `lane2b-r1-pad` and `lane2b-r2-pad`: the poncho rig's tests, in order (next-session
+  lane 2, STEP 2, "The poncho rig's first in-game tests");
+- `lane4-pad`: MK1 riflemen get `Miter_Omniscience` (lane 4, step 2).
+
+Each uses S1a-pad's route and S1a-pad's layer-2 pins (`d865acf`): `await-game`, the pad path, quit by
+`WM_CLOSE`, the take-out. None has a verdict block.
+
+| Spec | In the world | Automated verdict | Left to a person |
+| --- | --- | --- | --- |
+| `lane2b-*-pad` | `prepare` (a known start), then `kilt-motion` for its frames; no probe | the world without a hang or crash, then "loaded, needs eyes" with `kilt-motion`'s frames of the operator in third person, still (`stand`, `stop`, `settle`, `settle2`) and moving (`walk`, `sprint`, the camera turn) | whether the straps, the rig's bones or the six panels swing right |
+| `lane4-pad` | nothing: quit once the world is reached | the world without a hang or crash, then "loaded, needs eyes" | what the riflemen do (step 7, at a Sentinel site) |
+
+- **Why no reading for 2B:** no layer reads bone motion. `kilt-motion`'s camera metric measures a
+  kilt's hem region, so it is not used.
+- **A drive that stops** (`did_not_arrive`, `real_input`) is a failed step, and the run exits 1. The
+  verdict stays "loaded, needs eyes", with the frames it took.
+- **The loadout is a precondition** the harness can't check or change. For Hill the operator wears
+  the Hill backpack with its straps; for R1 and R2, `TP_Top_SamFisherIcon`. Each spec's `note` says
+  so.
+- **R2 shows only LOD0's placeholder.** That `kilt-motion`'s third-person distance shows LOD0 is
+  *inferred*.
+- **Lane 4 quits at once,** so a crash that comes only when riflemen spawn near the operator would be
+  missed. A crash at the load would not: the DB is read before the world *(inferred)*.
+
+**Shared forge: lane 4 and lane 2A's S1 refuse each other.** Both put in to `DataPC_patch_01`.
+- Lane 4's hooks file had no start checks, so `check start` would have stopped every run. It now has
+  runbook step 1 (the vanilla `754F960E…` forge, IN SYNC 2,409, the vanilla DB `.data`) and the two
+  files its take-out copies back.
+- `lane2a-s1` already starts only from `754F960E…`, and S1's put-in changes it, as does lane 4's.
+  So each test's start check fails while the other is in.
+- Lane 2B's Resources patch is touched by neither.
+
+The selftest checks all of this on the shipped files.
+
+**The put-in: copied in from layer 4's headless repacks.** §3.5's rule is that the put-in is a hook
+only when it is file copies, and the runbooks put in through ATK's GUI. The hub decided on lane 2A's
+S1 pattern on 2026-12-04:
+- Each step is repacked once, without a launch, into `<step>_repacked\`.
+- A README "copy in" block puts it in, the hooks pin that block, and its hashes become the launch
+  checks.
+- Layer 4 built the folders headlessly (`4bc5104`, `stage_repack.py`; its hand-over is
+  `harness-repack-2026-12-04.md` in the shared notes).
+
+| Step | Folder | Put-in block copies | Pinned | Launch checks |
+| --- | --- | --- | --- | --- |
+| Hill | `2026-11-29_poncho-rig\H_hill_repacked\` | the forge to `$G`; `H_hill\`'s file to `$XR` | `B45EDB4A…B167` | the forge `2FA5794A…33A0`, the file's hash in `$XR`, IN SYNC 1,438 |
+| R1 | `2026-11-29_poncho-rig\R1_rig_repacked\` | the forge to `$G`; `R1_rig\`'s file to `$XR` | `6D0FD7E4…CD2C` | the forge `882DBE84…1C30`, the file's hash in `$XR`, IN SYNC 1,438 |
+| lane 4 | `2026-11-30_lane4-omniscience\omniscience_repacked\` | the forge to `$G`; the DB container to `$X` | `054DEE09…25BA` | the forge `FB88AABC…9658`, the container `07797A2E…E8F3`, IN SYNC, `db_patch --compare` "changed 0" |
+
+- **The prelude stays in the repo.** Each block is in a README on `D:`, but its variables come from
+  `next-session.md` (schema 2's `prelude.runbook`). For 2B that is block 3 of STEP 2; for lane 4,
+  step 2's block.
+- **Lane 4's pins are one build's.** ATK's `SignatureBlock` stamps the write time into a container
+  repack, so a rebuild hashes differently. Hill and R1 are forge-only and reproducible.
+- **Lane 4's copy-in replaces runbook steps 3–6.** The GUI route would stop at step 3: ATK's container
+  unpack loses 317 record names, which layer 4's `--keep-names` keeps.
+- **Lane 4's take-out on this route.** Its last line removes the edit from `$DB`, which this route
+  never creates. It prints "cannot find path", and the hook still exits 0. (Tested here:
+  `powershell -File` exits 0 on that error.)
+
+**What still stops a run, before anything goes in:**
+- **Lane 2B: the install's Resources unpack folder is not a fresh extract yet.**
+  - Runbook step 0 makes it one. That is an install write, so it is the hub's job, with the
+    maintainer.
+  - Since 2026-12-05, mods-restore's archive step removes the pre-update folder from `H:`. So step 0 is
+    a fresh re-extract of the live forge into `Extracted\DataPC_Resources_patch_01.forge\`, not a move.
+  - Each 2B hooks file's first start check is step 0: `$XR` IN SYNC with the live forge. It refuses
+    while the folder is the pre-update one (old mod content), missing (`forge_inspect` exits 1), or out
+    of step.
+  - A first version (2026-12-04) waited for a moved-aside `…stale-pre-2026-10-08` folder. It would
+    never have passed once the archive step took over, so it was dropped.
+  - It sits in `check start`, the last pre-flight step, so the run stops there as `preflight-failed`,
+    with nothing put in.
+- **The install's profile (planned, not built).** The maintainer's MODDED profile can be live; the
+  session mods-restore switches it with `grb_profile.py`. While it is, every harness run and put-in is
+  held.
+  - The pre-flight could call `grb_profile.py status` and refuse with "modded profile live", rather
+    than fail on a start hash.
+  - This waits until mods-restore's branch is merged, and is coordinated through the hub.
+- **Lane 4: `backup\DataPC_patch_01.forge` doesn't exist yet.** The take-out copies it back, so the
+  start check that hashes it refuses until it is there at `754F960E…`.
+- **R2** has no put-in until its mesh `.data` comes out of ATK's GUI import. Layer 4 has its
+  PrefetchInfo staged and pinned.
+
+**The background route** (§11.2) can replace the pad route once it is merged and live.
+- Lane 4 switches with no loss.
+- Lane 2B would keep only the load verdict. The background route takes no focus, so there is no
+  `kilt-motion` and no frames, until layer 2 has a background motion script.
+
+> **Verified (2026-12-04, offline):**
+> - Lane 4's take-out pin (`4985E209…8C7F`) still matches `next-session.md`. Lane 2B's take-out is
+>   pinned at `04BDFEAB…1624`, after reading the extracted script line by line against the runbook.
+> - Every file in the three `<step>_repacked\` folders hashes as its `SHA256SUMS.txt` says.
+> - The three put-ins were pinned after reading each extracted script against its README.
+> - The orchestrator's selftest has 499 checks, all passing, including fake runs of both shapes and
+>   a drive that stops.
+> - On a scratch copy with layer 2's `d865acf` files, `plan` has no problems for Hill, R1 and lane 4.
+>   R2's only problem is its missing put-in.
+>
+> **Not run:** any of them. A run from main also waits for layer 2's `d865acf` (§11.4).
+
+### 11.4 T1 on the pad route (2026-12-04)
+
+**What it is.** `t1-pad.run.json` with `lane2a-t1.hooks.json`: S1a-pad, with T1 put in and layer 3's
+one-call T1 probe.
+- T1 is S1's +10 gravity, with the female kilt's LOD0 kind 0 freed to a height gradient and kind 2
+  set to 1.0.
+- Its outcomes, O1–O5, are pre-registered in
+  [`notes-harness-memory.md`](notes-harness-memory.md) ("What T1 should show under each
+  hypothesis").
+
+**The put-in is the first from a headless repack.**
+- Layer 4's `atk_repack.py` (`5a2f721`) wrote `T1_repacked\` into staging, never into the install.
+  Its route was proven first: S1, rebuilt the same way, came out byte-identical to the GUI's
+  `S1_repacked`.
+- The README block copies both forges into the install, and the two cloth files and the 145 table
+  into each unpack folder. The cloth files are `T1_maxdist\`'s; the 145 tables are the same ones S1
+  uses.
+- The take-out is S1's. It removes the same two cloth files and puts both vanilla tables back.
+
+**What differs from S1a-pad:** only the hooks, the probe and the verdict note.
+- **The probe:** `--mem-mb 1024 kilt --seconds 60 --hz 10 --cloth T1F --slots --asset-cloth T1F
+  --asset-cloth S1F`, with `ready_timeout` 75 and a bound of 240 s (layer 3's row for window C).
+  The `slots` and `asset` blocks land in the probe's JSON in the run folder.
+- **The route, the drive, the rules** (≤ 0.3 rides-up, ≥ 0.6 hangs-normally) and the segments are
+  S1a-pad's.
+
+**The verdict line does not read the `asset` block.**
+- A T1 reading counts only once `asset` shows a framed copy identical to T1, for female LOD0 and
+  LOD1. Without that the run is O5, `not-loaded`, whatever the verdict line says.
+- O2 and O3 both read `hangs-normally`. They differ only in `slots` (bands 3–4 above 50 mm, or at
+  most ~32 mm).
+- The spec's verdict note says both. A gate the orchestrator can apply would need a summary field
+  from layer 3, such as "a framed, identical copy of reference *k*". It is proposed, not built.
+
+**It runs when layer 2 is at `d865acf`.** Like S1a-pad on this branch, it pins layer 2 at `d865acf`.
+Main still has `87629c9`, so a run from main refuses on two pins until layer 2's branch is merged.
+A `t1-bg` spec follows the background route once that route is merged. It would keep the probe's
+reads and lose `kilt-motion`.
+
+> **Verified (2026-12-04, offline):**
+> - All nine files in `T1_repacked\` hash as its `SHA256SUMS.txt` says. The two 145 tables are
+>   byte-identical to `prefetch\`'s.
+> - Both pins match: the put-in `2757C387…F94A`, after reading the extracted script against the
+>   README, and the take-out `940B654B…5522`.
+> - The selftest has 493 checks, all passing. They include `t1-pad` against S1a-pad, `lane2a-t1`
+>   against `lane2a-s1`, and lane 4's mutual refusal with T1.
+> - `plan` on a scratch copy with `d865acf`'s layer 2 and main's `grb_memprobe.py` (which takes
+>   every flag the probe uses) reports no problems.
+>
+> **Not run.**
+
+### 11.5 The modded baseline (2026-12-05)
+
+**What changed.** The maintainer keeps the MODDED install for good: "not testing on vanilla anymore".
+That's post-update vanilla plus 184 Mod Manager mods, swapped in by `grb_profile.py` (session
+mods-restore; the tool is not yet merged).
+
+| Forge | Live (modded) | What the vanilla-staged hooks expect |
+| --- | --- | --- |
+| `DataPC_patch_01` | `D4AB3374…`, 1,402,404,864 B | `754F960E…` (lane 2A S1/T1, lane 4) |
+| `DataPC_Resources_patch_01` | `33D5376A…`, 38,259,720,192 B | `8C295AFD…` (lane 2B) |
+| `DataPC_extra_patch_01` | `D3AF1C0E…` | — |
+| `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01` | `FDC8EF01…` (vanilla, the same in both profiles) | `FDC8EF01…` (lane 2A) |
+
+`D:\GRB_Profiles\{vanilla,modded}\` hold both sets, each with SHA256SUMS.
+
+**Every vanilla-staged hooks file is held.** They are `lane2a-s1`, `lane2a`, `lane2a-t1`, the three
+`lane2b-*` files and `lane4`.
+- Their start checks would refuse anyway, since the hashes differ. A hold also stops a direct
+  `hook run putin`, which checks no start state. On this install, a 2B or lane 4 put-in would copy a
+  vanilla-based forge over a modded one.
+- Every shipped run spec inherits its file's hold: `plan` reports it, and a run refuses before its
+  first call.
+- Nothing was deleted. Lanes 2B and 4 and S1/E1 wait for the maintainer's word. T1 is restaged first,
+  on layer 4's `T1_modded_repacked`.
+
+**T1's take-out on the modded baseline: copy directly, not through a test profile.** The take-out
+copies `D:\GRB_Profiles\modded\`'s patch_01 back. The source is hash-checked at `D4AB3374…` in check
+start, and the same block restores the unpack-folder files. Why direct:
+- **Cost.** A profile must hold every managed forge, and `grb_profile.py` wants the same four names
+  in each. Saving T1 as a profile means another copy of the 38.26 GB Resources forge per test state.
+  The direct route copies only what T1 touched: patch_01, 1.4 GB.
+- **One undo path.** The take-out stays a pinned runbook block, run by layer 1 behind its guards and
+  followed by the end checks, like every other lane's. The harness's undo doesn't come to depend on
+  a second, unmerged tool.
+- **The switch stays a guard.** While T1 is in, the live patch_01 is in no profile, so
+  `grb_profile.py switch` refuses by design. The direct take-out is what makes `status` read
+  "modded" again. The end check pins the profile's own hashes.
+- **What the switch does better** is an atomic replace: a partial file, then a rename.
+  - The take-out block can do the same: copy to a partial beside the forge, check its hash, then
+    `Move-Item -Force`.
+  - Even a torn copy is recoverable. The source stays on `D:`, the end check catches it, and a re-run
+    repeats the copy.
+
+**T1, restaged on the modded baseline (2026-12-05).** Layer 4 rebuilt T1 on the modded patch_01
+(`8e83ccf`, `T1_modded_repacked\`):
+- patch_01 is `7CC7C3BE…E23C` (1,403,060,224 B);
+- the Bootstrap patch is `93466483…C877`, the same bytes as the vanilla-based T1's;
+- its record shows patch_01 IN SYNC at 2,486 entries (the modded build's 2,484 plus T1's two cloth
+  files), with only `0x91`, `0x193A6210EB9` and `0x193A621768E` differing from the modded baseline.
+
+- **The install's unpack folder, read on 2026-12-05.** `Extracted\DataPC_patch_01.forge\` is the
+  vanilla unpack: IN SYNC with the vanilla profile's `754F960E…`, 2,409 of 2,409 byte-identical,
+  nothing left over. Its 145 table and DB container are vanilla's, and no S1/T1 or lane 4 leftovers
+  are present.
+  - It cannot back an IN SYNC check against the modded forge.
+  - An ATK repack from it over the modded forge would wipe the mods.
+- **Option (a), forges only, as the hub preferred.** The put-in and the take-out copy whole forges and
+  touch no unpack folder. Each copy goes to `<forge>.harness-partial`, is hashed, and only then
+  renamed over the live forge. A wrong hash stops the block with the live forge untouched; this was
+  tested on scratch files under `powershell -File`: exit 1, the target unchanged.
+- **Exact hashes instead of IN SYNC checks.** With no hook writing a folder, an IN SYNC check against
+  a static staging copy of the modded build folder would only re-prove the hash. It would cost a
+  1.4 GB read per check, plus two 1.4 GB staging copies (the build, and the build plus T1). Layer 4
+  proved IN SYNC once, at build time, and the hash pins those bytes.
+- **The checks:**
+  - start: the modded patch_01 and Bootstrap in the install, and the same two at the take-out's
+    source in `D:\GRB_Profiles\modded\`;
+  - launch: T1's two hashes;
+  - end: the modded pair again.
+- **`t1-pad`** is unchanged apart from its put-in and notes. T1_modded's cloth files are
+  `T1_maxdist\`'s, so the probe's `T1F`/`S1F` references hold.
+- **`t1-bg`** is new: `s1a-bg`'s route and verdict with T1's hooks and T1's probe, alone. With no
+  drive nothing swings the hem, so it can tell O1 from the rest, not O2 from O3. It runs once layer
+  2's background route is merged and live.
+- **Not checked live:** the install's patch_01 hash. The hub reported `D4AB3374…`, and check start
+  will hash it at run time. Layer 2's screens and detectors were calibrated on vanilla, and the hub
+  re-checks them on a modded window first.
+
+**Planned, not built: a profile check in pre-flight.** It would call `grb_profile.py status` and
+refuse with "modded profile live" (or the wrong profile for the spec) before any start hash. It waits
+for mods-restore's branch, coordinated through the hub.
+
+> **Verified (2026-12-05, offline):**
+> - Layer 1's `--no-windows` selftest passes, with six new hold checks: show and check read, both
+>   `hook run`s and a watch refuse, and nothing is written.
+> - The orchestrator's selftest has 503 checks, all passing, including `hooks-held` for both a run
+>   and `plan`.
+> - Under heavy load (GRB running, 253 s) `pad-launch-hang` failed once and then passed twice. It is
+>   timing-sensitive, and is noted as a follow-up.
+> - `plan` reports the hold for all ten shipped specs. The only other problem is R2's missing put-in.

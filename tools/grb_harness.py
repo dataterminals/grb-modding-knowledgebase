@@ -1464,7 +1464,11 @@ def to_world_unattended(H, spec, G, ctx):
             # ---- 4: the path, title to world; layer 2's classifier is the authority for the world
             rp = H.run_step(path, ctx["pid"], G)
             pj = rp.get("json") or {}
-            info["path"] = {"ok": rp["ok"], "abort_kind": pj.get("abort_kind"), "seconds": rp.get("seconds")}
+            info["path"] = {"ok": rp["ok"], "abort_kind": pj.get("abort_kind"), "seconds": rp.get("seconds"),
+                            "background": "--background" in path["args"]}
+            psteps = [x for x in (pj.get("steps") if isinstance(pj.get("steps"), list) else []) if isinstance(x, dict)]
+            for key in ("blip_aborted", "not_ready"):      # layer 2's per-step tallies (a touch mid-blip; a busy screen)
+                info["path"][key] = sum(int(x.get(key) or 0) for x in psteps if is_number(x.get(key)))
             if rp["ok"]:
                 ctx["world"] = True
             else:
@@ -1792,6 +1796,9 @@ def cmd_run(spec_path, granted, run_root=None, H=None):
                                       f"pinned {bad[0]['pinned'][:12]}..., now {(bad[0]['now'] or 'missing')[:12]}...)"
                                       + (f" (+{len(bad) - 1} more)" if len(bad) > 1 else "") + "; nothing was done")
     H.hooks_doc = read_json(spec["hooks"])
+    hold = H.hooks_doc.get("hold") if isinstance(H.hooks_doc, dict) else None
+    if hold:                              # a parked hooks file (staged on another baseline): before any call
+        return done(5, "refused", f"refused: the hooks file is held ({hold}); nothing was done")
     run_dir = run_dir_path(run_root, spec["label"])
     why = guard_run_dir(run_dir)
     if why:
@@ -2031,7 +2038,9 @@ def write_reports(H, res):
                  + f", pid {aw.get('pid')}, {aw.get('seconds')} s (its ready line after {tw.get('await_ready_line_s')} s; "
                  f"launched at +{tw.get('launched_after_s')} s); path "
                  + ("not run" if not pa else f"{'ok' if pa.get('ok') else 'NOT ok'}"
-                    + (f" ({pa.get('abort_kind')})" if pa.get("abort_kind") else "") + f", {pa.get('seconds')} s")
+                    + (f" ({pa.get('abort_kind')})" if pa.get("abort_kind") else "") + f", {pa.get('seconds')} s"
+                    + (f", in the background: blips aborted {pa.get('blip_aborted', 0)} (each retried at the next "
+                       f"gap), not-ready looks {pa.get('not_ready', 0)}" if pa.get("background") else ""))
                  + f"; layer 1's watch {wa.get('outcome')} at {wa.get('phase')}"
                  + (f" (world by {wa.get('world_signal')})" if wa.get("world_signal") else "")
                  + (", ended by its stop file" if tw.get("watch_stopped") else ""))
@@ -2106,6 +2115,9 @@ def cmd_plan(spec_path, run_root=None, H=None):
         if not isinstance(H.hooks_doc, dict):
             problems.append(f"the hooks file {spec['hooks']} is not a JSON object")
         else:
+            if H.hooks_doc.get("hold"):
+                problems.append(f"the hooks file is held ({H.hooks_doc['hold']}): a run would refuse (exit 5) "
+                                f"before any call")
             for hk in ("putin", "takeout"):
                 if hk not in (H.hooks_doc.get("hooks") or {}):
                     problems.append(f"the hooks file has no hooks.{hk}")
@@ -2194,7 +2206,9 @@ def cmd_plan(spec_path, run_root=None, H=None):
         add("3 launch (unattended)", "watch", LW, wargs + ["--stop-file", f"{R}\\watch.STOP"], spec["watch_minutes"] * 60,
             note="in the background: launches GRB and guards the launch; ended by its stop file after the path")
         add_step("3 launch (unattended)", tw["path"], True,
-                 note="once await-game names GRB's pid: title to world; its classifier decides the world")
+                 note="once await-game names GRB's pid: title to world; its classifier decides the world"
+                 + ("; GRB stays in the background, focus only in blips at gaps in the maintainer's input"
+                    if "--background" in tw["path"]["args"] else ""))
     else:
         add("3 launch", "watch", LW, wargs, spec["watch_minutes"] * 60)
     pp, pr, dr = spec["in_world"].get("prepare"), spec["in_world"].get("probe"), spec["in_world"].get("drive")
@@ -2204,11 +2218,15 @@ def cmd_plan(spec_path, run_root=None, H=None):
         add_step("4 in the world", pr, True,
                  ["--ready-file", f"{R}\\{pr['name']}\\ready"] if pr["ready_file"] else (),
                  f"starts first; the drive waits up to {fmt_num(pr['ready_timeout'])} s for its ready file"
-                 if pr["ready_file"] else "starts with the drive")
+                 if pr["ready_file"] else ("starts with the drive" if dr else "runs alone: no drive"))
     if dr:
+        when = ("after the probe is ready" if pr and pr["ready_file"] else "with the probe" if pr
+                else "after prepare; no probe" if pp else "first; no prepare and no probe")
         add_step("4 in the world", dr, True,
-                 note="after the probe is ready" + ("" if "--take-focus" in dr["args"]
-                                                    else ", and the line asking for a click into GRB"))
+                 note=when + ("" if "--take-focus" in dr["args"] else ", and the line asking for a click into GRB"))
+    if not (pp or pr or dr) and spec["until"] == "world":
+        H.notes.append("nothing runs in the world (no in_world steps): the end step comes as soon as the world "
+                       "is reached")
     if spec["end"]:
         add_step("5 end", spec["end"], True)
     m = spec["end_wait_minutes"]
@@ -2381,6 +2399,7 @@ _CLEAN_PROBE = {"json": {"install": "X:/fake/Ghost Recon Breakpoint", "build": {
                                          "why": "fake: GRB's own setting"}}}
 AWAIT, PATHK, PREP, PADPRE = ("grb_drive await-game", "grb_drive run tools/paths/launch-to-world-pad.json",
                               "grb_drive run prepare", "grb_drive_pad probe")
+PATHBG = "grb_drive run tools/paths/launch-to-world-bg.json"
 PAD_OVER = {
     # 1 s after its line: the fake watch (started after the line) logs its own start, after its
     # interpreter's, well before the path starts (once await-game ends), even under four workers
@@ -2535,6 +2554,8 @@ def selftest():
           "checks": {"start": [{"kind": "cmd"}], "launch": [{"kind": "cmd"}], "end": [{"kind": "cmd"}]}}
     with open(os.path.join(specdir, "fake.hooks.json"), "w", encoding="utf-8") as f:
         json.dump(hk, f)
+    with open(os.path.join(specdir, "held.hooks.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(hk, hold="selftest: staged on another baseline"), f)
     G = "selftest grant, " + now_iso()
     # the happy path is a kilt-motion run that rides up: standing 0.1 while the walk reads 0.4
     happy = copy.deepcopy(HAPPY)
@@ -2781,6 +2802,161 @@ def selftest():
                f"no cues, Steam Input off, layer 2 pinned; path, prepare and drive each stop themselves "
                f"(--deadline-s under the bound); judged on the standing phases"
                + ("" if f == "s1a-pad.run.json" else "; nothing put in"))
+        for f in ("s1a-bg.run.json", "vanilla-bg.run.json"):
+            if f not in shipped:
+                continue
+            sp, _sw = load_spec(os.path.join(hdir, f))
+            iw, tw_ = sp["in_world"], sp["to_world"] or {}
+            every = list(tw_.values()) + list(iw.values()) + ([sp["end"]] if sp["end"] else [])
+            ok(tw_ and "--background" in tw_["await"]["args"] and "--background" in tw_["path"]["args"]
+               and not any("--take-focus" in st_["args"] for st_ in every)
+               and "--observe-only" in iw["prepare"]["args"] and "drive" not in iw and "probe" in iw
+               and not iw["probe"]["ready_file"] and not any(st_["optional"] for st_ in every)
+               and not any(iw[r].get("cue_before") or iw[r].get("cue_after") for r in iw)
+               and sp["steam_input"] == "off" and bool(sp["pins"])
+               and "tools/paths/launch-to-world-bg.json" in sp["pins"]["files"]
+               and _flag_value(tw_["path"]["args"], "--deadline-s") is not None
+               and _flag_value(tw_["path"]["args"], "--deadline-s") < step_bound(tw_["path"], sp["bounds"])
+               and not sp["verdict"].get("segments") and not sp["verdict"].get("cross_check")
+               and sp["putin"] is (f == "s1a-bg.run.json"),
+               f"{f}: the background route: await-game and the path with --background, no --take-focus anywhere, "
+               f"prepare observing only, the probe alone (no drive, no ready file, no cues), every step required, "
+               f"Steam Input off, layer 2's bg path pinned, the path stopping itself under its bound, judged on the "
+               f"whole-run median" + ("" if f == "s1a-bg.run.json" else "; nothing put in"))
+        # lane 2B (Hill, R1, R2) and lane 4 on the pad route: S1a-pad's route and pins, no verdict block
+        ref_ = load_spec(os.path.join(hdir, "s1a-pad.run.json"))[0] if "s1a-pad.run.json" in shipped else None
+        for f in ("lane2b-hill-pad.run.json", "lane2b-r1-pad.run.json", "lane2b-r2-pad.run.json", "lane4-pad.run.json"):
+            if f not in shipped:
+                continue
+            sp, _sw = load_spec(os.path.join(hdir, f))
+            iw, tw_ = sp["in_world"], sp["to_world"] or {}
+            b2 = f.startswith("lane2b-")
+            every = list(tw_.values()) + list(iw.values()) + ([sp["end"]] if sp["end"] else [])
+            ok(bool(tw_) and sp["putin"] is True and sp["verdict"] is None and sp["steam_input"] == "off"
+               and bool(sp["pins"]) and not any(st_["optional"] for st_ in every)
+               and (ref_ is None or (sp["pins"]["files"] == ref_["pins"]["files"]
+                                     and tw_["path"]["args"] == ref_["to_world"]["path"]["args"]
+                                     and tw_["await"]["args"] == ref_["to_world"]["await"]["args"]
+                                     and sp["end"]["args"] == ref_["end"]["args"]))
+               and (sorted(iw) == ["drive", "prepare"] and "kilt-motion" in iw["drive"]["args"] if b2 else iw == {})
+               and all("--take-focus" in iw[r]["args"] and _flag_value(iw[r]["args"], "--deadline-s") is not None
+                       and _flag_value(iw[r]["args"], "--deadline-s") < step_bound(iw[r], sp["bounds"]) for r in iw)
+               and os.path.basename(sp["hooks"]) == (f.replace("-pad.run.json", ".hooks.json") if b2
+                                                     else "lane4.hooks.json"),
+               f"{f}: S1a-pad's route and layer-2 pins, every step required, no verdict block ('loaded, needs "
+               f"eyes'), its own hooks file; "
+               + ("prepare, then kilt-motion for its frames, no probe" if b2 else "nothing in the world"))
+
+        if "t1-pad.run.json" in shipped and ref_ is not None:
+            sp, _sw = load_spec(os.path.join(hdir, "t1-pad.run.json"))
+            pr, rp = sp["in_world"]["probe"], ref_["in_world"]["probe"]
+            av = pr["args"]
+            ok(sp["putin"] is True and os.path.basename(sp["hooks"]) == "lane2a-t1.hooks.json"
+               and sp["pins"]["files"] == ref_["pins"]["files"] and sp["to_world"] == ref_["to_world"]
+               and sp["end"] == ref_["end"] and sp["steam_input"] == "off"
+               and {r: sp["in_world"][r] for r in ("prepare", "drive")} == {r: ref_["in_world"][r] for r in ("prepare", "drive")}
+               and {k: v for k, v in sp["verdict"].items() if k != "note"} == {k: v for k, v in ref_["verdict"].items() if k != "note"}
+               and av[:2] == ["--mem-mb", "1024"] and av[2:7] == rp["args"][:5] and "--slots" in av
+               and av.count("--asset-cloth") == 2 and av[av.index("--cloth") + 1] == av[av.index("--asset-cloth") + 1]
+               and pr["ready_file"] and pr["ready_timeout"] == 75 and step_bound(pr, sp["bounds"]) == 240
+               and "ASSET" in (sp["verdict"].get("note") or ""),
+               "t1-pad.run.json: S1a-pad with T1's hooks and layer 3's one-call T1 probe (--cloth T1F --slots, "
+               "--asset-cloth T1F and S1F, ready 75 s, bound 240 s); route, pins, prepare, drive, rules and "
+               "segments unchanged; the verdict note says the asset block, not the verdict line, proves T1 loaded")
+
+        def hooks_of(name):
+            p = os.path.join(hdir, name)
+            return read_json(p) if os.path.isfile(p) else None
+
+        def sha_on(doc, stage, suffix):
+            return {c["expect"].upper() for c in (doc.get("checks") or {}).get(stage, [])
+                    if c.get("kind") == "sha256" and c["path"].lower().endswith(suffix)}
+
+        l4 = hooks_of("lane4.hooks.json")
+        for a2 in ("lane2a-s1.hooks.json",):          # T1 moved to the modded baseline (2026-12-05), below
+            s1h = hooks_of(a2)
+            if not (l4 and s1h):
+                continue
+            p01 = "\\datapc_patch_01.forge"
+            v4 = sha_on(l4, "start", p01)
+            ok(len(v4) == 1 and v4 == sha_on(s1h, "start", p01) and not (sha_on(s1h, "launch", p01) & v4)
+               and len(sha_on(s1h, "launch", p01)) == 1
+               and sha_on(l4, "end", p01) == v4 == sha_on(s1h, "end", p01)
+               and sha_on(l4, "start", "\\backup\\datapc_patch_01.forge") == v4,
+               f"lane 4 and {a2} share DataPC_patch_01: both start only from its one vanilla hash (the 2A put-in "
+               f"changes it to its own launch hash, lane 4's DB repack changes it too) and both end on it, so each "
+               f"refuses while the other is in; lane 4's start also checks the backup its take-out copies back")
+        t1h = hooks_of("lane2a-t1.hooks.json")
+        if t1h:
+            # T1 on the modded baseline (2026-12-05): forges only, exact hashes; start and end are the modded
+            # profile, in the install and in D:\GRB_Profiles\modded (the take-out's source)
+            hk_ = t1h["hooks"]
+            p01, b2 = "\\datapc_patch_01.forge", "\\datapc_tgt_worldmap_bootstrap_split_patch_01.forge"
+            st1, en1, la1 = (sha_on(t1h, s_, p01) for s_ in ("start", "end", "launch"))
+            ok(not t1h.get("hold") and set(hk_) == {"putin", "takeout"}
+               and hk_["putin"]["runbook"] == hk_["takeout"]["runbook"]
+               and hk_["putin"]["runbook"].lower().endswith("\\t1_modded_repacked\\readme.md")
+               and all(h_["prelude"].get("heading") == "Variables" and "runbook" not in h_["prelude"]
+                       and h_["prelude"].get("assignments_only") is True for h_ in hk_.values())
+               and all(c["kind"] == "sha256" for st_ in ("start", "launch", "end") for c in t1h["checks"][st_])
+               and len(st1) == 1 and st1 == en1 and la1 and not (la1 & st1)
+               and "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75" not in st1
+               and sha_on(t1h, "start", "\\grb_profiles\\modded" + p01) == st1
+               and sha_on(t1h, "start", b2) == sha_on(t1h, "end", b2) and len(sha_on(t1h, "launch", b2)) == 1,
+               "lane2a-t1 on the modded baseline: not held; put-in and take-out are T1_modded_repacked's README "
+               "blocks with its own Variables prelude; forges only (every check an exact hash, no IN SYNC); start "
+               "and end are the modded patch_01 (not vanilla), also checked at the take-out's source in "
+               "GRB_Profiles\\modded; launch is T1's")
+        if "t1-bg.run.json" in shipped and "t1-pad.run.json" in shipped and "s1a-bg.run.json" in shipped:
+            tb, tp, sb = (load_spec(os.path.join(hdir, f))[0] for f in ("t1-bg.run.json", "t1-pad.run.json",
+                                                                         "s1a-bg.run.json"))
+            ok(os.path.basename(tb["hooks"]) == "lane2a-t1.hooks.json" and tb["to_world"] == sb["to_world"]
+               and tb["in_world"]["prepare"] == sb["in_world"]["prepare"] and "drive" not in tb["in_world"]
+               and tb["in_world"]["probe"]["args"] == tp["in_world"]["probe"]["args"]
+               and not tb["in_world"]["probe"]["ready_file"]
+               and step_bound(tb["in_world"]["probe"], tb["bounds"]) == 240 and tb["pins"] == sb["pins"]
+               and {k: v for k, v in tb["verdict"].items() if k != "note"}
+               == {k: v for k, v in sb["verdict"].items() if k != "note"}
+               and "ASSET" in (tb["verdict"].get("note") or ""),
+               "t1-bg.run.json: s1a-bg's background route and verdict, T1's hooks and t1-pad's probe (alone, no "
+               "ready file, bound 240 s); the verdict note says the asset block proves T1 loaded")
+        # the copy-in put-ins from layer 4's <step>_repacked folders: their variables come from the runbook
+        # in the repo, and check launch pins the exact forge the block copies in
+        for hf, fx in (("lane2b-hill.hooks.json", "\\datapc_resources_patch_01.forge"),
+                       ("lane2b-r1.hooks.json", "\\datapc_resources_patch_01.forge"),
+                       ("lane4.hooks.json", "\\datapc_patch_01.forge")):
+            d = hooks_of(hf)
+            if not d or "putin" not in (d.get("hooks") or {}):
+                continue
+            pu = d["hooks"]["putin"]
+            ok(pu["runbook"].lower().endswith("_repacked\\readme.md")
+               and (pu.get("prelude") or {}).get("runbook") == "<repo>\\meta\\next-session.md"
+               and pu["prelude"].get("assignments_only") is True and len(sha_on(d, "launch", fx)) == 1
+               and not (sha_on(d, "launch", fx) & sha_on(d, "start", fx)),
+               f"{hf}: the put-in is a <step>_repacked README block with next-session.md's variables, and check "
+               f"launch pins one forge hash that is not the start's")
+        for s_ in ("hill", "r1", "r2"):
+            d = hooks_of(f"lane2b-{s_}.hooks.json")
+            if d:
+                # step 0 is a fresh re-extract into $XR (since 2026-12-05 mods-restore's archive step removes the
+                # pre-update folder, so nothing is moved aside): IN SYNC refuses on the old folder, a missing one
+                # (forge_inspect exits 1) or one out of step
+                c0 = (d["checks"].get("start") or [{}])[0]
+                ok(c0.get("kind") == "sync" and "runbook step 0" in c0.get("about", "")
+                   and c0["folder"].lower().endswith("\\extracted\\datapc_resources_patch_01.forge")
+                   and not any("stale-pre" in json.dumps(c) for c in d["checks"]["start"]),
+                   f"lane2b-{s_}: check start's first item is runbook step 0, $XR IN SYNC with the live forge "
+                   f"(refuses on the pre-update folder or none); no check waits for a moved-aside folder")
+        b2h = [hooks_of(f"lane2b-{s_}.hooks.json") for s_ in ("hill", "r1", "r2")]
+        if all(b2h):
+            fr = "\\datapc_resources_patch_01.forge"
+            v2 = sha_on(b2h[0], "start", fr)
+            ok(len({json.dumps(d["hooks"]["takeout"], sort_keys=True) for d in b2h}) == 1
+               and all(len(v2) == 1 and sha_on(d, "start", fr) == v2 == sha_on(d, "end", fr)
+                       and sha_on(d, "start", "\\live_backup" + fr) == v2 for d in b2h),
+               "lane 2B's three hooks files share one take-out, start and end on the vanilla Resources patch, and "
+               "check the live_backup copy the take-out restores before anything goes in")
+
         if "s1a.run.json" in shipped:
             sp0, _sw = load_spec(os.path.join(hdir, "s1a.run.json"))
             ok("drive" not in sp0["in_world"] and sp0["to_world"] is None,
@@ -3566,6 +3742,101 @@ def selftest():
                and (cc.get("why") or "").startswith("no cross-check (") and "no --baseline given" in cc["why"],
                f"{n}: a metric.verdict null with its why reads 'no cross-check (...)', the primary decides ({cc.get('why')})")
 
+        def bg_edit(putin=True):
+            def edit(sp):
+                pad_edit(putin=putin)(sp)
+                sp["to_world"]["await"]["args"] = ["await-game", "--background", "--max-s", "20"]
+                sp["to_world"]["path"]["args"] = ["run", "--script", "tools/paths/launch-to-world-bg.json", "--input",
+                                                  "pad", "--background", "--deadline-s", "25"]
+                sp["in_world"] = {"prepare": {"tool": "grb_drive.py", "args": ["run", "--script", "prepare",
+                                                                               "--observe-only"], "bound": 30},
+                                  "probe": {"tool": "grb_memprobe.py", "args": ["kilt", "--seconds", "1", "--hz", "10"]}}
+                sp["verdict"].pop("segments", None)
+                sp["verdict"].pop("cross_check", None)
+            return edit
+
+        @block
+        def _():
+            n = "bg-route"                          # layer 2's background route: blips only, no drive
+            res, code, calls, H = scenario(n, pad_over({
+                PATHBG: {"json": {"steps": [{"name": "pass-title", "blip_aborted": 1, "not_ready": 0},
+                                            {"name": "character", "blip_aborted": 0, "not_ready": 3}],
+                                  "abort_kind": None}},
+                PROBE: {"json": {"locator": {"fake": True}, "stats": {"ratio_to_rest": {"median": 0.94}}}}}),
+                edit=bg_edit())
+            keys = expect(n, res, code, calls, H, 0, PRE_PAD + PUT + [AWAIT, WL, PATHBG, PREP, PROBE, QUIT] + OUT)
+            pa = ((res.get("to_world") or {}).get("path") or {})
+            ok(DRIVE not in keys and FOCUS_LINE not in " ".join(H.said) and res["verdict"] == "hangs-normally"
+               and "stats.ratio_to_rest.median = 0.94" in (res["verdict_why"] or "")
+               and "--background" in argv_of(calls, AWAIT) and "--observe-only" in argv_of(calls, PREP)
+               and pa.get("background") is True and pa.get("blip_aborted") == 1 and pa.get("not_ready") == 3,
+               f"{n}: await-game and the path in the background, prepare observing, the probe alone, no drive, no "
+               f"cue; the whole-run median judges; the path's blips are counted ({pa})")
+            rd = res.get("run_dir")
+            md = open(os.path.join(rd, "report.md"), encoding="utf-8").read() if rd else ""
+            ok("blips aborted 1" in md, f"{n}: report.md says how many blips were aborted and retried")
+
+        def frames_edit(drive=True):
+            # lane 2B's shape (prepare, then kilt-motion for its frames, no probe) or lane 4's (nothing in the
+            # world); neither has a verdict block
+            def edit(sp):
+                pad_edit()(sp)
+                sp["in_world"] = ({"prepare": sp["in_world"]["prepare"], "drive": sp["in_world"]["drive"]}
+                                  if drive else {})
+                sp.pop("verdict", None)
+            return edit
+
+        @block
+        def _():
+            n = "pad-frames-only"                   # lane 2B: frames for a human, no reading
+            res, code, calls, H = scenario(n, pad_over(), edit=frames_edit())
+            keys = expect(n, res, code, calls, H, 0, PRE_PAD + PUT + [AWAIT, WL, PATHK, PREP, DRIVE, QUIT] + OUT)
+            iw = res.get("in_world") or {}
+            ok(PROBE not in keys and res["verdict"] == "loaded, needs eyes" and FOCUS_LINE not in " ".join(H.said)
+               and iw.get("probe") is None and iw.get("probe_not_ready") is False and res["outcome"] == "completed",
+               f"{n}: prepare, then the drive at once (no probe, no ready wait, no cue); 'loaded, needs eyes' "
+               f"({res['verdict']!r}: {res['verdict_why']})")
+
+        @block
+        def _():
+            n = "pad-frames-drive-fails"
+            res, code, calls, H = scenario(n, pad_over({DRIVE: {"exit": 1, "error": "the frames show no motion",
+                                                                "json": {"abort_kind": "did_not_arrive"}}}),
+                                           edit=frames_edit())
+            expect(n, res, code, calls, H, 1, PRE_PAD + PUT + [AWAIT, WL, PATHK, PREP, DRIVE, QUIT] + OUT)
+            ok(res["verdict"] == "loaded, needs eyes" and res["install"] == "restored",
+               f"{n}: a drive that stops is a failed step (exit 1), the verdict stays 'loaded, needs eyes', and "
+               f"the take-out still runs ({res['verdict']!r}, {res['install']!r})")
+
+        @block
+        def _():
+            n = "pad-world-only"                    # lane 4: reach the world, quit
+            res, code, calls, H = scenario(n, pad_over(), edit=frames_edit(drive=False))
+            keys = expect(n, res, code, calls, H, 0, PRE_PAD + PUT + [AWAIT, WL, PATHK, QUIT] + OUT)
+            ok(not any(k in keys for k in (PREP, PROBE, DRIVE)) and res["verdict"] == "loaded, needs eyes"
+               and res["outcome"] == "completed" and res["install"] == "restored",
+               f"{n}: nothing in the world: the path, then quit and the take-out; 'loaded, needs eyes'")
+            res, code, calls, H = scenario(n + "-plan", edit=frames_edit(drive=False), cmd="plan")
+            ok(code == 0 and any("nothing runs in the world" in x for x in res["notes"])
+               and not any(x["phase"].startswith("4") for x in res["steps"]),
+               f"{n}: plan says nothing runs in the world (notes {res['notes']})")
+            res, code, calls, H = scenario(n + "-plan2", edit=frames_edit(), cmd="plan")
+            dr = [x for x in res["steps"] if x["phase"].startswith("4") and x["step"] != "prepare"]
+            ok(code == 0 and len(dr) == 1 and (dr[0]["note"] or "").startswith("after prepare; no probe"),
+               f"{n}: plan's drive line on lane 2B's shape says it starts after prepare, with no probe ({dr})")
+
+        @block
+        def _():
+            n = "hooks-held"                        # 2026-12-05: hooks staged on vanilla, the install modded
+            res, code, calls, H = scenario(n, edit=lambda s: s.update(hooks="held.hooks.json"))
+            expect(n, res, code, calls, H, 5, [], reports=False)
+            ok(res["outcome"] == "refused" and "held" in (res["error"] or "")
+               and "another baseline" in (res["error"] or "") and not res["putin_ran"],
+               f"{n}: a held hooks file refuses the run before any call, with the reason ({res['error']})")
+            res, code, calls, H = scenario(n + "-plan", edit=lambda s: s.update(hooks="held.hooks.json"), cmd="plan")
+            ok(code == 1 and any("held" in p and "another baseline" in p for p in res["problems"]),
+               f"{n}: plan lists the hold as a problem ({res['problems']})")
+
         @block
         def _():
             n = "pad-vanilla"
@@ -3630,7 +3901,7 @@ def selftest():
                 f.result()
             except Exception as e:
                 ok(False, f"a scenario block raised {type(e).__name__}: {e} (line {e.__traceback__.tb_next.tb_lineno if e.__traceback__ and e.__traceback__.tb_next else '?'})")
-        ok(len(blocks) == 74, f"all {len(blocks)} scenario blocks ran")
+        ok(len(blocks) == 79, f"all {len(blocks)} scenario blocks ran")
     except Exception as e:
         ok(False, f"the selftest itself raised {type(e).__name__}: {e}")
     secs = round(time.time() - t0, 1)

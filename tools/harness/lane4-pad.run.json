@@ -1,0 +1,78 @@
+{
+ "contract": 1,
+ "label": "lane4-pad",
+ "lane": "4",
+ "machine": "SylDesk",
+ "about": "Lane 4's first write test (MK1 Sentinel riflemen, SC_TGT_Rifleman_Marks1, get DBAICheatConfig_Miter_Omniscience: 5 bytes at @75), unattended on the pad route (M5; the maintainer's answer to test-harness.md section 8, 2026-12-04: \"Yes, it owns it\"). From GRB closed: the put-in, then layer 2's await-game listens while layer 1 launches through Steam and guards the launch; layer 2's pad path takes GRB from the title through character select into the world; nothing is driven in the world; layer 2 quits; the take-out (step 8, then step 9's checks). Nobody touches the machine. Does the game load a DB container with one soldier config repointed, and reach the world?",
+ "note": "THE VERDICT. Automated: the game loads and reaches the world without a hang or a crash, nothing more; with no verdict block it reads 'loaded, needs eyes'. What the edit does in play (MK1 riflemen turning to a hidden operator 50-150 m out while the other units at the same site stay unaware, step 7) needs a human at a Sentinel site, or a later test design. The run quits as soon as the world is reached, so a crash that only comes when riflemen spawn near the operator would not be seen. A crash or hang at the load would: the DB is read before the world. SHARED FORGE: lane 2A's S1 repacks the same DataPC_patch_01. Each refuses while the other is in, by its start checks (lane4.hooks.json: the vanilla 754F960E... forge, IN SYNC 2,409, the vanilla DB .data; lane2a-s1.hooks.json: the same forge hash). The background route (s1a-bg/vanilla-bg, layer 2 at d865acf) can replace the pad route once it is merged and live (W3, W4, W6): this spec drives nothing in the world, so it switches with no loss.",
+ "hooks": "lane4.hooks.json",
+ "refs": null,
+ "repack": null,
+ "pins": {
+  "of": "layer 2 at d865acf (claude/harness-drive-day): await-game, the launch path, prepare's sprint stand-up, kilt-motion and quit (live on 2026-12-04: M3b and M4 at 3abfccf, the done run at 7ad4203, the two S1a-pad runs at 73760a8), with the second reader's fixes (7ad4203), the pointer wiggle (73760a8), the guard's trip details (87629c9), and since d865acf a character click that waits for the card's popup (press_on charselect_hover) instead of a fixed wait",
+  "files": {
+   "tools/grb_drive.py": "8A3575942D6AF0DDE6306B01C3CDF1840A03BB5C5DDA55B6954520724302B6B6",
+   "tools/grb_drive_pad.py": "89D824F1D1D124C23F4A1414878A2C88439DA9B7F5022E2E63B218C10786520A",
+   "tools/paths/launch-to-world-pad.json": "FB4C0683564F4EC0112E6980AE3551A270A8A63600E996C484ECDD736EFCE1E3",
+   "tools/paths/grb-launch-screens.json": "E4047D9DC6AFE2584916CA77D026EA2A7CFB5A11E3B02896AAE254C445485088",
+   "tools/paths/connect-screens.json": "98FF794FC5A00CD53F8D0FA5CD6E881BDA989909A167DFA3C738A19E70F657C2"
+  },
+  "note": "SHA-256 of each file with CRLF read as LF, taken from git show d865acf:<file>. A run refuses (exit 5) if any differs; plan lists them."
+ },
+ "steam_input": "off",
+ "preflight": [
+  {
+   "tool": "grb_drive_pad.py",
+   "args": [
+    "probe"
+   ],
+   "note": "Layer 2's pad tool: opens the ViGEm bus and checks its version, plugs nothing (exit 0; 3 no bus). That is all it checks. GRB closed and Steam Input off for GRB are layer 1's probe (the first pre-flight step; Steam Input from the logged-in account's localconfig.vdf, read-only), and the orchestrator also stops the run if Steam isn't running: started by the launch itself, Steam and GRB would sit in layer 1's process tree. None of these is ever changed here."
+  }
+ ],
+ "launch": "steam",
+ "until": "world",
+ "watch_minutes": 30,
+ "to_world": {
+  "await": {
+   "tool": "grb_drive.py",
+   "args": [
+    "await-game",
+    "--max-s",
+    "300"
+   ],
+   "note": "Read-only: watches Ubisoft Connect and GRB's windows from before the launch until GRB's main window is up (pid, hwnd). It leaves out windows already open when it starts, so the orchestrator starts it first and launches only after its 'waiting up to' line. Stops (exit 1): connect_screen (a sign-in, terms, an update: a person decides), connect_stuck, did_not_arrive. Live 3 times, exit 0 (38.5-69.5 s). The orchestrator launches only after await-game's 'for GRB's main window' line, and only while await-game still runs."
+  },
+  "path": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "tools/paths/launch-to-world-pad.json",
+    "--input",
+    "pad",
+    "--take-focus",
+    "--wait-focus",
+    "60",
+    "--deadline-s",
+    "600"
+   ],
+   "bound": 660,
+   "note": "--deadline-s 600 under its 660 s bound (layer 2's advice): its own step budget, the default deadline, is 1083 s worst case (1143 s with the 60 s grace, grb_drive.py at 7ad4203 and 73760a8), so without it a stuck load would be killed by the orchestrator instead of stopping itself with its JSON. M3b took about 110 s. Title to world: pad A at the title, then at character select one left click on the character card, gated on character select and on GRB's window being under the point; up to 4 clicks 17 s apart while its busy spinners show (3abfccf; the 5 s wait and retries are not yet proven live). Its screen classifier is the authority for the world: layer 1's read volume can't tell character select (~1.6 GB) from the world without the HUD minimap. Stops (exit 1): unknown_screen, stop_screen, screen_changed, did_not_arrive, click_blocked, real_input. Live end to end once (M3b, 2026-12-04 08:22-08:24, exit 0)."
+  }
+ },
+ "in_world": {},
+ "end": {
+  "tool": "grb_drive.py",
+  "args": [
+   "run",
+   "--script",
+   "quit",
+   "--wait-exit",
+   "90"
+  ],
+  "bound": 120,
+  "fallback": "maintainer",
+  "note": "WM_CLOSE; 3.0-3.5 s live, no dialog. If it fails, the orchestrator's line asks for a quit (the hub relays it) and layer 1's exit watch waits; a game still up then is test-still-in, with no take-out."
+ },
+ "end_wait_minutes": 10
+}

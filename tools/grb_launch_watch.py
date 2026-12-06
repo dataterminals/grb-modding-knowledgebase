@@ -103,9 +103,11 @@ JSON AND EXIT CODES (the contract in meta/test-harness.md section 10)
 HOOKS FILE (schema 2)
   {"hooks": {"putin": {...}, "takeout": {"runbook", "heading", "block", "prelude": {"runbook"
   (optional, defaults to the hook's own), "heading", "block", "assignments_only"}, "cwd",
-  "timeout", "sha256"}}, "checks": {"start": [], "launch": [], "end": []}}. `<repo>` in a runbook
-  path stands for this repo's root. A watch verifies the pin of every hook present before it
-  launches.
+  "timeout", "sha256"}}, "checks": {"start": [], "launch": [], "end": []}, "hold": "<why>"
+  (optional)}. `<repo>` in a runbook path stands for this repo's root. A watch verifies the pin of
+  every hook present before it launches. A file with "hold" is parked: `hook run` and a watch given
+  it refuse (exit 5) with the reason, while `hook show`, `hook pin` and `check` still read it (2026-12-05:
+  the hooks staged on vanilla, once the install moved to the maintainer's modded profile for good).
 
 SAFETY
   - Run folders go to %USERPROFILE%\\grb_harness\\runs\\ by default and are refused inside the
@@ -1857,6 +1859,9 @@ def cmd_watch(a, log=say, ctx=None):
     if acts and not a.granted:
         raise Refused("refused: launching, killing or running a hook needs --granted \"<who said yes, when>\" "
                       "(the hub's window and the maintainer's yes)")
+    spec = load_hooks(a.hooks) if a.hooks else None
+    if spec and spec.get("hold"):                     # before any run folder or process is touched
+        raise Refused(f"refused: the hooks file is held ({spec['hold']}); nothing was launched")
     label = a.label or (os.path.basename(os.path.normpath(a.run_dir)) if getattr(a, "run_dir", None)
                         else f"pid-{pid}" if pid is not None else "watch")
     a.label = label
@@ -1877,7 +1882,6 @@ def cmd_watch(a, log=say, ctx=None):
         a.attach_only_new = False
         a.handoff_grace = min(a.handoff_grace, 3.0)   # no hand-off to wait for: just let crash files land
         a.launch_timeout = min(a.launch_timeout, 10.0)
-    spec = load_hooks(a.hooks) if a.hooks else None
     # ---- pre-flight, nothing written yet: every hook's pin, ATK, a running GRB, the build
     verified = []
     for name in (spec or {}).get("hooks", {}):
@@ -2082,8 +2086,11 @@ def cmd_hook(a, out):
     there). run: --granted, the pin, no GRB and no ATK alive, then the block (0 clean, 1 not)."""
     spec = load_hooks(a.hooks)
     out["hook"] = a.name
+    out["hold"] = spec.get("hold") or None
     h = (spec.get("hooks") or {}).get(a.name) or {}
     pin = (h.get("sha256") or "").upper() or None
+    if out["hold"]:
+        say(f"HELD: {out['hold']}" + ("" if a.action in ("show", "pin") else "\n  so `hook run` refuses"))
     if a.action in ("show", "pin"):
         try:
             script, note = hook_script(spec, a.name)
@@ -2111,6 +2118,8 @@ def cmd_hook(a, out):
                           f"now {got[:12]}): review it, then re-pin")
         return EXIT_OK
     # ---- run: every guard before anything is written
+    if out["hold"]:
+        raise Refused(f"refused: the hooks file is held ({out['hold']}); nothing was run", pinned=pin)
     if not a.granted:
         raise Refused("refused: running a hook needs --granted \"<who said yes, when>\"")
     try:
@@ -2599,6 +2608,28 @@ def _selftest_contract(ok, cli, child, tmp, md, rb, spec, hooks_json):
        cli.err)
     code, j = cli("hook", "show", bare_json, "putin")
     ok(code == 5 and "no hook" in (j.get("error") or ""), "hook show: a hook the file doesn't have -> exit 5", cli.err)
+    # ---- a held hooks file (2026-12-05: hooks staged on vanilla, the install on the modded profile):
+    # show and check still read it; hook run and a watch given it refuse, nothing written
+    held_json = os.path.join(tmp, "held.hooks.json")
+    with open(held_json, "w", encoding="utf-8") as f:
+        json.dump(dict(spec, hold="selftest: staged on another baseline"), f)
+    code, j = cli("hook", "show", held_json, "takeout")
+    ok(code == 0 and j.get("match") is True and j.get("hold") == "selftest: staged on another baseline",
+       "hook show on a held file: exit 0, and the JSON names the hold", cli.err)
+    code, j = cli("hook", "show", hooks_json, "takeout")
+    ok(code == 0 and "hold" in j and j["hold"] is None, "hook show on a file without one: hold null", cli.err)
+    for hk in HOOK_NAMES:
+        rdh = os.path.join(tmp, f"run_held_{hk}")
+        code, j = cli("hook", "run", held_json, hk, "--granted", "selftest", "--run-dir", rdh)
+        ok(code == 5 and "held" in (j.get("error") or "") and "another baseline" in (j.get("error") or "")
+           and not os.path.exists(rdh),
+           f"hook run {hk} on a held file: refused (exit 5) with the reason, no run folder written", cli.err)
+    rdh = os.path.join(tmp, "run_held_watch")
+    code, j = cli("watch", "--pid", os.getpid(), "--hooks", held_json, "--granted", "selftest", "--run-dir", rdh)
+    ok(code == 5 and "held" in (j.get("error") or "") and not os.path.exists(rdh),
+       "watch --hooks on a held file: refused (exit 5) before any run folder", cli.err)
+    code, j = cli("check", held_json, "start")
+    ok(code == 0 and j.get("results"), "check on a held file still reads (exit 0)", cli.err)
 
     # ---- check start | launch | end
     rdc = os.path.join(tmp, "run_check")

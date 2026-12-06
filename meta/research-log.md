@@ -11210,6 +11210,241 @@ sections). Outside the repo: `T1_repacked\` and `R2_mesh\PrefetchingFileInfos.Pr
 
 ---
 
+## Entry — 2026-12-04 (seventh) — The background route's specs, and layer 2 pinned at `d865acf`
+
+**Trigger:** the hub, after layer 2 built the background route and its second reader called it safe;
+the never-stick window round passed 56/56 live. Built offline on `test-harness` from main `8614bf1`;
+nothing launched.
+
+### What was built
+- **`s1a-bg.run.json` and `vanilla-bg.run.json`:** the no-drive background route from layer 2's
+  notes §3.4.
+  - Steps: `await-game --background`; the path `launch-to-world-bg.json --input pad --background
+    --deadline-s 1200` (bound 1,260 s); `prepare --observe-only`; layer 3's probe alone, 60 s;
+    quit by `WM_CLOSE`; the take-out (none in `vanilla-bg`).
+  - Verdict: the probe's whole-run median, with no segments and no camera cross-check.
+  - No cues: every input is a focus blip, at a gap in the maintainer's input.
+- **The pad pair re-pinned at `d865acf`.** The character click now waits for the card's popup.
+- **The orchestrator:**
+  - the report counts the path's aborted blips and not-ready looks (layer 2's per-step tallies);
+  - `plan` notes a background path and a probe that runs alone;
+  - a `bg-route` selftest scenario, and checks on the shipped background pair.
+
+### VERIFIED (offline)
+- **The hashes**, from `git show d865acf:<file>` (SHA-256, CRLF read as LF), match the hub's list:
+  - `grb_drive.py` `8A357594…02B6B6`;
+  - `launch-to-world-pad.json` `FB4C0683…EFCE1E3`;
+  - the new `launch-to-world-bg.json` `C137140E…CB3E6A8`;
+  - `grb_drive_pad.py`, `grb-launch-screens.json` and `connect-screens.json` unchanged. The
+    background path reads `grb-launch-screens.json`.
+- **Layer 2's interface at `d865acf`:**
+  - `await-game --background` still prints its "… for GRB's main window" line;
+  - `run --background` refuses `kilt-motion` itself;
+  - `prepare --observe-only` needs no `--input pad`;
+  - each path step's JSON carries `not_ready`, `blip_aborted` and `trips`;
+  - `minimap()` is unchanged.
+- **The paths' budgets,** by `grb_drive`'s own formula:
+  - background: 1,071 s of steps plus 747 s of room for gaps, so 1,818 s, and a default deadline
+    of 1,878 s. Hence the explicit `--deadline-s 1200` under the 1,260 s bound.
+  - the pad path: 1,131 s. Its `--deadline-s 600` under 660 still holds.
+- **The orchestrator needed no new flow:** a probe-only world and a whole-run verdict were already
+  supported, with every exit path as on the unattended route. Its selftest has 458 checks.
+- **`plan`,** on a scratch copy of the tools with layer 2's `d865acf` files and main's own
+  `grb_memprobe.py`: no problems for `s1a-bg`, `vanilla-bg`, `s1a-pad`, `vanilla-pad` and `s1a`. Every
+  tool pin matches, and Steam Input reads off.
+  - Main's `grb_memprobe.py` is newer than `d865acf`'s. Layer 2 never touched it, so the merge keeps
+    main's.
+
+### Not yet run live
+- The blips (W3, W4, W6), and so the background route itself.
+- The spawn stance's background number is window W5's 0.944. `vanilla-bg` is the route's own
+  calibration.
+
+---
+
+## Entry — 2026-12-04 (eighth) — Lane 2B and lane 4 written for the harness, and the put-in they lack
+
+**Trigger:** the hub passed on the maintainer's "start 1": run specs so the other staged keyboard
+tests can ride the unattended harness, the pad route for now. Built offline on `test-harness` from
+main `8614bf1` during layer 2's live window (W3, W4, W6); nothing launched, no install file read
+beyond the staging folders on `D:`.
+
+### What was built
+- **Lane 2B's hooks:** `lane2b-hill`, `lane2b-r1` and `lane2b-r2`.
+  - All three share one take-out: the poncho rig's *Take out, after every test* block (lane 2, STEP 2,
+    block 4), with the `$G`/`$F`/`$XR`/`$ST` lines of the *Put in, take out* block as its prelude.
+    It is pinned at `04BDFEAB…1624`.
+  - Start: the vanilla Resources patch `8C295AFD…`, IN SYNC, the `live_backup` copy the take-out
+    restores, and the step's staged files against `SHA256SUMS.txt`.
+  - Launch: the step's file in the unpack folder, and IN SYNC. R2's mesh file is not made yet.
+  - End: `8C295AFD…` and IN SYNC. An extra file left in the folder reads NOT IN SYNC: `forge_inspect`
+    counts packable left-overs.
+- **Lane 4's hooks gained start checks:** runbook step 1, plus the backup and the vanilla DB `.data`
+  its take-out copies back. Without them, `check start` exits 1 ("no 'start' checks") and every run
+  would have stopped at pre-flight.
+- **The run specs:** `lane2b-hill-pad`, `lane2b-r1-pad`, `lane2b-r2-pad` and `lane4-pad`.
+  - Each uses S1a-pad's route, end step and layer-2 pins (`d865acf`), and none has a verdict block.
+  - 2B runs `prepare`, then `kilt-motion` for its frames, with no probe.
+  - Lane 4 runs nothing in the world.
+- **The orchestrator:**
+  - `plan`'s drive line says when the drive starts when there is no probe;
+  - `plan` notes a spec with nothing in the world;
+  - three fake-tool scenarios: frames only, frames with a drive that stops, and world only;
+  - static checks on the four specs and the hooks files.
+
+### VERIFIED (offline)
+- **Lane 4's take-out pin** `4985E209…8C7F` still matches `next-session.md`.
+- **Lane 2B's extracted take-out** matches the runbook line for line. The prelude keeps the four
+  assignments and drops the rename, `New-Item` and `Copy-Item` lines.
+- **Lane 4 and lane 2A's S1 refuse each other.** Both start only from `DataPC_patch_01`'s vanilla
+  `754F960E…`, and both put-ins change it. The selftest asserts it on the shipped files: one start
+  hash, the same in both, absent from S1's launch hashes, and the end hash of both. Lane 2B's
+  Resources patch is in neither.
+- **A run with no verdict block** that reaches the world reads "loaded, needs eyes". A drive that
+  stops is a failed step (exit 1), the verdict is unchanged, and the take-out still runs. These were
+  checked on fakes.
+- **The selftest has 488 checks,** all passing.
+- **`plan`,** on a scratch copy with layer 2's `d865acf` files:
+  - every tool pin matches;
+  - the one problem for each of the four new specs is the missing `hooks.putin`;
+  - `s1a-pad`, `s1a-bg`, `vanilla-pad` and `vanilla-bg` still have no problems.
+
+### The put-in (open, then decided)
+- **Neither runbook has a put-in a hook can run.** `test-harness.md` §3.5's rule is that the put-in is
+  a hook only when it is file copies.
+  - Lane 4 puts in by three ATK GUI steps: unpack the DB container, repack it, repack the forge.
+  - Lane 2B needs a fresh ATK unpack once, then an ATK repack per step. R2 also needs the mesh file
+    made in the GUI, and the prefetch call is still open.
+- **Nothing pre-repacked is staged.** When this was written, neither backup existed either. Later
+  the same day the hub reported lane 2B's `live_backup\DataPC_Resources_patch_01.forge`. Re-hashed
+  here, it is `8C295AFD…` (176,390,144 B), at the path the take-out and the checks already use.
+  Lane 4's `backup\` doesn't exist yet.
+- **Layer 4 as it stood didn't close the gap.** It repacks forges into staging only, and its `compare`
+  needs an expected forge.
+- **Decided by the hub, 2026-12-04: lane 2A's S1 pattern.**
+  - Each step is repacked once, without a launch, and saved as `<step>_repacked\` (the forge plus the
+    unpack-folder files, with their hashes).
+  - A README "copy in" block puts them in, and the hooks pin it.
+  - Layer 4, with the maintainer's yes, is building headless `unpack-data` / `repack-data` and a
+    per-step wrapper. These produce lane 4's and 2B's Hill and R1 folders into `D:\GRB_Backups`.
+  - R2's mesh stays an import in ATK's GUI.
+  - The README blocks follow once the folders exist.
+
+### INFERRED, not checked
+- `kilt-motion`'s third-person distance shows LOD0, so R2's frames show the placeholder.
+- A lane 4 crash would come at the load, since the DB is read before the world. One that comes only
+  when riflemen spawn near the operator would be missed, because the run quits at once.
+
+### Not run
+- Any of the four.
+
+---
+
+## Entry — 2026-12-04 (ninth) — T1 written for the harness, from layer 4's first headless repack
+
+**Trigger:** the hub, once layer 4 had built `T1_repacked\` headlessly (`5a2f721` on
+`claude/harness-repack-74d200`). Built offline on `test-harness`, which merged main `748f578`
+first: layer 3's hem ranking and T1's pre-registered outcomes. GRB was running in the world by the
+maintainer's choice. Nothing here touched it, and nothing was launched.
+
+### What was built
+- **`T1_repacked\README.md`**, in `D:\GRB_Backups\2026-11-30_lane2a\`: the "copy in" block, in S1's
+  shape.
+  - It copies both forges into the install.
+  - It copies each folder's two cloth files and 145 table into its unpack folder.
+  - It then shows both forge hashes and the two IN SYNC counts (2,411 and 117).
+- **`lane2a-t1.hooks.json`:** `lane2a-s1` with the put-in pointed at that block, pinned
+  `2757C387…F94A`. The launch checks are T1's forges (`BBF604C4…0551`, `93466483…C877`) and IN SYNC.
+  The take-out, the start and end checks, and the prelude are S1's.
+- **`t1-pad.run.json`:** S1a-pad with T1's hooks and layer 3's probe for window C.
+  - The probe: `--mem-mb 1024 kilt --seconds 60 --hz 10 --cloth T1F --slots --asset-cloth T1F
+    --asset-cloth S1F`, with `ready_timeout` 75 and a bound of 240 s.
+  - The route, drive, rules and segments are unchanged.
+- **The orchestrator's selftest:**
+  - `t1-pad` checked against S1a-pad;
+  - `lane2a-t1` checked against `lane2a-s1`;
+  - lane 4's mutual-refusal check covers T1 as well as S1.
+
+### VERIFIED (offline)
+- **`T1_repacked\`:**
+  - all nine files hash as its `SHA256SUMS.txt` says, the forges included;
+  - the cloth files carry `T1_maxdist\`'s digests;
+  - both 145 tables are byte-identical to `prefetch\`'s.
+- **The extracted put-in** is the README block exactly, with the lane's *Variables* lines as its
+  prelude.
+- **Lane 2A's take-out** (`940B654B…5522`) still matches. It removes T1's files too: T1 uses the
+  same two cloth names as S1.
+- **The selftest has 493 checks,** all passing.
+- **`plan`:**
+  - On a scratch copy with layer 2 at `d865acf` and main's `grb_memprobe.py`, it reports no problems.
+    That `grb_memprobe.py` takes `--mem-mb`, `--cloth`, `--slots` and `--asset-cloth` on `kilt`.
+  - In place, layer 2 is main's `87629c9`, and two pins mismatch, as they do for `s1a-pad` on this
+    branch.
+
+### OPEN
+- **The verdict line can't see whether T1 loaded.** The `asset` block is per reference: a list of
+  copies with `identical` and `framed`. No dotted path gives one value to gate on.
+  - The spec's verdict note says a reading counts only with a framed, identical T1 copy for LOD0 and
+    LOD1; else it's O5, `not-loaded`.
+  - A real gate needs a summary field from layer 3. That's proposed to the hub, not built.
+- **T1 needs layer 2 at `d865acf` merged** before a run from main.
+- **`t1-bg`** waits for the background route.
+
+### Not run
+- T1.
+
+---
+
+## Entry — 2026-12-04 (tenth) — Lane 2B (Hill, R1) and lane 4 get put-ins from layer 4's headless repacks
+
+**Trigger:** the hub, once layer 4 had built `H_hill_repacked\`, `R1_rig_repacked\` and
+`omniscience_repacked\` (`4bc5104`). Built offline on `test-harness`, nothing launched. GRB was
+running in the world by the maintainer's choice, and nothing here touched it.
+
+### What was built
+- **Three "copy in" READMEs on `D:`,** in S1's shape.
+  - **Hill and R1:** the forge into the install, and the staged step file into `$XR`, as the
+    runbook's own put-in does.
+  - **Lane 4:** the forge, and the repacked DB container beside it in `$X`.
+  - Each block shows its hashes and IN SYNC, and gives the variables from `next-session.md`.
+- **The hooks:**
+  - `lane2b-hill` and `lane2b-r1` gained their put-ins and the repacked forge's hash at launch.
+  - `lane4` gained its put-in, and the forge's and container's hashes at launch.
+  - The three put-ins are pinned at `B45EDB4A…B167`, `6D0FD7E4…CD2C` and `054DEE09…25BA`.
+- **A step-0 check on all three 2B files:** check start refuses until the pre-update Resources unpack
+  folder has been moved aside as `…stale-pre-2026-10-08`.
+- **The selftest** checks each put-in's shape, prelude and launch pin, and the step-0 check. It now
+  has 499 checks.
+
+### VERIFIED (offline)
+- **Every file in the three folders** hashes as its `SHA256SUMS.txt` says:
+  - Hill: 176,455,680 B, `2FA5794A…33A0`;
+  - R1: 176,455,680 B, `882DBE84…1C30`;
+  - lane 4: the forge, 831,291,392 B, `FB88AABC…9658`, and the container, 13,908,173 B,
+    `07797A2E…E8F3`.
+- **Each extracted put-in** is its README block, with the right prelude.
+- **The step-0 check exits 1 today:** no stale folder exists, so `$XR` is still the pre-update one.
+- **`powershell -File` exits 0** when a `Remove-Item` of a missing path is its last line. So lane 4's
+  take-out passes on this route, where `$DB` never exists. Tested in scratch.
+- **`plan`** on a scratch copy with layer 2 at `d865acf`:
+  - no problems for `lane2b-hill-pad`, `lane2b-r1-pad`, `lane4-pad`, `t1-pad` and `s1a-pad`;
+  - `lane2b-r2-pad`'s only problem is its missing put-in.
+
+### Before a run (not ours to do)
+- **2B, runbook step 0:** move the pre-update `$XR` aside and re-extract the live forge. That is an
+  install write, so it falls to the hub and the maintainer.
+- **Lane 4:** `backup\DataPC_patch_01.forge` must exist at `754F960E…`. The take-out copies it back,
+  and check start refuses until it does.
+- **Layer 2 at `d865acf` merged,** for a run from main.
+- **R2:** the mesh `.data` from ATK's GUI.
+
+### INFERRED, not checked
+- After step 0, a GUI unpack of the live forge plus the step file reads IN SYNC against layer 4's
+  forge (1,438). Layer 4 checked it against its own unpack, at 1,437 plus 1. The launch check settles
+  it at run time.
+
+---
+
 ## Entry — 2026-12-05 — Mods back on SylDesk: the 2026-10-08 update was small, no mod collided with it, and 184 mods are rebased onto it
 
 **Trigger:** the hub asked for the maintainer's mods to work again on SylDesk without losing the
@@ -11504,6 +11739,151 @@ folder.
 `tools/stage_repack.py` (`copy_as`), `tools/harness/lane2a-modded.stage.json` (new), and
 [`meta/notes-harness-repack.md`](notes-harness-repack.md). Outside the repo:
 `D:\GRB_Backups\2026-11-30_lane2a\prefetch_modded\` and `T1_modded_repacked\`.
+
+---
+
+## Entry — 2026-12-05 (fourth) — Lane 2B's step 0 becomes a re-extract, and the profile switch holds every run
+
+**Trigger:** the hub's heads-up.
+- The install is switching to the maintainer's MODDED profile. The session mods-restore does it with
+  `grb_profile.py` (`status`, `switch vanilla`, `switch modded`), on its own branch.
+- Every harness run and put-in is held until the profile is back to vanilla.
+- mods-restore's archive step removes the stale `Extracted\DataPC_Resources_patch_01.forge\` folder
+  from `H:`.
+
+Offline, on `test-harness`; the install was not read.
+
+### What changed
+- **Lane 2B's step-0 check.** Yesterday's version (the 2026-12-04 (tenth) entry) waited for the
+  pre-update folder to be moved aside as `…stale-pre-2026-10-08`. Once the archive step removes that
+  folder instead, nothing will ever be moved there, so that check would have refused forever.
+  - It is dropped.
+  - The start IN SYNC check, `$XR` against the live forge, now comes first and is named for step 0.
+  - It refuses in each bad state: the pre-update folder (old mod content, NOT IN SYNC), no folder,
+    and a folder out of step.
+- **The `H_hill_repacked\` and `R1_rig_repacked\` READMEs** now say step 0 is a fresh re-extract into
+  that path. Only prose outside the pinned blocks changed, and both put-in pins still match.
+- **The selftest** checks the new rule, with 499 checks, all passing.
+
+### VERIFIED (offline)
+- `forge_inspect.py --folder` on a missing folder exits 1. It was tried against
+  `H_hill_repacked\`'s forge on `D:`, not the install. So a sync check refuses when `$XR` is absent.
+
+### Planned, not built
+- **A pre-flight call to `grb_profile.py status`** that refuses with "modded profile live" before any
+  start hash. This is the hub's design note, to be coordinated once mods-restore's branch merges.
+- **`next-session.md`'s lane 2B block 3** still carries step 0's `Rename-Item` line. It sits in the
+  prelude, which runs assignments only, so the hooks never execute it. But a person following the
+  runbook would hit a missing folder. That's for the runbook's owner.
+
+---
+
+## Entry — 2026-12-05 (fifth) — The modded baseline: vanilla-staged hooks held, and T1's take-out route
+
+**Trigger:** the hub. The maintainer keeps the MODDED install for good. Live: patch_01 `D4AB3374…`,
+Resources `33D5376A…`, extra `D3AF1C0E…`, Bootstrap `FDC8EF01…` (vanilla). Layer 4 is restaging T1 on
+the modded patch_01. Lanes 2B and 4 and S1/E1 wait for the maintainer's word. Offline, on
+`test-harness`. GRB was running, modded, and nothing here touched it.
+
+### What was built
+- **`hold`, an optional hooks-file key.**
+  - Layer 1: `hook run`, and a watch given the file, refuse it (exit 5) with the reason before any
+    run folder.
+  - The orchestrator refuses a run before its first call, and `plan` lists the hold as a problem.
+  - `hook show`, `hook pin` and `check` still read a held file.
+- **Seven hooks files held:** `lane2a-s1`, `lane2a`, `lane2a-t1`, the three `lane2b-*` and `lane4`. One
+  line was added after `about`, and nothing else changed. All ten shipped run specs inherit a hold.
+- **Selftests:** layer 1's `--no-windows` suite passes, with six hold checks. The orchestrator's has
+  503 checks, including a `hooks-held` scenario.
+
+### Why a hold and not only a note
+- The start checks would refuse an orchestrated run anyway.
+- But `hook run putin` checks only its pin and that GRB and ATK are closed. It does not check the
+  start state. On the modded install, a direct 2B or lane 4 put-in would copy a vanilla-based forge
+  over a modded one. The hold closes that.
+
+### T1's take-out: a direct copy from `D:\GRB_Profiles\modded\`
+- **Not a saved test profile.**
+  - A profile must hold all four managed forges, so saving one would copy the 38.26 GB Resources
+    forge again for every test state.
+  - The harness's undo would also come to depend on an unmerged second tool.
+  - `switch`'s refusal while T1 is live is a guard worth keeping.
+- **The direct route** hash-checks the source in check start, and can copy to a partial and rename,
+  as the switch does. Details are in `test-harness.md` §11.5.
+
+### VERIFIED (offline)
+- `D:\GRB_Profiles\modded\SHA256SUMS.txt` and `verified.json` list the four live hashes above.
+  `switch-log.txt` shows vanilla → modded finishing at 05:53:59.
+- `grb_profile.py`'s own header (in the mods-restore worktree, uncommitted) says three things:
+  - it refuses a switch while a live forge matches no stored profile;
+  - every profile lists the same managed forges;
+  - `save` copies all of them unless `--forges` is given.
+- The modded patch_01 was built from `D:\GRB_Profiles\build\patch01\build\` (2,484 entries). The
+  install's `Extracted\DataPC_patch_01.forge\` is the vanilla unpack (2,409).
+- `pad-launch-hang` failed once under load (253 s, GRB running), then passed twice. It is
+  timing-sensitive.
+
+### OPEN
+- **Which unpack folder T1's IN SYNC checks use on the modded baseline,** and so what the take-out
+  restores into it. That's the hub's and layer 4's call, once `T1_modded_repacked` lands.
+- **The `grb_profile.py status` pre-flight,** after mods-restore merges.
+- **`pad-launch-hang`'s timing margin.**
+
+---
+
+## Entry — 2026-12-05 (sixth) — T1 restaged on the modded baseline: forges only, exact hashes
+
+**Trigger:** the hub, once layer 4 had rebuilt T1 on the modded patch_01 (`8e83ccf`,
+`D:\GRB_Backups\2026-11-30_lane2a\T1_modded_repacked\`). Offline. GRB was running, modded, and
+nothing here touched the game or wrote the install.
+
+### VERIFIED
+- **The install's `Extracted\DataPC_patch_01.forge\` is the vanilla unpack.** Read only, at
+  below-normal priority:
+  - `forge_inspect --folder` against `D:\GRB_Profiles\vanilla\DataPC_patch_01.forge` (`754F960E…`)
+    reads IN SYNC: 2,409 of 2,409 byte-identical, nothing left over;
+  - its 2408 PrefetchInfo (`A3CCBF46…`) and DB container (`D0C9A3A7…`) are vanilla's;
+  - no `1_-_Cloth_*` leftovers and no DB folder.
+
+  So it can't stand for the modded forge (`D4AB3374…`). That one was built from
+  `D:\GRB_Profiles\build\patch01\build\` (2,484 entries).
+- **All nine files in `T1_modded_repacked\`** hash as its `SHA256SUMS.txt` says:
+  - patch_01 is `7CC7C3BE…E23C`, 1,403,060,224 B;
+  - the Bootstrap patch is `93466483…C877`;
+  - the cloth files carry `T1_maxdist\`'s digests.
+- **The take-out's sources** in `D:\GRB_Profiles\modded\` hash `D4AB3374…` (patch_01) and
+  `FDC8EF01…` (Bootstrap).
+- **The modded build's own 2408 table is byte-identical to vanilla's** (`A3CCBF46…`), so T1's table
+  adds only the kilt records over the mods.
+- **Layer 4's `stage.json`:** patch_01 IN SYNC at 2,486. Against the modded baseline only
+  `0x91`, `0x193A6210EB9` and `0x193A621768E` differ.
+- **The copy-to-partial, hash, then rename pattern** was tested under `powershell -File` on scratch
+  files:
+  - a matching hash replaces the target, exit 0;
+  - a wrong hash exits 1, and the target is unchanged.
+
+### What was built
+- **`T1_modded_repacked\README.md`** has three blocks: *Variables*, *Put T1 in* and *Take T1 out*.
+  - The put-in copies T1's two forges in.
+  - The take-out copies `D:\GRB_Profiles\modded\`'s two back.
+  - Each copy goes through a hash-checked `.harness-partial`, and no unpack folder is touched.
+- **`lane2a-t1.hooks.json`** is rewritten for the modded baseline, and its hold is lifted.
+  - Both hooks are pinned (`68F42878…319C` for the put-in, `9C0CC919…6F01` for the take-out).
+  - Every check is an exact hash.
+  - The vanilla T1 hooks stay in git (`231f28a`).
+- **`t1-pad`:** only its put-in and notes changed.
+- **`t1-bg`** is new: the background route with T1's probe, alone.
+- **The selftest** has 504 checks, all passing.
+- **`plan`** on a scratch copy with layer 2 at `d865acf` reports no problems for `t1-pad` or `t1-bg`.
+
+### Decided
+- **Option (a), forges only.** The install's unpack folder stays vanilla and unused by T1.
+- **No IN SYNC check.** Against a static staging copy it would only re-prove the hash, at a 1.4 GB
+  read per check. Layer 4 proved IN SYNC once, at build time.
+
+### Not checked
+- The live patch_01's hash. The hub reported it, and check start hashes it at run time.
+- Layer 2 on the modded install: its screens and detectors need the hub's modded window first.
 
 ---
 

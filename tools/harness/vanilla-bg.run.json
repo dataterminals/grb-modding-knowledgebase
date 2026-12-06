@@ -1,0 +1,116 @@
+{
+ "contract": 1,
+ "label": "vanilla-bg",
+ "lane": "calibration",
+ "machine": "SylDesk",
+ "about": "The background route's own calibration: the same run as s1a-bg.run.json (layer 2's notes 3.4; GRB behind the maintainer's windows, focus only in two blips, their input swallowed only during a blip, no driving, quit by WM_CLOSE), with nothing put in. The install starts vanilla (check start) and is checked again at the end; nothing is taken out. The probe's whole-run median is the vanilla number for the spawn stance in the background.",
+ "hooks": "lane2a-s1.hooks.json",
+ "refs": null,
+ "repack": null,
+ "pins": {
+  "of": "layer 2 at d865acf (claude/harness-drive-day): the background route (swallow mode, blips, the focus keeper, a popup-gated click, await-game --background, prepare --observe-only), reviewed by its second reader (safe for the never-stick window) and the never-stick checks 56/56 live; the blips themselves (W3, W4, W6) not yet live",
+  "files": {
+   "tools/grb_drive.py": "8A3575942D6AF0DDE6306B01C3CDF1840A03BB5C5DDA55B6954520724302B6B6",
+   "tools/grb_drive_pad.py": "89D824F1D1D124C23F4A1414878A2C88439DA9B7F5022E2E63B218C10786520A",
+   "tools/paths/launch-to-world-bg.json": "C137140EEA35B3B7C88C134F1ED52FF87DA3D002E9F7FC1A6029D350ECB3E6A8",
+   "tools/paths/grb-launch-screens.json": "E4047D9DC6AFE2584916CA77D026EA2A7CFB5A11E3B02896AAE254C445485088",
+   "tools/paths/connect-screens.json": "98FF794FC5A00CD53F8D0FA5CD6E881BDA989909A167DFA3C738A19E70F657C2"
+  },
+  "note": "SHA-256 of each file with CRLF read as LF, taken from git show d865acf:<file>. A run refuses (exit 5) if any differs; plan lists them."
+ },
+ "steam_input": "off",
+ "preflight": [
+  {
+   "tool": "grb_drive_pad.py",
+   "args": [
+    "probe"
+   ],
+   "note": "Layer 2's pad tool: opens the ViGEm bus and checks its version, plugs nothing (exit 0; 3 no bus). The background path still presses pad A at the title, so the bus and Steam Input off are needed. GRB closed and Steam Input are layer 1's probe (the first pre-flight step, read-only), and the orchestrator also stops the run if Steam isn't running. None of these is ever changed here."
+  }
+ ],
+ "launch": "steam",
+ "until": "world",
+ "watch_minutes": 30,
+ "to_world": {
+  "await": {
+   "tool": "grb_drive.py",
+   "args": [
+    "await-game",
+    "--background",
+    "--max-s",
+    "300"
+   ],
+   "note": "Read-only, as on the pad route, and with --background it gives the front back the first time each launch window (Connect's, GRB's splash, GRB's main window) takes it. The orchestrator launches only after its 'for GRB's main window' line, and only while it still runs."
+  },
+  "path": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "tools/paths/launch-to-world-bg.json",
+    "--input",
+    "pad",
+    "--background",
+    "--deadline-s",
+    "1200"
+   ],
+   "bound": 1260,
+   "note": "Title to world with GRB in the background: pad A at the title and the click on the card, each in a blip at a 2 s gap in the maintainer's input (a touch mid-blip aborts it, swallowed, and it is retried at the next gap, 5 tries); everything else read from printwindow frames of the covered window. Its own budget is 1818 s worst case by grb_drive's formula at d865acf (1071 s of steps, 747 s of room for gaps), so --deadline-s 1200 under its 1260 s bound: twenty minutes to reach the world, then it stops itself with its JSON. Its classifier decides the world. Stops (exit 1): did_not_arrive (no gap, or five aborted blips), blip_overrun, give_back_failed, unknown_screen, stop_screen, click_blocked."
+  }
+ },
+ "in_world": {
+  "prepare": {
+   "tool": "grb_drive.py",
+   "args": [
+    "run",
+    "--script",
+    "prepare",
+    "--observe-only"
+   ],
+   "bound": 120,
+   "note": "Observe only: the world, the HUD and the light read from GRB's own frames, nothing sent, no guard, no focus. Input, camera, stance and third person are flagged, not set: she has been seen spawning standing (window W5). If it stops (not_in_world), nothing is measured: quit, then the take-out."
+  },
+  "probe": {
+   "tool": "grb_memprobe.py",
+   "args": [
+    "kilt",
+    "--seconds",
+    "60",
+    "--hz",
+    "10"
+   ],
+   "note": "Layer 3, read-only, with GRB behind the maintainer's windows (BackgroundFpsLimit 20): in window W5 the background minute saw the sim change on 588 of 599 ticks, ratio 0.944, against 0.921 in front. No ready file: nothing waits for it."
+  }
+ },
+ "end": {
+  "tool": "grb_drive.py",
+  "args": [
+   "run",
+   "--script",
+   "quit",
+   "--wait-exit",
+   "90"
+  ],
+  "bound": 120,
+  "fallback": "maintainer",
+  "note": "WM_CLOSE; 3.0-3.5 s live, no dialog. If it fails, the orchestrator's line asks for a quit (the hub relays it) and layer 1's exit watch waits; a game still up then is test-still-in, with no take-out."
+ },
+ "end_wait_minutes": 10,
+ "verdict": {
+  "source": "grb_memprobe.py",
+  "path": "stats.ratio_to_rest.median",
+  "rules": [
+   {
+    "le": 0.3,
+    "say": "rides-up"
+   },
+   {
+    "ge": 0.6,
+    "say": "hangs-normally"
+   }
+  ],
+  "else": "unclear",
+  "note": "A calibration: the whole-run median of the spawn stance, vanilla, in the background. Expected near layer 3's 0.944 from window W5, and to read hangs-normally."
+ },
+ "putin": false
+}
