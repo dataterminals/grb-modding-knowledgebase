@@ -853,6 +853,110 @@ maximum above 50 mm**.
 `gravity_obj180` should read +10 in O1–O4. If it reads −10 with T1 identical, the instance didn't
 take the asset's gravity this time. That's new, and it would change rank 2.
 
+### Polarity risk (2026-12-06): is kind 0 MaxDistance (0 = pinned) or rigidity (1 = pinned)?
+
+**The source** is the ATK author's wiki, cloned locally (`AnvilToolkit-Resources.wiki`, head
+`a7ee3e0`), page `Creating-Custom-Cloth.md` §4.1–4.2 and §7, dated 2026-08-01/02. It is written for
+Unity, Syndicate and Origins and never mentions GRB, so for us all of it is **inferred**. What it
+says:
+- **Color 0 is rigidity.** White (1) = pinned, black (0) = free, and unpainted counts as pinned. It
+  advises not going below 0.05, because fully free points go unstable.
+- **Colors 1–4** are BackStop, Damping, SkinWidthScale and Friction.
+- **Gravity scale is one global value**, not painted per point.
+- ATK 1.3.7's changelog adds "Fixed Unity+ cloth colors being read incorrectly". Our "kind 0 =
+  VertexMaxDistance" came from ATK 1.3.1's paint order, which may be the part that was wrong.
+
+**A census of every cloth body, offline.** 108 bodies in the 61 cloth containers of the base forge's
+ATK unpack, `Extracted\DataPC.forge\` (SylDesk). File reads only; GRB was not touched.
+
+> **Verified (bytes):**
+> - **Per-vertex data is rare: 9 of 108 bodies.**
+>   - the Arcturus ghillie jacket's Body02 and its HeavyVest variant, LOD0 and LOD1: kind 0 only;
+>   - the male kilt, two LODs: kind 0 only;
+>   - the female kilt, two LODs: kinds 0 and 2;
+>   - a kid's DressA: kind 2 only, degenerate.
+> - **The w flags mark attachment rows.** 101 of 108 bodies carry w = −1 or −2 flags. In every body
+>   inspected, the flagged particles sit at the top of the garment (relative height 0.8–1.0). The
+>   flags pin those rows themselves, so kind 0 *on* a flagged row tells us nothing about polarity.
+> - **At the free bottom end** (the lowest 10% by rest Z):
+>   - kind 0 ≈ 1 in the Arcturus jacket (4 bodies) and in female LOD1;
+>   - kind 0 ≈ 0 in the male kilt (2 bodies).
+>
+>   Female LOD1's direction is confirmed by band: 0.000 at the top band (Z 1.05–1.09) to 0.992 at
+>   the hem band (Z 0.48–0.51).
+> - **7 bodies have no w flags:** the female kilt (both LODs), FTciv Skirt B (both LODs), the
+>   Hunter coat (LOD0) and the Hunter hood (both LODs). Of these, only the female kilt carries
+>   per-vertex data. Something else holds the skirt, coat and hood.
+> - **The bare 6×V arrays** show no height structure in any of those bodies (|Spearman| ≤ 0.27),
+>   consistent with docs/11's "different vertex order".
+> - **§4357 +34 is a zero byte in all 108 bodies**, not ATK's BlendFactor; GRB's layout shifts
+>   there. The float at +35 reads 1.05 (70 bodies), 1.0 (30), 1.06 (6) or 2.0 (2). The female
+>   kilt's 1.0 is shared with 29 other bodies.
+> - **§4357 +26** is 0.0–0.1, with equal copies, in 106 of 108 bodies: a length, if anything, not a
+>   gravity scale (0 would leave 48 cloths without gravity). Only the two female kilt LODs read
+>   1.008 / 1.016 in copy 1 (copy 2: 0.02).
+> - T1 changes neither +26 nor +35.
+>
+> **Not done:** the 192 B SoftBodySettings diff. It needs the resource located in each container.
+
+**What the census says about polarity** (inferred):
+- **A, MaxDistance (0 = pinned):**
+  - natural for 5 bodies (the Arcturus jacket ×4, female LOD1: pinned top, free bottom);
+  - explains female LOD0's all-zero kind 0 as "pinned everywhere", which is exactly the live
+    measurement;
+  - odd for the male kilt: its hem would be pinned. That may be deliberate, to keep a kilt's hem on
+    the legs.
+- **B, rigidity (1 = pinned):**
+  - natural for the male kilt (2 bodies);
+  - odd for the 5 others: their free bottoms would be glued;
+  - female LOD0's all-zero kind 0 would mean "free everywhere", contradicting the measured pin,
+    unless a degenerate channel (Scale 2^20) counts as unpainted, which the wiki says is pinned.
+- **Lean: A, weakly. Not settled.**
+- **A new risk, C: kind 2 as a pin weight.** The wiki's Color 2 is Damping, but the female kilt's
+  kind 2 has a pin's shape: 1.0 at the waist, 0.02 at the hem. The cloth runs 17 engine steps per
+  frame (§4361). At that rate, a blend toward the skinned pose of even 0.02 per step would hold sag
+  under about 0.5 mm. T1 sets kind 2 = 1.0 everywhere. Under C, that pins the whole kilt and gives
+  a false "unchanged".
+
+### T1's outcome table, amended for polarity
+
+T1 as staged: female LOD0's kind 0 is 0 for the top 20% (80 particles), rising to 1.0 at the hem;
+kind 2 = 1.0 on both LODs; gravity +10. The bands are `slots[female0].by_height`, two-tick-confirmed
+maxima. Vanilla (W5) band means run 0.6 / 3.0 / 5.8 / 11.3 / 17.5 mm, with a confirmed max of at
+most 32 mm. "Free" means a confirmed max over 50 mm.
+
+| Pattern in T1 (with `asset` = T1) | Under A (kind 0 = MaxDistance) | Under B (kind 0 = rigidity) | Under C (kind 2 a pin weight) |
+| --- | --- | --- | --- |
+| **Hem bands 3–4 free, offset up, waist ≤ 10 mm, ratio ≤ 0.3** | **O1**: kind 0 was the pin, and the solver uses this gravity | not expected (T1's hem is 1.0, pinned) | not expected |
+| **Hem bands 3–4 free, but the hem hangs (ratio ≥ 0.9)** | **O2**: kind 0 was the pin; the solver's gravity isn't this field | not expected | not expected |
+| **Waist band 0 free; hem bands at or below vanilla; the kilt's rigid-waist check drops samples** | not expected (T1's top 20% stays 0, pinned) | **O4B**: T1 freed the waist (0) and pinned the hem (1.0). Kind 0 is rigidity. Rebuild with the gradient flipped (T1-B) | not expected |
+| **Every band at or below vanilla, the means unchanged (≈ 11/18 mm in bands 3–4)** | **O3**: kind 0 isn't the pin, or §4531/§4445 aren't read. Next: R2, T2 | **O3** as well (B with a pinned waist: nothing freed) | — |
+| **Every band below vanilla: bands 3–4 means clearly under 11/18 mm** | — | — | **O3C**: kind 2 pins, and T1's 1.0 tightened it. Rebuild with kind 2 as authored |
+| **Every band free, waist included** | **O4**: an inverted kind-2 blend freed everything | possible if a degenerate kind 0 was the only pin | — |
+| **Jitter or blow-up:** `glitch_ticks` over 10% of ticks, `bad` > 0 (non-finite), the kilt valid under 80%, or a band's confirmed max over 1 m | an unstable 1.0 m free hem: the large bands are 3–4 | the most likely case: the wiki's "below 0.05" warning, with T1's top 20% at 0. The large band is 0 | — |
+| **`asset` not T1** | **O5**: not loaded. Redo the put-in; no conclusion | | |
+
+`by_kind`'s Spearman stays out of it: vanilla's residual already follows depth. The waist-versus-hem
+split separates A from B, and the band means against vanilla separate C from O3.
+
+**Settling polarity before T1, ranked:**
+1. **Decompile ATK 1.3.7's MotionCloth converter.** It needs the maintainer's download yes. It
+   shows how ATK maps Color 0 to a per-vertex index, with which polarity. That's format-level truth
+   (ATK is authoritative for formats), though written for Unity-era MotionCloth: GRB may differ.
+   Cheapest once allowed.
+2. **R3, a read-only male window with motion.** It needs a male Ghost. Male LOD0's kind 0 runs 0.99
+   at the top → 0 at the hem.
+   - Under A, the male hem stays pinned (tight, like the female's).
+   - Under B, it's free: well over 50 mm under motion.
+
+   This is GRB's own engine answering. Medium cost.
+3. **The offline census** (done above) leans A 5:2 by garment logic. Not decisive.
+
+T1 as staged still separates A from B (which end frees), so it isn't wasted under B. But under B
+its zero-valued waist risks a blow-up. **Offered, not built:** a T1-B with kind 0 running 1.0 at
+the top → 0.05 at the hem and kind 2 as authored. It's the natural paint under B, and it removes
+C. A T1 null under B or C could then be followed up without another round of design.
+
 ### What a read could settle, and what needs a cloth edit
 
 Memory reads (read-only, a vanilla window, the maintainer moving):
