@@ -1,0 +1,30 @@
+{
+ "schema": "stage_repack/1",
+ "about": "Lane 4's first write test (MK1 riflemen get Miter_Omniscience), pre-repacked for the harness by tools/stage_repack.py: the README's edit goes into the gameplay DB container of a vanilla DataPC_patch_01 copy, the container and then the forge are repacked through ATK's engine (pinned: the GUI's unpack path and a fixed timestamp, 2026-12-04T00:00:00Z), and the result lands in <lane>\\omniscience_repacked\\ with the repacked container beside it, so a put-in can keep the install's unpack folder in step. Paths are SylDesk's.",
+ "machine": "SylDesk",
+ "lane": "D:\\GRB_Backups\\2026-11-30_lane4-omniscience",
+ "vanilla": {
+  "path": "D:\\GRB_Backups\\2026-11-30_lane2a\\live_backup\\DataPC_patch_01.forge",
+  "sha256": "754F960E5E7F89E136A7400AE494CBFC596F06162BA1EFC1F3B029F9ECC98D75",
+  "forge": "DataPC_patch_01.forge",
+  "about": "the post-2026-10-08-update vanilla DataPC_patch_01 (831,782,912 B), lane 2A's backup of the live forge; the lane 4 README expects this hash"
+ },
+ "umac_root": "H:\\SteamLibrary\\steamapps\\common\\Ghost Recon Breakpoint\\Extracted\\DataPC_patch_01.forge",
+ "timestamp": 1796342400,
+ "container": {
+  "name": "1_-_DBContainerEntry_0X104634F921.data",
+  "sha256": "D0C9A3A7C9167992929484A378CF7B16F205EED9B3ABFCD13033A007B1FFC624",
+  "keep_names": true,
+  "about": "the gameplay DB container (61,462 records); the lane's vanilla\\ copy of it hashes to this (README, SHA256SUMS.txt). keep_names: ATK's unpack names 317 of its records lossily (308 empty names get a made-up one, 9 names lose everything after their last dot), so a plain ATK repack - the GUI's too - renames them; with keep_names the files carry the container's own names back and the repack changes only the edit (atk_repack.py unpack-data --keep-names, 2026-12-04)"
+ },
+ "steps": [
+  {"name": "omniscience",
+   "about": "SC_TGT_Rifleman_Marks1's handle @75: DBAICheatConfig_NoCheat -> DBAICheatConfig_Miter_Omniscience, 5 bytes (db_patch --repoint; proof\\3_repoint.txt, proof\\4_compare.txt)",
+   "drop_ins": [
+    {"source": "edit\\1_-_SC_TGT_Rifleman_Marks1.DBSoldierConfig",
+     "sha256": "25851B6A98731CFD18F5A7D22608DEA55F316F23AE09292AF05A5EF93B49F540",
+     "into": "container"}
+   ],
+   "expect_container": {"changed": ["SC_TGT_Rifleman_Marks1"], "added": [], "removed": []}}
+ ]
+}

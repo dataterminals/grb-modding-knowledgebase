@@ -11095,6 +11095,121 @@ stops nothing), a focus keeper that stands back only after a real click or Alt/W
 
 ---
 
+## Entry — 2026-12-04 (sixth) — Headless container repacks, a wrapper for pre-repacked steps, and T1 built headlessly (S1 reproduced byte for byte first)
+
+**Question.** The harness wants pre-repacked forges for its staged tests, so unattended runs only
+copy files in. Can layer 4 build them headlessly?
+- Lane 4 edits a record inside the DB container, so it needs ATK's container unpack and repack,
+  not only the forge-level ones.
+- Lane 2A's T1 has S1's shape. Is a headless build trustworthy enough to stand in for the GUI's?
+
+**Method (SylDesk; copies and staging folders only; GRB running and never touched).**
+- **Two new commands** in [`tools/atk_repack.py`](../tools/atk_repack.py), `unpack-data` and
+  `repack-data`, on ATK 1.3.1's own `DataFile` (`Deserialize`, and `Serialize` with the original's
+  metadata). They are checked by record with `db_patch.py`.
+- **The decompile** of `DataFile`, `SignatureBlock`, `MetaData`, `HashedData` and `DataStorage`,
+  plus an IL scan for callers.
+- **A per-step wrapper,** [`tools/stage_repack.py`](../tools/stage_repack.py), with specs in
+  `tools/harness/`. A subagent wrote it to a brief; it was reviewed here.
+- **A real container round trip** on a scratch copy of lane 4's vanilla DB container
+  (`D0C9A3A7…`, 61,462 records).
+- **The S1 proof:** a dry run of S1 through the wrapper into scratch, against the GUI's
+  `S1_repacked`.
+
+### VERIFIED
+- **S1 headless = S1_repacked, byte for byte, through the wrapper.** Inputs: the GUI's timestamps
+  (1796315183 and 1796315188, read from S1_repacked's index), its unpack path
+  (`…\Ghost Recon Breakpoint\Extracted\<forge>`) and its tie order (`ties_like`, because S1's
+  `1_-_` files tie with vanilla's own `1_-_` entry). Results: `69B41D46…5BA5` and
+  `EBAFF45E…7AB4`, both identical. With those three inputs given, a headless forge repack is
+  exactly the GUI's.
+- **T1 built headlessly** into `D:\GRB_Backups\2026-11-30_lane2a\T1_repacked\`. Its four inputs
+  matched `T1_maxdist\SHA256SUMS.txt`. The checks:
+  - both forges IN SYNC, 2,411 and 117 entries;
+  - against an untouched pinned baseline, exactly the two cloth IDs and 145 differ;
+  - `prefetch_inspect`: both kilt records `[040000]` in both forges;
+  - against `S1_repacked`, only `Cloth_FTP_Kilt`'s content differs (T1 changes only the female
+    kilt), with the same tie order and the same UMACHash.
+
+  | file | size | SHA-256 |
+  | --- | ---: | --- |
+  | `DataPC_patch_01.forge` | 831,913,984 | `BBF604C45B1B66488514A5092C4049EDCB619E06883A368B5259D2D389130551` |
+  | `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` | 44,105,728 | `93466483C537E9737B13A463E52D79D2404F338257DD1847957F5FF119D2C877` |
+
+  Pinned at 1796342400 (2026-12-04T00:00:00Z), with the GUI's unpack path and S1_repacked's tie
+  order. `T1_repacked\` also holds the unpack-folder files a put-in copies, under
+  `DataPC_patch_01\` and `Bootstrap_Split_patch_01\`, plus `stage.json` and `SHA256SUMS.txt`.
+- **A container repack is never byte-identical, the GUI's included.** `DataFile.Serialize` always
+  adds a `SignatureBlock`: ATK's name and version, `Date` = `DateTime.Now.Ticks` at write time,
+  and `Settings.UserName` with its CRC64. It keeps older signatures only from other named users.
+  - On the real container, two untouched repacks differ in 17 bytes, all inside the metadata
+    block; the 13.6 MB files block is identical.
+  - `DataFile.GetFileSignature`, the "Repacked using … on <date>" text quoted in that morning's
+    feasibility note, has **no caller**.
+  - The GUI's `UserName` is empty on SylDesk, so no name is stamped.
+- **Headless ATK diverges from the GUI in two more ways, both fixed in the tool:**
+  - `DataStorage.IgnoredExtensions` stays at its hard-coded list, because only `MainWindow` applies
+    the setting. A headless container repack would have packed `.dds`, `.obj`, `.glb` and `.xml`
+    files. The tool now applies the GUI's list through ATK's own `CheckIgnoredExtensions`.
+  - `HashedData.CheckStrings()` loads on a `Task.Run`, so the first headless unpack threw a
+    NullReferenceException. The tool waits for the name lists, about 820,000 hashes and
+    1,053,000 file names, and treats a short count as a failure.
+- **ATK's container unpack loses 317 of the vanilla DB's 61,462 record names,** and a repack
+  writes the loss in:
+  - 308 records with an empty name get one made up from the game file list, such as
+    `98C814C505D00000`;
+  - 9 names with a dot lose everything after it: `DBAmmoTypeUIConfig_.45` becomes
+    `DBAmmoTypeUIConfig_`, and `5.11_ Flag Bearer Cap` becomes `5`.
+
+  Measured: an untouched unpack and repack gives `changed 317`, every one a name, 0 payload bytes.
+  The GUI calls the same `Deserialize`. So lane 4's runbook, which expects `--sync` IN SYNC at
+  step 3 and `changed 1` at step 5, would stop at step 3 in the GUI. The 2026-11-30 "ATK-style
+  unpack" was a Python imitation that kept the full names. `unpack-data --keep-names` renames those
+  files back to the container's names (or `unnamed`), so a repack keeps them.
+- **R2's PrefetchInfo is staged** at `D:\GRB_Backups\2026-11-29_poncho-rig\R2_mesh\` (`E893FBFD…C5E1`,
+  1,436 records). It keeps the hub's vanilla backup's 1,435 records byte for byte, plus
+  `1881031560047`'s record copied from `DataPC_Resources.forge` (read index-only, read-shared):
+  125 B, 11 texture items, equal to the base's.
+- **Each first read of a freshly written file costs about 30 ms on SylDesk;** a second read in the
+  same process costs about 1 ms. A pass over a fresh 61,462-file folder therefore takes 10 to 30
+  minutes. The commands keep those passes few.
+- **Selftests:** `atk_repack.py` 30 of 30; `stage_repack.py` 46 of 46.
+
+### INFERRED
+- The game doesn't read DB record names. Every ATK-repacked DB mod carries the 317 renames, and
+  those load (SylG5's modded container among them). That is also why `db_patch --sync` was IN SYNC
+  on SylG5 on 2026-09-23.
+- A GUI container repack's record blocks equal a headless one's. Same code, same settings (True
+  and 1 since decision 4), and a sequential `GetFiles` listing. One GUI repack would confirm it.
+
+### VERIFIED, later the same day: lane 2B and lane 4 built
+- **Lane 2B, from the hub's vanilla backup `8C295AFD…`:**
+  - `H_hill_repacked\` `2FA5794A…33A0` and `R1_rig_repacked\` `882DBE84…1C30`;
+  - each forge IN SYNC at 1,438 entries;
+  - against the baseline, exactly its one new ID differs (`0x1C621E19A48`, `0x1C25626E24C`).
+- **Lane 4,** `omniscience_repacked\`: forge `FB88AABC…C9658` and container `07797A2E…E8F3`.
+  - `--keep-names` restored 317 of 317 names, and the unpack is IN SYNC with the vanilla
+    container.
+  - The repacked container: changed 1, `SC_TGT_Rifleman_Marks1`, 5 bytes at @75..@79. 61,461
+    identical, added 0, removed 0.
+  - The forge: IN SYNC; against the baseline only the container's ID differs; the new container
+    is the one inside.
+  - 1,468 s, peak 1,025 MB commit.
+
+### Not done
+- R2 still waits on the mesh `.data` from ATK's GUI import.
+- Lane 4's runbook still describes the GUI route, which stops at step 3 on the 317 lost names.
+  That is the hub's to fix.
+
+### Files
+`tools/atk_repack.py` (`unpack-data`, `repack-data`, `--keep-names`, the headless fixes),
+`tools/stage_repack.py` (new), `tools/harness/lane2a.stage.json`, `lane2b.stage.json` and
+`lane4.stage.json` (new), and
+[`meta/notes-harness-repack.md`](notes-harness-repack.md) (the Containers and Pre-repacked steps
+sections). Outside the repo: `T1_repacked\` and `R2_mesh\PrefetchingFileInfos.PrefetchInfo`.
+
+---
+
 ## Entry — 2026-12-05 — Mods back on SylDesk: the 2026-10-08 update was small, no mod collided with it, and 184 mods are rebased onto it
 
 **Trigger:** the hub asked for the maintainer's mods to work again on SylDesk without losing the
@@ -11232,6 +11347,8 @@ cases pass.
   verified by ID against the live modded forge. *(Deleted later that day at the maintainer's
   request; the workspace's Resources folder, next entry, is the same 3,004 files.)*
 
+---
+
 ## Entry — 2026-12-05 (second) — A modding workspace on `D:`, and GRB Mod Manager 1.0.6 repointed at it
 
 **Trigger:** after the switch, the manager still pointed at `<install>\Extracted\`. Its
@@ -11340,6 +11457,53 @@ Read from 1.0.6's `app.asar` (`main.js`) and its userData on SylDesk:
   `manifests\` from `_grbmm-userdata-before-repoint\` back to
   `C:\Users\<user>\AppData\Roaming\grb-mod-manager\`.
 - **`C:\Users\<user>\GRB_Build\` is gone.** C: has 127 GB free.
+
+---
+
+## Entry — 2026-12-05 (third) — T1 restaged on the modded baseline; the modded patch's prefetch table is vanilla's
+
+**Question.** Since 2026-12-05 SylDesk keeps its modded install. Can T1 be restaged on the modded
+`DataPC_patch_01` and checked by ID against the hub's verified unpack folder? And what does the
+PrefetchInfo become when it is rebuilt from the modded forge's own table?
+
+**Method (offline; profile and backup copies only).** `tools/stage_repack.py run
+tools/harness/lane2a-modded.stage.json`. The source is `D:\GRB_Profiles\modded\DataPC_patch_01.forge`
+(`D4AB3374…1CB9`); the inputs are T1_maxdist's cloths and a rebuilt PrefetchInfo
+(`prefetch_write.py`). The checks were read-only scripts over the index, entry 145 and the hub's
+folder.
+
+### VERIFIED
+- **The modded forge carries neither kilt cloth ID,** as an entry or as a prefetch record. It has
+  2,484 entries, 75 more than vanilla's 2,409, and no duplicate IDs.
+- **The modded forge's PrefetchingFileInfos table is vanilla's, byte for byte:** 157,240 B,
+  2,407 records. None of the 75 mod entries has a prefetch record. ATK's repack keeps the table
+  it unpacked, so the modded install already runs with 75 entries the table doesn't list.
+  - So the PrefetchInfo rebuilt "from the modded table" equals S1's: `33669BF5…2E9C`, 2,409
+    records.
+  - It was built with `prefetch_write.py`: the modded table, plus both kilt records from
+    `T1_repacked`'s forge. The install wasn't read.
+- **The modded layout moves the sidecars.** A fresh ATK unpack puts the MetaFile at 2476 and the
+  PrefetchInfo at 2477, with 6 mod entries after them. The hub's verified folder
+  (`D:\GRB_Profiles\build\patch01\build\`, 2,484 files) names them `2407_-_` and `2408_-_`, and
+  holds two files numbered `1_-_`: the DB container and a mod's
+  `WI_HDG_Glock19G5_Receiver_LOD0`.
+  - So the put-in copies of the PrefetchInfo take the folder's name, through the wrapper's new
+    `copy_as`. A second ID-145 file there would make ATK's next repack keep the stale table.
+- **`T1_modded_repacked\`:**
+  - `DataPC_patch_01.forge` `7CC7C3BE…E23C` (1,403,060,224 B, 2,486 entries).
+  - `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` `93466483…C877`, byte-identical to
+    `T1_repacked`'s, as the same pins predict.
+  - The checks:
+    - IN SYNC;
+    - against a pinned modded baseline, exactly `0x91` and the two cloth IDs differ;
+    - both kilt records `[040000]`;
+    - by ID, the hub's folder with the put-in files laid over it in memory holds exactly the
+      forge's 2,486 entries, byte for byte, none doubled.
+
+### Files
+`tools/stage_repack.py` (`copy_as`), `tools/harness/lane2a-modded.stage.json` (new), and
+[`meta/notes-harness-repack.md`](notes-harness-repack.md). Outside the repo:
+`D:\GRB_Backups\2026-11-30_lane2a\prefetch_modded\` and `T1_modded_repacked\`.
 
 ---
 

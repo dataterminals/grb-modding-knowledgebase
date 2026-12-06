@@ -7,6 +7,8 @@ atk_repack.py - unpack and repack a GRB .forge headlessly, through ATK 1.3.1's o
     python atk_repack.py repack  <folder> ... --pin [--timestamp N] [--umac-root PATH]
                                                     [--ties-like FORGE]
     python atk_repack.py compare <forge> --expected FORGE [--strict-order]
+    python atk_repack.py unpack-data <container.data> [--out DIR] [--run-dir RUN]
+    python atk_repack.py repack-data <folder> [--out DATA] [--original DATA] [--force]
     python atk_repack.py --selftest [--run-dir RUN | --keep]
   every command: [--atk DIR] [--oodle DLL] [--max-seconds N] [--mem-mb N] [--granted TEXT]
 
@@ -118,6 +120,18 @@ byte (the selftest checks it). Pinned with the GUI's timestamp, path and order
 gave the maintainer's two S1 GUI repacks byte for byte (2026-12-03; see
 meta/notes-harness-repack.md).
 
+CONTAINERS (unpack-data / repack-data) go through ATK's own DataFile, as the GUI's
+"unpack/repack data file" do: DataFile(Game) + Deserialize / Serialize(stream, folder,
+oldMetaData), with the GUI's state filled in headless - its ignored-extension list
+(DataStorage.CheckIgnoredExtensions, else ATK packs .dds .obj .glb .xml), its name lists
+loaded and waited for (a record's extension is its type name), CreateDataBackups off,
+the original container's metadata carried over. They are checked BY RECORD with
+db_patch.py (--sync after both; repack-data's JSON adds --compare against --original),
+never by SHA-256: every container repack carries a SignatureBlock with ATK's name and
+version, the write time (DateTime.Now.Ticks) and Settings.UserName, so no two are
+byte-identical, the GUI's included. Two headless repacks of one folder differ only
+inside the metadata block; the files block is byte-identical (selftest).
+
 COMPARE splits each forge into its entries and its skeleton. Entries are
 matched by ID (duplicates pair up in index order): same name, type
 (Extension), length and data bytes (SHA-256 per entry), and the same
@@ -185,7 +199,12 @@ HEADLESS_SETTINGS = {
     "VerboseLogging": False,
     "ForceConvert32BitIDsTo64Bit": False,
     "ForceBigEndianReader": False,
+    "CompileXMLWhenRepacking": False,   # the default, and the GUI's: .xml files are skipped, not compiled
 }
+
+# ATK 1.3.1's shipped IgnoredExtensions setting (AnvilToolkit.dll.config), which is also the
+# GUI's Settings.xml value on SylDesk (read 2026-12-04) and db_patch.py's IGNORED.
+GUI_IGNORED_EXTENSIONS = "dependency;bak;dds;obj;glb;xml;ignored"
 
 FORGE_FILE = "AnvilToolkit.FileTypes.AnvilNext.Containers.ForgeFile"
 INFO_RECORD = 192                       # GRB-era info record; UMACHash @+4, TimeStamp @+40
@@ -514,9 +533,20 @@ class Atk:
             was[k] = bool(p.GetValue(st))
             p.SetValue(st, v)                    # in memory; Settings.Save() is never called
             now[k] = bool(p.GetValue(st))
-        if now.get("CreateBackups") is not False:
-            raise AtkFailed("could not switch ATK's CreateBackups off in memory")
-        return {"set_in_memory": now, "defaults_were": was, "saved": False}
+        if now.get("CreateBackups") is not False or now.get("CreateDataBackups") is not False:
+            raise AtkFailed("could not switch ATK's CreateBackups/CreateDataBackups off in memory")
+        ratio = S.GetProperty("CompressionRatio")
+        # What a container repack skips. The GUI's MainWindow replaces DataStorage's
+        # hard-coded list at startup with CheckIgnoredExtensions(Settings.IgnoredExtensions);
+        # headless nothing does, and the hard-coded list differs (it packs .dds .obj .glb
+        # .xml, skips .dependency_test .datapart). Install the GUI's list the GUI's way.
+        ds = ab.T("AnvilToolkit.Utils.DataStorage")
+        if not ds.GetMethod("CheckIgnoredExtensions").Invoke(None, [GUI_IGNORED_EXTENSIONS]):
+            raise AtkFailed("ATK refused the ignored-extension list")
+        ignored = sorted(str(x) for x in ds.GetField("IgnoredExtensions").GetValue(None))
+        return {"set_in_memory": now, "defaults_were": was, "saved": False,
+                "CompressionRatio": float(ratio.GetValue(st)) if ratio else None,
+                "ignored_extensions": ignored}
 
     def _oodle(self, explicit, near):
         if explicit:
@@ -580,6 +610,30 @@ class Atk:
         m = ab.T("AnvilToolkit.FileTypes.AnvilNext.Containers.DataFile").GetMethod("CreateForgeEntry")
         from System import UInt32
         return int(m.Invoke(None, [path, UInt32(0), self.game]).ID)
+
+    def prime_names(self):
+        """Load what a container unpack names files with, as the GUI has it loaded when a
+        game is open: the hash->name dictionary (each record's extension is its type
+        name) and the game file list (a record without a name gets its ID's). Both
+        load on a Task.Run in ATK; atk_bridge waits for a plateau. A short count would
+        mean wrong extensions without an error, so it is a failure here."""
+        if getattr(self, "_names", None):
+            return self._names
+        hashes = ab.prime_hashes()
+        files = ab.prime_filelist(atk_dir=self.dir)
+        if hashes < 800_000 or files < 1_000_000:
+            raise AtkFailed(f"ATK's name lists loaded short: {hashes} hashes (expect ~820,000), "
+                            f"{files} file names (expect ~1,053,000)")
+        self._names = {"hashed_strings": hashes, "game_file_list": files}
+        return self._names
+
+    def set_setting(self, name, value):
+        """Set one of ATK's settings in memory (never saved); returns the old value."""
+        S = ab.T("AnvilToolkit.Properties.Settings")
+        st, p = S.GetProperty("Default").GetValue(None), S.GetProperty(name)
+        old = p.GetValue(st)
+        p.SetValue(st, value)
+        return old
 
     def describe(self):
         return {"dir": self.dir, "version": self.version, "oodle": self.oodle,
@@ -856,6 +910,374 @@ def repack(folder, out, atk_dir=None, oodle=None, force=False, pin=False, timest
 
 
 # --------------------------------------------------------------------------
+# containers: unpack-data / repack-data, through ATK's own DataFile
+# --------------------------------------------------------------------------
+#
+# A container .data is two compressed blocks: its metadata (the record table and
+# MetaData blocks, LZMA inside) and its files (the records, verbatim). ATK's
+# DataFile.Serialize always adds a SignatureBlock to the metadata: ATK's name and
+# version, Date = DateTime.Now.Ticks at write time, and Settings.UserName with its
+# CRC64; it keeps earlier signatures by other named users. So no two container
+# repacks are byte-identical, the GUI's included, and the proof is by record
+# (db_patch.py --sync / --compare), never by SHA-256. (ATK 1.3.1, decompiled
+# 2026-12-04; DataFile.GetFileSignature, the "Repacked using ... on <date>" text,
+# has no caller.)
+
+DATA_FILE = "AnvilToolkit.FileTypes.AnvilNext.Containers.DataFile"
+META_DATA = "AnvilToolkit.FileTypes.AnvilNext.Containers.Data.MetaData"
+SIGNATURE_BLOCK = "AnvilToolkit.FileTypes.AnvilNext.Containers.Data.SignatureBlock"
+_CFD_MAGIC_BYTES = struct.pack("<Q", 0x1004FA9957FBAA33)   # a GRB .data starts with it
+
+
+def _db_patch():
+    import db_patch                       # a sibling tool; read-only on everything
+    return db_patch
+
+
+def db_sync(folder, target, oodle=None):
+    """db_patch.py --sync: would repacking `folder` reproduce `target`'s records?"""
+    import contextlib
+    import io
+    dp = _db_patch()
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = dp.sync(folder, target, dp.DB_ENTRY, oodle)
+    except SystemExit as e:                  # db_patch reports unreadable input this way
+        raise CheckFailed(f"db_patch could not read: {e}", target=os.path.abspath(target))
+    lines = [ln.rstrip() for ln in buf.getvalue().splitlines() if ln.strip()]
+    return {"in_sync": rc == 0, "lines": lines[:60]}
+
+
+_BAD_NAME_CHARS = set('<>:"/\\|?*')
+
+
+def _restore_names(atk, folder, data):
+    """Rename the record files whose names ATK's unpack lost back to the container's own.
+
+    ATK's DataFile.Deserialize names each file `<k>_-_<name>.<type>` through
+    Path.GetFileNameWithoutExtension(name), so a name with a dot loses everything
+    after its last dot, and a record with an EMPTY name gets one made up from the
+    game file list. Serialize takes the name back from the file name, so a GUI
+    repack renames those records (317 of 61,462 in GRB's vanilla DB container,
+    2026-12-04). Here the file gets the full name, or `unnamed`, which Serialize
+    turns back into an empty name. The GUI does not do this."""
+    dp = _db_patch()
+    try:
+        picked, _ = dp.atk_selection(folder)
+        live = dp.by_cid(dp.container(data, dp.DB_ENTRY, atk.oodle))
+    except SystemExit as e:
+        raise CheckFailed(f"db_patch could not read: {e}", data=data)
+    renamed, kept_lossy = [], []
+    for cid, p in picked.items():
+        rec = live.get(cid)
+        if rec is None or rec.name == p.name:
+            continue
+        want = rec.name or "unnamed"
+        ext = p.file.rsplit(".", 1)[-1]
+        new = f"{p.number}_-_{want}.{ext}"
+        why = None
+        if any(ch in _BAD_NAME_CHARS or ord(ch) < 32 for ch in want) or want != want.rstrip(" ."):
+            why = "not a valid file name"
+        elif rec.name and rec.name.lower() == "unnamed":
+            why = "a record literally named 'unnamed' would read back as empty"
+        elif os.path.exists(dp._long(os.path.join(folder, new))):
+            why = f"{new} exists"
+        if why:
+            kept_lossy.append({"cid": cid, "file": p.file, "name": rec.name, "why": why})
+            continue
+        os.rename(dp._long(os.path.join(folder, p.file)), dp._long(os.path.join(folder, new)))
+        renamed.append({"cid": cid, "from": p.file, "to": new})
+        picked[cid] = p._replace(file=new, name=rec.name)
+    return renamed, kept_lossy, _sync_picked(picked, live)
+
+
+def _sync_picked(picked, live):
+    """db_patch.sync's verdict from records already read (one pass over the folder, not
+    two): the same fields, the same order test."""
+    only_f = [c for c in picked if c not in live]
+    only_c = [c for c in live if c not in picked]
+    changed = [c for c, p in picked.items() if c in live and
+               (live[c].payload, live[c].name, live[c].type_id, live[c].header) !=
+               (p.payload, p.name, p.type_id, p.header)]
+    order = list(live) == list(picked)
+    lines = [f"folder   : ATK would pack {len(picked):,} records",
+             f"container: {len(live):,} records",
+             f"  only in folder {len(only_f)} | only in container {len(only_c)} | "
+             f"differ {len(changed)} | order identical {order}"]
+    lines += [f"    differs: 0x{c:x} {picked[c].file}" for c in changed[:20]]
+    ok = not (only_f or only_c or changed) and order
+    lines.append("IN SYNC" if ok else "NOT IN SYNC")
+    return {"in_sync": ok, "lines": lines}
+
+
+def db_compare(a, b, oodle=None, entry=None, limit=200):
+    """db_patch.py --compare as data. Either side: a container .data, a forge (the
+    container entry inside it, the DB by default) or a records folder."""
+    dp = _db_patch()
+    ent = entry or dp.DB_ENTRY
+    try:
+        ra, rb = dp.records(a, ent, oodle), dp.records(b, ent, oodle)
+    except SystemExit as e:                  # db_patch reports unreadable input this way
+        raise CheckFailed(f"db_patch could not read: {e}", a=os.path.abspath(a), b=os.path.abspath(b))
+    added = [c for c in rb if c not in ra]
+    removed = [c for c in ra if c not in rb]
+    changed = [c for c in rb if c in ra and (ra[c].payload, ra[c].name, ra[c].type_id, ra[c].header)
+               != (rb[c].payload, rb[c].name, rb[c].type_id, rb[c].header)]
+    rows = []
+    for c in changed[:limit]:
+        x, y = ra[c].payload, rb[c].payload
+        offs = [i for i in range(min(len(x), len(y))) if x[i] != y[i]]
+        rows.append({"cid": c, "cid_hex": f"0x{c:x}", "name": rb[c].name, "bytes": len(offs),
+                     "first": offs[0] if offs else None, "last": offs[-1] if offs else None,
+                     "size_a": len(x), "size_b": len(y),
+                     "renamed_from": ra[c].name if ra[c].name != rb[c].name else None,
+                     "type_or_header": (ra[c].type_id, ra[c].header) != (rb[c].type_id, rb[c].header)})
+    return {"a": os.path.abspath(a), "b": os.path.abspath(b),
+            "records_a": len(ra), "records_b": len(rb),
+            "identical": len(rb) - len(added) - len(changed),
+            "changed": len(changed), "added": len(added), "removed": len(removed),
+            "changed_records": rows,
+            "added_records": [{"cid": c, "name": rb[c].name} for c in added[:limit]],
+            "removed_records": [{"cid": c, "name": ra[c].name} for c in removed[:limit]]}
+
+
+def _is_container(path):
+    with open(path, "rb") as f:
+        return f.read(8) == _CFD_MAGIC_BYTES
+
+
+def _clr():
+    import clr                            # noqa: F401 - pythonnet, loaded by Atk
+    from System import Activator, Array, Boolean, String, Type
+    from System.Reflection import BindingFlags
+    return clr, Activator, Array, Boolean, String, Type, BindingFlags
+
+
+def _data_file(atk):
+    _, Activator, *_ = _clr()
+    return Activator.CreateInstance(ab.T(DATA_FILE), [atk.game])     # DataFile(Game): no GUI, no Task
+
+
+def _read_metadata(atk, df, path):
+    """DataFile.GetMetaData on a container, read the way the GUI reads the one it overwrites."""
+    from System.IO import BinaryReader, File, MemoryStream
+    br = BinaryReader(MemoryStream(File.ReadAllBytes(path)))
+    try:
+        return ab.T(DATA_FILE).GetMethod("GetMetaData").Invoke(df, [br])
+    finally:
+        br.Dispose()
+
+
+def _signatures(atk, path):
+    """The SignatureBlocks in a container's metadata, read back from their fields (the
+    properties fall back to now and to this machine's setting, the fields don't)."""
+    import datetime
+    df = _data_file(atk)
+    md = _read_metadata(atk, df, path)
+    if md is None:
+        return {"blocks": 0, "list": []}
+    sig_t = ab.T(SIGNATURE_BLOCK)
+    blocks = ab.T(META_DATA).GetMethod("GetAllBlocks").MakeGenericMethod(sig_t).Invoke(md, None)
+    out = []
+    for b in blocks:
+        def f(name):
+            return sig_t.GetField(name).GetValue(b)
+        ticks = int(f("_date"))
+        when = None
+        if ticks > 0:
+            when = (datetime.datetime(1, 1, 1) + datetime.timedelta(microseconds=ticks // 10)).isoformat()
+        user = str(f("_username") or "")
+        out.append({"tool": str(f("_toolname") or ""),
+                    "version": f"{int(f('_majorVersion'))}.{int(f('_minorVersion'))}.{int(f('_buildVersion'))}",
+                    "date_ticks": ticks, "date_local": when,
+                    "user": f"(set, {len(user)} chars)" if user else "(none)",
+                    "user_crc": int(f("_usercrc"))})
+    return {"blocks": len(out), "list": out}
+
+
+def unpack_data(data, out, atk_dir=None, oodle=None, verify=True, atk=None, keep_names=False):
+    """Unpack a container .data into its records folder with ATK's DataFile.Deserialize,
+    into the GUI's own layout (<stage>\\Extracted\\<name>.data, so side files get the
+    GUI's names), then move that folder to `out`. keep_names: afterwards, give back the
+    record names ATK's naming loses (see _restore_names); the GUI does not."""
+    t0 = time.time()
+    data, out = os.path.abspath(data), os.path.abspath(out).rstrip("\\/")
+    if not os.path.isfile(data):
+        raise Usage(f"no such container: {data}")
+    if not _is_container(data):
+        raise Usage(f"{data} is not a GRB container .data (no compressed-data magic at its start)")
+    stage = out + ".atk-unpack"
+    guard_output(out, atk_dir, tree=True)
+    guard_output(stage, atk_dir, tree=True)      # removed again on failure
+    if os.path.exists(out):
+        raise Refused(f"{out} already exists; unpack only into a new folder", path=out)
+    if os.path.exists(stage):
+        raise Refused(f"{stage} is in the way (a stale run?); remove it first", path=stage)
+    backups = os.path.join(os.path.dirname(data), "Backups")
+    backups_before = dir_state(backups)
+
+    atk = atk or Atk(atk_dir, oodle, near=data)
+    _, _, Array, _, String, Type, BindingFlags = _clr()
+    names = atk.prime_names()
+    extract = os.path.join(stage, "Extracted", os.path.basename(data))
+    os.makedirs(os.path.dirname(extract))
+    _IN_FLIGHT["unpack_data_stage"] = stage
+    _say(f"unpacking container {data} ({os.path.getsize(data):,} bytes) with ATK's DataFile.Deserialize")
+    log = ""
+    try:
+        t = ab.T(DATA_FILE)
+        df = _data_file(atk)
+        t.GetField("ExtractFolder", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(df, extract)
+        r = t.GetMethod("Deserialize", Array[Type]([String("").GetType()])).Invoke(df, [data])
+        failed, msg = bool(r.Item1), str(r.Item2)
+        log = atk.take_log()
+        if failed or not msg.startswith("Finished unpacking") or not os.path.isdir(extract):
+            raise AtkFailed(f"ATK did not finish the container unpack: {msg}", atk_log=_tail(log))
+        stray = [os.path.relpath(os.path.join(b, n), stage)
+                 for b, ds, fs in os.walk(stage) for n in ds + fs
+                 if not os.path.join(b, n).startswith(extract)
+                 and os.path.join(b, n) != os.path.dirname(extract)]
+        if stray:
+            raise AtkFailed(f"ATK left more than the unpack folder in {stage}", stray=stray[:20])
+        os.rename(extract, out)
+        _IN_FLIGHT["unpack_data_out_unchecked"] = out
+        shutil.rmtree(stage)
+        _IN_FLIGHT.pop("unpack_data_stage", None)
+    except Fail:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    except Exception as e:                       # noqa: BLE001 - a reflection call failed
+        shutil.rmtree(stage, ignore_errors=True)
+        raise AtkFailed(f"ATK's container unpack threw: {str(e)[:400]}", atk_log=_tail(log or atk.take_log()))
+
+    if dir_state(backups) != backups_before:
+        raise AtkFailed(f"a Backups folder beside the container changed: {backups}", backups=backups)
+    restored = sync = None
+    if keep_names:
+        _say("giving back the record names ATK's unpack lost (--keep-names), and checking the "
+             "records in the same pass")
+        renamed, lossy, sync = _restore_names(atk, out, data)
+        restored = {"renamed": len(renamed), "examples": renamed[:10], "not_restorable": lossy[:20],
+                    "not_restorable_count": len(lossy)}
+    listing = sorted(os.listdir(out))
+    res = {"data": data, "data_sha256": sha256(data), "folder_out": out, "files": len(listing),
+           "keep_names": keep_names, "names_restored": restored,
+           "side_files": [n for n in listing if os.path.splitext(n)[1].lower() in (".prefetchdata", ".filtertable")],
+           "names_loaded": names, "atk": atk.describe(), "atk_log": _tail(log),
+           "backups_beside_data": "unchanged" if backups_before is not None else "none, none made"}
+    if verify or keep_names:
+        if sync is None:
+            _say(f"checking {len(listing)} files against the container (db_patch --sync)")
+            sync = db_sync(out, data, atk.oodle)
+        s = sync
+        res["in_sync"], res["sync"] = s["in_sync"], s["lines"]
+        if not s["in_sync"]:
+            res["seconds"] = round(time.time() - t0, 1)
+            raise CheckFailed("db_patch --sync: the unpack folder does not reproduce the container", **res)
+    _IN_FLIGHT.pop("unpack_data_out_unchecked", None)
+    res["seconds"] = round(time.time() - t0, 1)
+    return res
+
+
+def repack_data(folder, out, original=None, atk_dir=None, oodle=None, force=False, verify=True, atk=None):
+    """Pack a records folder into a container .data with ATK's DataFile.Serialize, as the
+    GUI's "repack data file" does: GetFiles order, stable sort on the number before '_-_',
+    first file per ClassID, the GUI's ignored extensions; the metadata of `original` (the
+    container the folder came from, which the GUI reads before it overwrites it) passed as
+    oldMetaData. Written to <out>.partial, checked, renamed."""
+    t0 = time.time()
+    folder = os.path.abspath(folder).rstrip("\\/")
+    out = os.path.abspath(out)
+    partial = out + ".partial"
+    if not os.path.isdir(folder):
+        raise Usage(f"no such folder: {folder}")
+    if not out.lower().endswith(".data"):
+        raise Usage(f"--out must name a .data file: {out}")
+    guard_output(out, atk_dir)
+    guard_output(partial, atk_dir)
+    if _inside(out, folder):
+        raise Refused("the output container must not be inside the folder being packed")
+    if os.path.isdir(out):
+        raise Usage(f"{out} is a folder")
+    if os.path.exists(out) and not force:
+        raise Refused(f"{out} exists; pass --force to replace it", path=out)
+    if os.path.exists(partial) and not force:
+        raise Refused(f"{partial} exists (a stale run?); pass --force or remove it", path=partial)
+    if original is not None:
+        original = os.path.abspath(original)
+        if not os.path.isfile(original):
+            raise Usage(f"--original: no such container: {original}")
+        if not _is_container(original):
+            raise Usage(f"--original: {original} is not a GRB container .data")
+    if not any(os.path.isfile(os.path.join(folder, n)) for n in os.listdir(folder)):
+        raise Usage(f"nothing to pack in {folder}")
+
+    atk = atk or Atk(atk_dir, oodle, near=original or folder)
+    clr, _, Array, Boolean, String, Type, _ = _clr()
+    from System.IO import FileAccess, FileMode, FileShare, FileStream, Stream
+    t = ab.T(DATA_FILE)
+    df = _data_file(atk)
+    old_md = _read_metadata(atk, df, original) if original else None
+    ser = t.GetMethod("Serialize", Array[Type]([clr.GetClrType(Stream), String("").GetType(),
+                                                ab.T(META_DATA), Boolean(False).GetType()]))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    if os.path.exists(partial):
+        os.remove(partial)
+    _IN_FLIGHT["repack_data_partial"] = partial
+    _say(f"repacking container from {folder} with ATK's DataFile.Serialize")
+    log = ""
+    try:
+        fs = FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.Read)
+        try:
+            r = ser.Invoke(df, [fs, folder, old_md, False])
+        finally:
+            fs.Dispose()
+        failed, msg = bool(r.Item1), str(r.Item2)
+        log = atk.take_log()
+        if failed or not msg.startswith("Finished repacking") or not os.path.isfile(partial):
+            raise AtkFailed(f"ATK did not finish the container repack: {msg}", atk_log=_tail(log))
+        res = {"folder": folder, "data_out": out, "original": original,
+               "atk": atk.describe(), "atk_log": _tail(log)}
+        if verify and original:
+            # Two 14 MB containers instead of every file again (each pass over 61,462 fresh
+            # files costs 10-30 min on SylDesk, 2026-12-04). Anything ATK packed that the
+            # caller did not mean shows up here as added, removed or changed.
+            res["verified_by"] = "record compare with --original (the caller checks the change)"
+            res["compare"] = db_compare(original, partial, atk.oodle)
+            res["compare"]["b"] = out
+            res["records"] = res["compare"]["records_b"]
+        elif verify:
+            _say("checking the container against the folder (db_patch --sync)")
+            s = db_sync(folder, partial, atk.oodle)
+            res["verified_by"] = "db_patch --sync of the folder"
+            res["in_sync"], res["sync"] = s["in_sync"], s["lines"]
+            if not s["in_sync"]:
+                raise CheckFailed("db_patch --sync: the new container is not what the folder says; "
+                                  "it was deleted", **res)
+        os.replace(partial, out)
+        _IN_FLIGHT["repack_data_out_unhashed"] = out
+        _IN_FLIGHT.pop("repack_data_partial", None)
+    except Fail:
+        if os.path.exists(partial):
+            os.remove(partial)
+        raise
+    except Exception as e:                       # noqa: BLE001
+        if os.path.exists(partial):
+            os.remove(partial)
+        raise AtkFailed(f"ATK's container repack threw: {str(e)[:400]}", atk_log=_tail(log or atk.take_log()))
+    res["size"] = os.path.getsize(out)
+    res["sha256"] = sha256(out)
+    res["signature"] = _signatures(atk, out)
+    if original and "compare" not in res:
+        res["compare"] = db_compare(original, out, atk.oodle)
+        res["records"] = res["compare"]["records_b"]
+    _IN_FLIGHT.pop("repack_data_out_unhashed", None)
+    res["seconds"] = round(time.time() - t0, 1)
+    return res
+
+
+# --------------------------------------------------------------------------
 # compare: is this forge the expected one, apart from what ATK varies per run?
 # --------------------------------------------------------------------------
 
@@ -1120,6 +1542,90 @@ def synthetic_data(class_id, type_name, name, body_len):
     return _cfd(meta) + _cfd(files)
 
 
+def _record(cid, type_id, body):
+    """A record file as ATK unpacks one: a 1-byte FileHeader, the ClassID, the type, the body."""
+    return b"\x00" + struct.pack("<QI", cid, type_id) + body
+
+
+def _selftest_containers(atk, work, check, step):
+    A, B, C = 0x0000019300000D01, 0x0000019300000D02, 0x0000019300000D03
+    TA, TC = 0xABCD0001, 0xABCD0002
+    src = os.path.join(work, "records")
+    os.makedirs(src)
+    files = {
+        "0_-_RecA.SelftestType": _record(A, TA, bytes(range(40))),
+        "0_-_RecB_override.SelftestType": _record(B, TA, b"\xEE" * 300),   # beats 1_-_RecB: same ClassID
+        "1_-_RecB.SelftestType": _record(B, TA, b"\x11" * 3000),
+        "2_-_RecC.OtherType": _record(C, TC, b"xyz12"),
+        "notes.xml": b"<not a record/>",                                   # skipped: the GUI's list
+    }
+    for n, b in files.items():
+        with open(os.path.join(src, n), "wb") as f:
+            f.write(b)
+    old = atk.set_setting("EnableCompression", False)
+    try:
+        c1 = os.path.join(work, "c1.data")
+        r1 = step("repack-data", lambda: repack_data(src, c1, atk=atk))
+        if r1:
+            check("repack-data: IN SYNC (db_patch --sync), 3 records from 5 files",
+                  r1.get("in_sync") and any("3 records" in ln for ln in r1["sync"]), sync=r1["sync"][:3])
+            sig = r1["signature"]["list"][-1] if r1["signature"]["blocks"] else {}
+            check("repack-data: one SignatureBlock, ATK's name, no user",
+                  r1["signature"]["blocks"] == 1 and sig.get("tool") == "AnvilToolkit"
+                  and sig.get("user") == "(none)" and sig.get("date_ticks", 0) > 0, signature=sig)
+        u1 = os.path.join(work, "records_back")
+        ru = step("unpack-data", lambda: unpack_data(c1, u1, atk=atk)) if r1 else None
+        if ru:
+            back = sorted(os.listdir(u1))
+            want = {"0_-_RecA": files["0_-_RecA.SelftestType"],
+                    "1_-_RecB_override": files["0_-_RecB_override.SelftestType"],
+                    "2_-_RecC": files["2_-_RecC.OtherType"]}
+            got = {os.path.splitext(n)[0]: open(os.path.join(u1, n), "rb").read() for n in back}
+            check("unpack-data: IN SYNC, the 3 packed records back byte for byte, override kept",
+                  ru.get("in_sync") and got == want, files=back)
+        c2 = os.path.join(work, "c2.data")
+        r2 = step("repack-data again", lambda: repack_data(u1, c2, original=c1, atk=atk)) if ru else None
+        if r2:
+            cmp_ = r2["compare"]
+            check("repack-data again: records identical to the first container",
+                  cmp_["identical"] == 3 and cmp_["changed"] == cmp_["added"] == cmp_["removed"] == 0)
+            a, b = open(c1, "rb").read(), open(c2, "rb").read()
+            k = a.find(_CFD_MAGIC_BYTES, 8)
+            check("repack-data again: only the metadata block (the signature) differs",
+                  k > 0 and k == b.find(_CFD_MAGIC_BYTES, 8) and a[k:] == b[k:] and a[:k] != b[:k],
+                  files_block_at=k)
+            u2 = os.path.join(work, "records_edit")
+            shutil.copytree(u1, u2)
+            with open(os.path.join(u2, "0_-_RecC_edit.OtherType"), "wb") as f:
+                f.write(_record(C, TC, b"xyZ12"))
+            c3 = os.path.join(work, "c3.data")
+            r3 = step("repack-data with an edit", lambda: repack_data(u2, c3, original=c2, atk=atk))
+            if r3:
+                ch = r3["compare"]["changed_records"]
+                check("repack-data with an edit: changed 1, the one byte",
+                      r3["compare"]["changed"] == 1 and ch and ch[0]["cid"] == C and ch[0]["bytes"] == 1,
+                      changed=ch)
+        if ru:
+            try:
+                unpack_data(c1, u1, atk=atk)
+                check("unpack-data: refuses an existing folder", False)
+            except Refused:
+                check("unpack-data: refuses an existing folder", True)
+        if r1:
+            try:
+                repack_data(src, c1, atk=atk)
+                check("repack-data: refuses an existing output without --force", False)
+            except Refused:
+                check("repack-data: refuses an existing output without --force", True)
+        try:
+            unpack_data(os.path.join(src, "notes.xml"), os.path.join(work, "nope"), atk=atk)
+            check("unpack-data: refuses a file that is not a container", False)
+        except Usage:
+            check("unpack-data: refuses a file that is not a container", True)
+    finally:
+        atk.set_setting("EnableCompression", old)
+
+
 def selftest(atk_dir=None, oodle=None, work=None, keep=False):
     checks = []
 
@@ -1319,6 +1825,9 @@ def selftest(atk_dir=None, oodle=None, work=None, keep=False):
         except Fail as e:
             check(f"duplicate ID ({label}): reported and refused", False, error=str(e))
 
+    # 8. containers: ATK's DataFile, compression off in memory so no Oodle is needed
+    _selftest_containers(atk, work, check, step)
+
     check("ATK folder untouched", dir_state(atk.dir) == atk_before, atk_dir=atk.dir)
     failed = [c["name"] for c in checks if not c["ok"]]
     if not keep:
@@ -1329,6 +1838,8 @@ def selftest(atk_dir=None, oodle=None, work=None, keep=False):
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
+
+COMMANDS = ["unpack", "repack", "compare", "unpack-data", "repack-data"]
 
 # Filled in by main(). _emit reads it, so even an argument error prints the common keys.
 _CTX = {"cmd": None, "run_dir": None, "granted": None}
@@ -1416,10 +1927,11 @@ def _resolve_out(cmd, source, out, run_dir):
         return os.path.abspath(out)
     if not out:
         base = os.path.basename(os.path.abspath(source).rstrip("\\/"))
-        if cmd == "unpack":
+        if cmd in ("unpack", "unpack-data"):
             out = os.path.join("unpacked", base)
         else:
-            out = os.path.join("staging", base if base.lower().endswith(".forge") else base + ".forge")
+            ext = ".data" if cmd == "repack-data" else ".forge"
+            out = os.path.join("staging", base if base.lower().endswith(ext) else base + ext)
     p = os.path.abspath(out if os.path.isabs(out) else os.path.join(run_dir, out))
     if not _inside(p, run_dir) or _norm(p) == _norm(run_dir):
         raise Usage(f"--out {p} is not inside --run-dir {run_dir}")
@@ -1429,7 +1941,7 @@ def _resolve_out(cmd, source, out, run_dir):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     _CTX["cmd"] = ("selftest" if "--selftest" in argv
-                   else next((x for x in argv if x in ("unpack", "repack", "compare")), None))
+                   else next((x for x in argv if x in COMMANDS), None))
     p = _Parser(prog="atk_repack.py",
                 description="Headless unpack/repack of a GRB .forge through ATK 1.3.1's own engine, "
                             "and a structural compare of two forges. Harness contract v1.")
@@ -1444,7 +1956,7 @@ def main(argv=None):
     p.add_argument("--oodle", help="oo2core_7_win64.dll or its folder (default: $GRB_OODLE, "
                                    "walk up from the input, a GRB install)")
     p.add_argument("--mem-mb", type=int, default=1536, help="Job Object memory cap (0 = none)")
-    p.add_argument("command", nargs="?", choices=["unpack", "repack", "compare"])
+    p.add_argument("command", nargs="?", choices=COMMANDS)
     p.add_argument("source", nargs="?", help="unpack: the .forge; repack: the unpacked folder; "
                                              "compare: the forge to check")
     p.add_argument("--out", help="unpack: the folder to create; repack: the .forge to write")
@@ -1459,6 +1971,12 @@ def main(argv=None):
                    help="repack, pinned: order files that share a number as their IDs sit in FORGE")
     p.add_argument("--no-verify", action="store_true", help="unpack/repack: skip the forge_inspect byte check")
     p.add_argument("--expected", metavar="FORGE", help="compare: the forge it should match")
+    p.add_argument("--keep-names", action="store_true",
+                   help="unpack-data: give back the record names ATK's unpack loses (an empty name, "
+                        "or one with a dot), so a repack keeps them; the GUI does not")
+    p.add_argument("--original", metavar="DATA",
+                   help="repack-data: the container the folder came from (its metadata is carried "
+                        "over, as the GUI does, and the JSON compares the records with it)")
     p.add_argument("--strict-order", action="store_true",
                    help="compare: entries in a different order also make it not equivalent")
     a = p.parse_args(argv)
@@ -1498,12 +2016,17 @@ def main(argv=None):
             _emit(res, EXIT_NEGATIVE if n else EXIT_OK)
         if not a.command or not a.source:
             raise Usage("need: unpack <forge> | repack <folder> | compare <forge> --expected <forge> "
-                        "| --selftest")
+                        "| unpack-data <container> | repack-data <folder> | --selftest")
         repack_only = [f for f, v in (("--pin", a.pin), ("--timestamp", a.timestamp is not None),
-                                      ("--umac-root", a.umac_root), ("--ties-like", a.ties_like),
-                                      ("--force", a.force)) if v]
+                                      ("--umac-root", a.umac_root), ("--ties-like", a.ties_like)) if v]
         if a.command != "repack" and repack_only:
             raise Usage(", ".join(repack_only) + ": repack options only")
+        if a.force and a.command not in ("repack", "repack-data"):
+            raise Usage("--force: repack and repack-data only")
+        if a.original and a.command != "repack-data":
+            raise Usage("--original: repack-data only")
+        if a.keep_names and a.command != "unpack-data":
+            raise Usage("--keep-names: unpack-data only")
         if a.command == "compare":
             if not a.expected:
                 raise Usage("compare needs --expected FORGE")
@@ -1516,6 +2039,12 @@ def main(argv=None):
             out = _resolve_out(a.command, a.source, a.out, run_dir)
             if a.command == "unpack":
                 res = unpack(a.source, out, a.atk, a.oodle, verify=not a.no_verify)
+            elif a.command == "unpack-data":
+                res = unpack_data(a.source, out, a.atk, a.oodle, verify=not a.no_verify,
+                                  keep_names=a.keep_names)
+            elif a.command == "repack-data":
+                res = repack_data(a.source, out, original=a.original, atk_dir=a.atk, oodle=a.oodle,
+                                  force=a.force, verify=not a.no_verify)
             else:
                 res = repack(a.source, out, a.atk, a.oodle, force=a.force, pin=a.pin,
                              timestamp=a.timestamp, umac_root=a.umac_root, ties_like=a.ties_like,
