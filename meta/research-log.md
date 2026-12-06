@@ -9731,6 +9731,30 @@ operator, pid 56288, with two read-only `kilt --slots` reads of 60 s each.
   Don't use the Spearman against kind 0: vanilla's residual already follows depth.
 - Details are in `meta/notes-harness-memory.md`, under "The ranking, revisited".
 
+**Polarity risk for T1 (offline, 2026-12-06).** The ATK author's wiki (Unity-era MotionCloth; not
+GRB; inferred for us) says Color 0 is *rigidity*: 1 = pinned, unpainted = pinned, don't go below
+0.05. Our "kind 0 = MaxDistance (0 = pinned)" rests on ATK 1.3.1's paint order. A census of all 108
+cloth bodies in the base forge's ATK unpack:
+- **VERIFIED:**
+  - Per-vertex data is in 9 bodies only. The w flags (−1/−2) mark the top attachment rows in 101.
+  - At the free bottom, kind 0 ≈ 1 in the Arcturus jacket (×4) and female LOD1 (0 top → 0.99 hem,
+    confirmed by band), and ≈ 0 in the male kilt (×2).
+  - 7 bodies have no w flags. Only the female kilt among them has per-vertex data.
+  - §4357 +34 is a zero byte in all 108; the float at +35 is 1.0–1.06 (2.0 in two).
+  - +26 is a small length with equal copies in 106 bodies.
+  - The bare arrays show no height structure.
+- **INFERRED:**
+  - The census leans MaxDistance (A) 5:2 by garment logic. A also explains female LOD0's all-zero
+    kind 0 as fully pinned. Not settled.
+  - A new risk, C: kind 2 as a pin weight. With 17 engine steps per frame, even 0.02 holds; T1's
+    kind 2 = 1.0 would then pin everything.
+- **T1's outcome table is amended:**
+  - O4B: the waistband frees and the hem stays pinned → rigidity.
+  - O3C: every band tighter than vanilla → kind 2 pins.
+  - A jitter/blow-up row (glitch_ticks > 10%, bad > 0, valid < 80%, or a band > 1 m).
+- **Settle polarity first:** decompile ATK 1.3.7 (needs the maintainer's yes), or R3 (a male
+  operator, read-only). A T1-B (kind 0 1.0 → 0.05, kind 2 as authored) is offered, not built.
+
 ---
 
 ## Entry — 2026-12-03 (eighth) — Harness layer 2: synthetic input, frame capture, a menu-path engine and a hem metric, built offline to contract v1
