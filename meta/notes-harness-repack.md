@@ -566,6 +566,58 @@ profiles.
   | `DataPC_patch_01.forge` | 1,403,060,224 | `7CC7C3BE7F2A04C001857DCA583CB2820A4E808EA4CD3B21DF34F29EC102E23C` |
   | `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` | 44,105,728 | `93466483C537E9737B13A463E52D79D2404F338257DD1847957F5FF119D2C877` |
 
+**T1′ on the modded baseline, built 2026-12-06** (`lane2a-t1prime-modded.stage.json`). T1′ is
+layer 3's discriminating test. Its spec is in `meta/notes-harness-memory.md`, "T1′, the test that
+discriminates" (commit `22355ef`, branch `claude/memprobe-atk137-473e1e`, not on main when this
+was written). It is S1 plus two changes to the female kilt's LOD0 and LOD1:
+- **MaxDistance** (§4365 buffer 4): 0 for the top 20% of rest height, then linear to 0.5 m at
+  80% depth;
+- **kind 0** (the gravity factor): 1.0 wherever MaxDistance is above 0.
+
+- **The `.data` files** are in `lane2a\T1prime\`, with the builder, its log and a README.
+  - `build_t1prime.py` is layer 3's reference implementation (`t1prime-spec-2026-12-06.py`, a dry
+    run in memory), applied to both forges' S1 copies. It packs each into its S1 container with
+    `clothwrap.py --pack`, T1_maxdist's route.
+  - **784 payload bytes differ from S1 in each copy**, all inside the six spec regions. That's
+    the same count as layer 3's dry run. The packed payload is the edited one, byte for byte.
+  - **Decoded back through motioncloth's section walk** (not the offsets that wrote it), every
+    clause holds:
+    - MaxDistance: each byte the spec's, monotone from waist to hem, 0.5 m at the hem, and 80
+      and 42 particles at 0;
+    - kind 0: only 0 or 1.0, and 0 exactly where MaxDistance is 0;
+    - kind 2, §4357, §4398, the stretching data and every other section: S1's bytes;
+    - gravity sign bytes `41` ×4 per LOD.
+- **`DataPC_patch_01`'s base is `T1_modded_repacked`'s forge**, not the modded profile's. The
+  hub ruled out reading `D:\GRB_Profiles\modded\` for this build.
+  - T1's male cloth and 145 table are already in that forge, byte for byte the files T1′ uses. So
+    the step swaps only the female kilt: the wrapper refuses a drop-in that changes nothing.
+  - The step folder's `DataPC_patch_01\` copy therefore holds the female kilt only. A GUI put-in
+    onto the hub's folder lays `T1_modded_repacked\DataPC_patch_01\` down first, then this one.
+  - Bootstrap is built from vanilla with T1's pins.
+- **The wrapper's checks** (24 s):
+  - both forges IN SYNC, at 2,486 and 117 entries;
+  - DataPC against its base: exactly `0x193A621768E` (`Cloth_FTP_Kilt`) differs, in the same
+    order and at the same size;
+  - Bootstrap against vanilla: exactly `0x91` and the two cloth IDs differ.
+- **The read-back** (a separate read-only script, `T1prime\readback_modded.py` and its log):
+  - **by ID, the hub's verified modded folder** (`D:\GRB_Profiles\build\patch01\build\`) with
+    `T1_modded_repacked\DataPC_patch_01\`, then `T1prime_modded_repacked\DataPC_patch_01\`, laid
+    over it in memory **equals the forge**: 2,486 IDs, none doubled, none missing or extra, every
+    entry byte for byte;
+  - **forge against forge:** DataPC against `T1_modded`'s, and Bootstrap against `T1_repacked`'s.
+    Each has the same IDs in the same order with the same names, and only `Cloth_FTP_Kilt`'s
+    content differs;
+  - in both forges, the kilt entries are `T1prime\`'s files byte for byte. The 145 table equals
+    T1's (2,409 and 115 records), both kilt records `[040000]` included.
+
+  | file in `T1prime_modded_repacked\` | size | SHA-256 |
+  | --- | ---: | --- |
+  | `DataPC_patch_01.forge` | 1,403,060,224 | `8864A18F1F08454AFCE2FEDA8D92A2D9315B57A25B84995DB08B204EC201D59D` |
+  | `DataPC_TGT_WorldMap_Bootstrap_Split_patch_01.forge` | 44,105,728 | `B2D140B12CB2DDA5C9E89F94E5796B4C850C5B3704821EE43ACCF064235CEC8E` |
+
+  Both sizes equal T1's. The female file grew by 308 B, and the padding at the forge's end
+  absorbed it.
+
 **Lane 2B's H_hill and R1, built 2026-12-04** (`lane2b.stage.json`). The source is the hub's
 vanilla backup, `live_backup\DataPC_Resources_patch_01.forge`, `8C295AFD…`. Pinned at 1796342400
 with the GUI's unpack path. The forge is small, so the whole run took 55 s.
