@@ -1,6 +1,6 @@
 # Reference — How a top gets its arms, and why arms go missing
 
-> **Status:** Field-reported, collected 2026-12-22 from *Tier 1 Imports* threads, one Nexus page and the web version of DeckardX's BuildTable Guide. **This KB has not checked any of it against bytes or in game.** Where a claim was read as literal text off someone's ATK export or file listing, it says so. Message IDs are under [Sources](#sources).
+> **Status, 2026-12-22:** how a top gets its arms, and every ID on this page, is **verified from bytes** in a vanilla `TEAMMATE_Template` ([method](gear-selection.md#method)). The cause and the fixes are **field-reported**, from *Tier 1 Imports* threads and one Nexus page. This KB has not tried a fix in game. Message IDs are under [Sources](#sources).
 
 **The problem:** a short-sleeved top shows no arms. Sleeves and gloves are there, with nothing between them. It hits vanilla tops and older mods, on the player and sometimes on NPCs.
 
@@ -28,8 +28,8 @@ Top_for…            slot list: one row per top
                 └─ TP_Arms_For_<Kind>…   → LODSelector of the arm mesh
 ```
 
-- **There are five slot lists**, one per kind of vest: `Top_forNoVests`, `Top_forVestsLight`, `Top_forVestsNLM`, `Top_forVestsNoGhillie` and `Top_forVestsHeavy`. *(Names read off a file listing.)* Most tops have a row in all five, so an edit to one has to be made in every list that has the top.
-- **Index 1 and Index 3** were read off an ATK export of the *Ferguson* row. Both are `BuildTable` references.
+- **There are five slot lists**, one per kind of vest: `Top_forNoVests`, `Top_forVestsLight`, `Top_forVestsNLM`, `Top_forVestsNoGhillie` and `Top_forVestsHeavy`. 110 of the 138 tops have a row in all five, so an edit has to be made in every list that has the top.
+- **The row's columns:** Index 1 is the top, 2 its tag, 3 the arms, 6 the utility belt. In nine of the 600 rows, Index 3 names an arm part directly instead of a list (the Armored Shirt, the Schulz icon and three Terminator tops).
 - **The arms tables**, by the ID that goes at Index 3:
 
   | Arms table | What shows | ID |
@@ -40,9 +40,9 @@ Top_for…            slot list: one row per top
 
 - **Under those sit the `TP_Arms_For_*` tables**, with variants for gloves (`…_For_Gloves(noHands)`). Each has a male and a female row that point at an arm LODSelector.
 
-**The arms lists are also the glove lists.** Each row of an `ArmsFor<Kind>` table holds one glove and the arms that go under it. Under most gloves those are arms without hands, so the glove fits. So the top you wear decides which gloves can show as well. There are 13 such lists. *(From [DeckardX's BuildTable Guide](https://t1btguide.netlify.app/), read 2026-12-22. More in [`gear-selection.md`](gear-selection.md).)*
+**The arms lists are also the glove lists.** Each row of an `ArmsFor<Kind>` table holds one glove and the arms that go under it. Under most gloves those are arms without hands, so the glove fits; the "no glove" row has the bare arms. So the top you wear decides which gloves can show as well. There are 13 such lists. More in [`gear-selection.md`](gear-selection.md).
 
-**Which vanilla tops depend on this.** DeckardX's BuildTable Guide names an arms table for 119 tops, icon outfits included. By our count of its web version on 2026-12-22, 35 use the T-shirt arms, 3 the tank-top arms, 2 the mid-sleeve arms and 65 the long-sleeve ones. The other 14 have special arms, though three of those list the T-shirt or tank-top arms as well. *(Inferred: those 43 are the most exposed, since long sleeves only ever showed hands.)*
+**Which vanilla tops depend on this.** 59 of the 138, icon outfits included, use at least one of the arm tables Mac's empties. 44 of them ask for the T-shirt arms in every list. Another 70 tops only ever show hands (`ArmsForLongSleeves`), so they can't lose anything.
 
 ## Why they disappear
 
@@ -56,7 +56,9 @@ It does that by replacing ten tables *(read off a file listing, 2026-03-09)*:
 - `TP_Arms_For_WalkerCostume`, `TP_Arms_For_WalkerCostume_For_Gloves(nohands)`
 - `TP_Arms_For_Long_Sleeves(handsOnly)`
 
-SamiPuma opened them and found the long-sleeve arms "hard-called" inside. The one export they posted (its filename isn't visible) shows both rows pointing at the **long-sleeve, hands-only** arms: `TP_Male_ArmsForLongSleeves(hands)` (`1439949423359`) and `FTP_Female_ArmsForLongSleeves(hands)` (`1439949489673`). The top's row still asks for T-shirt arms. It just gets hands.
+SamiPuma opened them and found the long-sleeve arms "hard-called" inside. The one export they posted shows both rows pointing at the **long-sleeve, hands-only** arms: `TP_Male_ArmsForLongSleeves(hands)` (`1439949423359`) and `FTP_Female_ArmsForLongSleeves(hands)` (`1439949489673`). The top's row still asks for T-shirt arms. It just gets hands.
+
+> **Verified: that export is `TP_Arms_For_Tshirt`.** Its filename isn't visible, but its row tags are, `4035553550` and `1770059956`, and in vanilla only that table's rows carry them. Vanilla's copy points at `TP_Male_ArmsForTshirt_S8` and `FTP_Female_ArmsForTshirt`. So Mac's version really does swap the T-shirt arms for hands.
 
 **Common triggers:**
 
@@ -147,8 +149,8 @@ SamiPuma's lighter method for mod authors (2026-03-08). It leaves every other to
 
 ## Open questions
 
-- Compare Mac's ten tables with vanilla, byte for byte. We have seen one export, and it doesn't show which table it is.
-- Read an `ArmsFor<Kind>` table ourselves, to confirm the glove rows from bytes.
+- Compare the other nine of Mac's tables with vanilla. We have only seen the T-shirt one.
+- Try the fixes in game.
 
 ## Sources
 
@@ -167,4 +169,4 @@ SamiPuma's lighter method for mod authors (2026-03-08). It leaves every other to
 | Arms still gone after a rollback | `1566854356572176538` (2026-11-02) |
 | NPCs and icon outfits | `1476829593435639932` (2026-02-27), `1524794811519865095` (2026-07-09) |
 | The disagreement | `1399002978970505326` (2025-07-27), `1557134213197602872` (2026-10-06) |
-| Which arms each vanilla top uses | [DeckardX's BuildTable Guide](https://t1btguide.netlify.app/), web version, read 2026-12-22 |
+| Which arms each vanilla top uses, and the arm IDs | our own read of vanilla `TEAMMATE_Template`, 2026-12-22 ([method](gear-selection.md#method)). First seen in [DeckardX's BuildTable Guide](https://t1btguide.netlify.app/) |

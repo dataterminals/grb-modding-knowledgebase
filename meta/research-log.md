@@ -12287,3 +12287,44 @@ with credit, and its large lookup lists were linked, not copied.
 ### Open
 - Read the slot lists from a vanilla backup and confirm the chain from bytes.
 - Test the five alpha bands on one item.
+
+## Entry — 2026-12-22 (third) — The gear lists read from vanilla bytes: the app holds up, and shows a modded game
+
+### What I did
+Checked the previous entry's app-reported claims against our own files. Read `TEAMMATE_Template` from
+two stored copies of `DataPC_patch_01.forge` on SylDesk, opened read-only: vanilla (Steam build
+25349072, SHA-256 `754F960E…AD75`, re-hashed afterwards and unchanged) and the modded profile. The
+install wasn't touched. A strict row reader, written to ATK 1.3.1's `BuildRow.Read` layout, read 2,451
+of 2,452 vanilla BuildTables (8,697 rows). It is a scratch script and isn't in `tools/` yet.
+
+### VERIFIED — what held up
+- **The lists:** 5 for tops, 13 for arms and gloves, 10 for backpacks, 28 for hats, 14 for headsets, 6
+  for NVGs, 4 for glasses.
+- **Vests:** 105, with the same top, backpack and loadout counts as the app, number for number.
+- **Pants:** 56 with their own holster, 52 with the shared one, 6 with neither, 72 with the battle belt.
+- **The arms and glove lists,** and every arm ID in
+  [`arms-and-tops.md`](../reference/arms-and-tops.md).
+
+### VERIFIED — what didn't
+- **Vanilla has no per-item `_CFG` tables.** In vanilla, 0 of 105 vests go through one. In the modded
+  profile, with all five *Individual Buildtables* sets, 74 do. The app's CFG layer is that pack. *(Inferred:
+  the app was scanned from the server's "starter forges", which ship with the pack inside.)*
+- **In vanilla, hats and helmets have no shared mesh table.** The mesh is named in 16 separate lists.
+
+### VERIFIED — which of Mac's tables we saw
+The export in msg `1480437616079016099` has row tags `4035553550` and `1770059956`. In vanilla they
+belong to `TP_Arms_For_Tshirt`, whose rows point at the real T-shirt arms. Mac's copy points at the
+hands-only ones.
+
+### CORRECTIONS
+1. **The previous entry's "74 vests with a CFG" cross-check was not independent.** Both numbers come from
+   the same mod pack. It showed what the app had scanned, not what the game does.
+2. `gear-selection.md` said a helmet's CFGs share one mesh table, so a mesh swap is one edit. That is
+   true only with the pack.
+3. `arms-and-tops.md`: 59 of 138 tops are exposed, counted per menu choice from bytes. The earlier 43 was a
+   count of the app's cards, and it missed the arms-with-covers and Walker lists.
+4. The leg holster is set in the `Pants` list row, not in each pants' own table.
+
+### Open
+- What the plain number columns in the slot lists do.
+- docs/16 §3 (fabric slots, glass, paints) is still app-reported.

@@ -158,7 +158,7 @@ Because the target forge is encoded in folder names (not in a manifest), a mod t
 
 - **Multi-piece outfit / modular sets.** One "item" can fan out into many records: `Ponytail`'s **11 headgear-compat BuildTables**; `Individual Buildtables - Vests`' **75** files (1 master `48_-_VestsCFG` category config + 74 per-vest CFGs) as a pick-and-choose menu; `acostabisonbattlebelt`'s belt + 5 modular attachment meshes (DumpPouch, FastRopeGloves, Glowstick, Holster, Lanyard) plus a 2 KB `Player_Holster_*_Addon` **config stub** (not geometry).
 
-- **Category-config master records.** BuildTable sets sometimes include a **category master** with a low index ID (`48_-_VestsCFG.BuildTable`, category #48) alongside the individual `9999_-_` item CFGs. The master is the slot's list: one row per vest, most of them pointing at a CFG ([`gear-selection.md`](gear-selection.md), app-reported).
+- **Category-config master records.** BuildTable sets sometimes include a **category master** with a low index ID (`48_-_VestsCFG.BuildTable`, category #48) alongside the individual `9999_-_` item CFGs. `VestsCFG` is vanilla's own vest list, and in vanilla its rows name each vest's table directly. The per-vest `_CFG` tables are this pack's addition, and its copy of `VestsCFG` points at them ([`gear-selection.md`](gear-selection.md#vanilla-and-individual-buildtables), verified 2026-12-22).
 
 - **Loose-file (NON-forge) utility mods.** Not everything is a forge. `GRB No-Intro Fix` touches **no forge at all**: GRB ships its intro/logo/warning videos as **loose `.bk2` files** under `…/Ghost Recon Breakpoint/videos/` (with `TRC/<language>/` legal-screen and `TU200–TU410/` title-update subfolders). The mod overwrites them with byte-identical 468-byte black stubs. Its install is a plain **"unpack and overwrite the existing files"** drag-and-drop — no repack, no ATK, and trivially reversible via Steam file verification. This is the canonical example of the **loose-file override class**, distinct from every forge-based mod above.
 
@@ -184,7 +184,7 @@ Because the target forge is encoded in folder names (not in a manifest), a mod t
 
 **How it works**
 
-- **Eye colour is the belt picker.** Each eye colour builds a different belt loadout, through the `VAR_EyeColors` BuildTable. So the belt uses up no gear slot, but the eyes themselves may change colour too (`1479218083246899213`). Black eyes are the usual "no belt" choice (`1545989288280203274`). It wasn't the first mod to do this: an older *Loaded Battle Belt* also used eye-colour slots (`1313621457082908742`).
+- **Eye colour is the belt picker.** Each eye colour builds a different belt loadout, through the `VAR_EyeColors` BuildTable. In vanilla that table has ten rows, and each names only an eye colour *(verified)*, so a belt mod adds its parts to those rows. So the belt uses up no gear slot, but the eyes themselves may change colour too (`1479218083246899213`). Black eyes are the usual "no belt" choice (`1545989288280203274`). It wasn't the first mod to do this: an older *Loaded Battle Belt* also used eye-colour slots (`1313621457082908742`).
 - **The holster moves to the hip.** The mod takes the default holster rig out of the player-wide `PLAYER_SkelAddons` and assigns an edited copy from its own table. The copy hangs the holster bone from `Hips` instead of `RightUpLeg`. *(Verified from the shipped files: [`install-edit-classes.md`](install-edit-classes.md).)*
 - **The tables to know** (`1480029075790757889`):
 
@@ -205,7 +205,7 @@ Because the target forge is encoded in folder names (not in a manifest), a mod t
 **What it conflicts with**
 
 - **Any mod that ships its own `VAR_EyeColors` or `PLAYER_SkelAddons`.** Both are single shared tables, and only the lowest-numbered copy gets packed ([`../docs/08-naming-conventions.md`](../docs/08-naming-conventions.md)). To keep two belt mods, merge their rows into one table.
-- **Pants with a built-in holster.** The holster is in the pants' own table, so you see two (`1326190073103913062`). That is about half of them: 56 of 114 pants carry their own, and only 52 use the shared `PantsLegHolster` table that one edit can change ([`gear-selection.md`](gear-selection.md#leg-holsters-come-from-two-places)). That likely explains reports that the leg holster goes away on some pants and stays on others. The *Vasily* pants in one such report (`1574899348364595301`) are among the 56.
+- **Pants with a built-in holster.** The holster is in the pants' own table, so you see two (`1326190073103913062`). That is about half of them: 56 of 114 vanilla pants carry their own, and only 52 use the shared `PantsLegHolster` table that one edit can change (verified, [`gear-selection.md`](gear-selection.md#leg-holsters-come-from-two-places)). That likely explains reports that the leg holster goes away on some pants and stays on others. The *Vasily* pants in one such report (`1574899348364595301`) are among the 56.
 - **Icon outfits.** They have eye colours of their own, so belts can turn up on them (`1368794391514185799`).
 - **AI teammates and cutscenes** don't handle the hip position properly, per the mod's page.
 
