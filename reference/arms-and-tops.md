@@ -24,7 +24,7 @@ A short-sleeved top's mesh has no arms in it. The game adds them from a separate
 ```
 Top_for…            slot list: one row per top
  ├─ Index 1  → TP_Top_<Name>          the top itself
- └─ Index 3  → ArmsFor<Kind>          which arms go with it
+ └─ Index 3  → ArmsFor<Kind>          which gloves and arms go with it
                 └─ TP_Arms_For_<Kind>…   → LODSelector of the arm mesh
 ```
 
@@ -40,9 +40,9 @@ Top_for…            slot list: one row per top
 
 - **Under those sit the `TP_Arms_For_*` tables**, with variants for gloves (`…_For_Gloves(noHands)`). Each has a male and a female row that point at an arm LODSelector.
 
-> **Inferred:** `ArmsFor<Kind>` chooses between the bare-hand and gloved `TP_Arms_For_*` tables. The names and the sizes fit (9.90 KB for `ArmsForTankTop`, 522 B for each `TP_Arms_For_Tank…`), but nobody has shown us the table's contents.
+**The arms lists are also the glove lists.** Each row of an `ArmsFor<Kind>` table holds one glove and the arms that go under it. Under most gloves those are arms without hands, so the glove fits. So the top you wear decides which gloves can show as well. There are 13 such lists. *(From [DeckardX's BuildTable Guide](https://t1btguide.netlify.app/), read 2026-12-22. More in [`gear-selection.md`](gear-selection.md).)*
 
-**Which vanilla tops depend on this.** DeckardX's BuildTable Guide names an arms table for 119 tops, icon outfits included. By our count of its web version on 2026-12-22, 35 use the T-shirt arms, 3 the tank-top arms, 2 the mid-sleeve arms and 65 the long-sleeve ones. The other 14 have special arms. *(Inferred: the first 40 are the most exposed, since long sleeves only ever showed hands.)*
+**Which vanilla tops depend on this.** DeckardX's BuildTable Guide names an arms table for 119 tops, icon outfits included. By our count of its web version on 2026-12-22, 35 use the T-shirt arms, 3 the tank-top arms, 2 the mid-sleeve arms and 65 the long-sleeve ones. The other 14 have special arms, though three of those list the T-shirt or tank-top arms as well. *(Inferred: those 43 are the most exposed, since long sleeves only ever showed hands.)*
 
 ## Why they disappear
 
@@ -148,7 +148,7 @@ SamiPuma's lighter method for mod authors (2026-03-08). It leaves every other to
 ## Open questions
 
 - Compare Mac's ten tables with vanilla, byte for byte. We have seen one export, and it doesn't show which table it is.
-- What `ArmsFor<Kind>` contains, and whether gloves really pick the variant.
+- Read an `ArmsFor<Kind>` table ourselves, to confirm the glove rows from bytes.
 
 ## Sources
 

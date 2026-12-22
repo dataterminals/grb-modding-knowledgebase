@@ -41,6 +41,7 @@ Non-forum sources absorbed alongside these:
 | Install-routing guide, `#on-topic` (posted ≥4×: `1525051213945503844`, `1525059603858194462`, `1525174023540179047`, `1525198009800065235`) | SAMIEVILPUMA | [`mod-anatomy.md`](mod-anatomy.md) — extension-routing table |
 | "Renumber to 1" practice — ~151 messages server-wide; key: `1532105102658244873`, `1533008421249482883`, `1532445093724684360`, `1534303468192530723` | various | [`../docs/08-naming-conventions.md`](../docs/08-naming-conventions.md) |
 | *Improved Sling Positions* release thread `1490019701487697970` (Q&A for the slings tutorial) | MercerBlack™ and users | [`skeleton-reflex3-physics.md`](skeleton-reflex3-physics.md#field-precedent-a-released-mod-that-re-points-rigs-this-way) |
+| **DeckardX's BuildTable Guide + BT Swapper Tool** ([thread](https://discord.com/channels/1302392670181916722/1584061775840681994/1584061775840681994), 2026-12-19; [web version](https://t1btguide.netlify.app/), read 2026-12-22) | DeckardX | How gear is picked: [`gear-selection.md`](gear-selection.md). Arms and gloves: [`arms-and-tops.md`](arms-and-tops.md). Fabric, glass and paints: [`../docs/16-gear-colour-camo-and-dirt.md`](../docs/16-gear-colour-camo-and-dirt.md#3-fabric-glass-and-paint-tables). Its 912 item cards, fabric descriptions and 150-row glass list are not copied: use the app. The weapon guide in it is Gazza2764's and isn't absorbed. |
 
 ### Slot-move thread after 2026-08-10 (checked 2026-11-30)
 
@@ -130,7 +131,6 @@ Other known-but-unabsorbed material:
 | Thread / topic | Why it matters |
 | --- | --- |
 | **Various Tweaks** ([Nexus 537](https://www.nexusmods.com/ghostreconbreakpoint/mods/537)) | A large gameplay-mod package (item wheel, class tools, NPC triggers, camera). Its "Item wheel swap" component is the working context for [`hex-item-swaps.md`](hex-item-swaps.md). Worth a case study. |
-| **DeckardX's BuildTable Guide + BT Swapper Tool** ([thread](https://discord.com/channels/1302392670181916722/1584061775840681994/1584061775840681994), 2026-12-19; [web version](https://t1btguide.netlify.app/)) | 912 worn items and paints with the BuildTables behind each, a mod scanner and a slot-move tool. It has things this KB lacks: which slot list and arms table every top uses, descriptions of cloth material IDs 0–45, and 150 vanilla glass material IDs. It credits this KB. Only its arms data is used here so far ([`arms-and-tops.md`](arms-and-tops.md)). |
 | `#help-with-mods` and `#mod-creation-help` forums | Not swept. The model-choice thread shows they hold tutorial-grade answers. An inventory pass like the one above is the next cheap win. |
 
 **Suggested next picks**, by payoff: Shadow Slayer and KrautFritz hair (BuildTables); SamiPuma's camo secondary colour (extends docs/16); Fulc's "Is Hideable" flag (meshes).

@@ -121,7 +121,7 @@ The last three CRC32s are **computed from the names**, not seen in a file. They 
 - **Which parts are primary and which are secondary is decided by the item's `Mask1Map`**, not by these tables. To recolour a part (the Velcro on a helmet, a dump pouch), that part "has to be masked the same way as the other parts that take primary". SamiPuma called `Mask1Map` and `.material` editing "a whole other tutorial". Later he said "im pretty sure I explained this in the tutorial". It isn't in the steps; it's only in his replies.
 - **`W` is untested.** Kamzik123 asked whether `W` controls camo opacity, and nobody tried. Kamzik did report that lowering the **alpha of a texture camo's `Mask1Map`** made the camo semi-transparent.
 - **Turning camo off entirely.** In the backpack tables, "each build row contains a modifier entry in which setting 0 or 1 would turn another entry on or off … setting that to 0 takes off camo no matter what". *(Field-reported, SamiPuma; no XML shown.)*
-- **Weapons are unmapped.** Where weapon solid colours live: "I've never looked into it" (SamiPuma, 2026-03-24).
+- **Weapons work differently.** Where weapon solid colours live: "I've never looked into it" (SamiPuma, 2026-03-24). They are database records, see [§3](#how-a-weapon-paint-is-built).
 - **Emissive colour** (NVG and helmet lights) is a separate lever: open the `*_emissive.material` as XML and edit the `XYZ` of **"color 5"**. Many helmets share one emissive material ID, so the colour can leak between them. Re-log while wearing the edited one, or give it its own material ID in both the XML's top line and the `.mesh`'s material list. *(Field-reported, SamiPuma, 2025-08-22.)*
 - **Camo patterns themselves** are textures: "replace the camo jpg of another camo in game" (SamiPuma). This matches the resource-only fingerprint in [`../reference/mod-anatomy.md`](../reference/mod-anatomy.md) and the texture rules in [`09-textures.md`](09-textures.md). SamiPuma's separate secondary-colour tutorial for camos edits the `26_-_TP_BackPacks_Bivouac` tables instead (thread `1477853343136092200`, not yet absorbed).
 
@@ -215,3 +215,76 @@ These are recorded as findings, not resolved:
 
 - **Defalt**, *"Make Any Custom Mod Dirtable (Properly) & Fix Issues"*, a video tutorial (thread `1511058551022293055`, 2026-06-01). It covers instant-white-in-snow, pink/purple/black items after vertex painting, and custom snow build-up. A reply from Raven: make the diffuse "a dark grey instead of a 50%" so items read darker under camo.
 - jur3uk's original reveal (thread `1314623966178054216`) is not readable from this account.
+
+---
+
+## 3. Fabric, glass and paint tables
+
+> **Source:** [DeckardX's BuildTable Guide](https://t1btguide.netlify.app/) (web version, read 2026-12-22), retold in our words. DeckardX's fabric descriptions come from looking at each one in game; the game stores no names. **This KB has not checked these against bytes.** The app has the per-ID descriptions and the full glass list, so look single entries up there.
+
+### Five fabric slots per gear material
+
+A gear material has five slots, and each is set to a fabric ID. The **alpha channel of the item's `Mask1Map`** decides which slot each part of the surface uses:
+
+| Slot | Mask alpha | 0–255 |
+| --- | --- | ---: |
+| 1 | `#000000` | 0 |
+| 5 | `#808080` | 128 |
+| 2 | `#b3b3b3` | 179 |
+| 3 | `#e6e6e6` | 230 |
+| 4 | `#ffffff` | 255 |
+
+This is why practitioners say a proper `Mask1Map` alpha needs "a bunch of grey values" (Raven, msg `1513348342548005014`).
+
+> **Inferred, untested:** these five slots are the five `Layer2-Detail1…5` layers in [§1](#the-colour-channels-field-reported-hashes-verified). There, `Detail1` is the primary colour and `Detail4` the secondary. If the numbers line up, black alpha takes the primary colour and white alpha the secondary.
+>
+> **One report points the other way.** AV 47 says to paint a part *black* in the `Mask1Map` alpha to make it unpaintable (msg `1529893714837901435`, 2026-07-23). That was about a mod SamiPuma thought had no detail map, so it may be a different kind of material. A test settles it: one item, five bands of alpha, one primary and one secondary colour.
+
+### Fabric IDs 0–45, by family
+
+| Family | IDs |
+| --- | --- |
+| Knits, jersey, fleece | 0, 1, 6, 10, 11, 24, 30, 31 |
+| Woven cotton, twill, denim, linen | 2, 3, 4, 8, 17, 32 |
+| Ripstop | 9, 21, 28 |
+| Nylon, Cordura, taffeta | 22, 23, 29 |
+| Leather, vinyl, suede-like | 12, 13, 14, 16, 18, 19, 35, 43, 45 |
+| Mesh and padding | 20, 26, 37 |
+| Rubber, grip, hard plastic | 15, 25, 33, 38, 41, 42, 44 |
+| Other | 27 carbon fibre · 34 netting · 36 flecked · 39 stretch · 40 dusty |
+
+- **Avoid 5 and 7.** Both showed placeholder text in game.
+- **40, 41, 42 and 44 have tan dust baked in.** They look dirty whatever the weather does.
+
+### Glass
+
+The app lists 150 vanilla glass materials: lenses, visors, scope glass, windows and lights. Each is a finished `.Material`, so the easy way to get working glass is to **point your mesh's lens part at an existing one's ID**.
+
+| Shader | Materials |
+| --- | ---: |
+| `CHR_ComplexGlass` | 71 |
+| `CHR_SimpleGlass` | 43 |
+| `SHD_BAS_Glass` | 25 |
+| `SHD_W_Scope_Lens` | 7 |
+| `CHR_MiterGlassLight` | 3 |
+| `VEH_Lights_Glass` | 1 |
+
+### How a gear paint is built
+
+One **paint table per gear slot** has a row for every paint. The row sets the camo texture, its strength, and which colour table to use. For a camo, that colour table gives the second colour; for a solid paint, it gives the whole colour. Those are the `solidColor` tables from [§1](#where-they-live-field-reported).
+
+The colour tables come in 11 sets, one per slot: `VAR_3-tops`, `VAR_4-pants`, `VAR_5-headgear`, `VAR_6-ScarfsBalaclavas`, `VAR_7-tacvests`, `VAR_8-Shoes`, `VAR_9-backpacks`, `VAR_10-Glasses`, `VAR_11-Gloves`, `VAR_12-headsets` and `VAR_12-NVG`.
+
+### How a weapon paint is built
+
+Weapon paints don't use BuildTables. They are gameplay-database records:
+
+```
+DBUnlockable_WeaponPaint_…        what the paint menu lists
+  → <Paint>.DBVisualPreset        picks a base colour, a camo and a finish, plus the camo's strength
+      → W_COLOR_….DBWeaponColorEntry          the base colour
+      → W_CAMO_….DBWeaponCamoTextureEntry     points at the WI_CAMO texture
+      → W_COLOR_…Specular.DBWeaponColorEntry  the finish: how it shines
+```
+
+The preset picks each part **by its position in the WeaponSmith lists**, not by ID. *(Inferred: so adding an entry in the middle of a list would shift every preset after it. Add at the end.)* This also answers part of an open point in §1: weapon solid colours are the `W_COLOR` entries.

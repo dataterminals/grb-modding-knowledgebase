@@ -12249,3 +12249,41 @@ pages, and in the web version of DeckardX's BuildTable Guide. No game file was o
 - Compare Mac's ten arm tables with vanilla, byte for byte.
 - What `ArmsFor<Kind>` contains, and whether gloves pick the variant.
 - `#arm-fixes` was read only in the threads cited, not swept.
+
+## Entry — 2026-12-22 (second) — DeckardX's BuildTable Guide absorbed: how gear is picked, fabric slots, paints
+
+### What I did
+Read the app's web version (<https://t1btguide.netlify.app/>): the diagram on each of its 15 item tabs, the
+lists on its item cards, the File Types Guide and the fabric IDs. The 150-row glass list was only skimmed, and
+the weapon guide wasn't read. The desktop app was not downloaded, and no game file was opened. The page shows no reuse terms, so facts were taken in our own words
+with credit, and its large lookup lists were linked, not copied.
+
+### APP-REPORTED
+- **Every worn slot follows one chain:** pick tag, slot list, item table, LODSelector, sometimes with a
+  CFG between. The vest, the top and the mask choose the other slots' lists. New page:
+  [`reference/gear-selection.md`](../reference/gear-selection.md).
+- **The `ArmsFor…` lists are also the glove lists,** 13 of them. That answers the previous entry's open question
+  about what they contain.
+- **Leg holsters:** 52 of 114 pants use the shared `PantsLegHolster`, 56 carry their own, 6 neither (our
+  count). That likely explains why holster mods work on some pants only (*inferred*).
+- **Gear materials have five fabric slots,** chosen by the `Mask1Map` alpha. With the fabric families, the
+  glass shaders and both paint chains: [docs/16](../docs/16-gear-colour-camo-and-dirt.md) §3.
+
+### VERIFIED (against sources we already had)
+- **28 `Hats_for…` lists** in the app, and 28 in the SCUBA package's target list.
+- **74 vests with a CFG** in the app, and 74 per-vest CFGs in *Individual Buildtables – Vests*.
+
+### INFERRED
+- **Fabric slots 1–5 are `Layer2-Detail1…5`.** The count and the numbering fit; one field report about
+  black alpha doesn't. Untested.
+
+### CORRECTIONS
+1. `arms-and-tops.md` guessed that `ArmsFor<Kind>` picks between a bare-hand and a gloved arm table. It
+   holds a row per glove, each with its own arms.
+2. The same page called 40 tops exposed to missing arms. Three more list the T-shirt or tank-top arms
+   beside their own, so it's 43.
+3. `mod-anatomy.md` had `VestsCFG` as something that registers a category. It is the vest slot's list.
+
+### Open
+- Read the slot lists from a vanilla backup and confirm the chain from bytes.
+- Test the five alpha bands on one item.
