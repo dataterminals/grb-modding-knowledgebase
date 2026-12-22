@@ -13,11 +13,12 @@ A large fraction of the mod corpus catalogued in [`../examples/mod-catalog.md`](
 | Corpus folder | Crowdfund it came from |
 | --- | --- |
 | `CFLIONNESS_JPCVest`, `CFLIONNESS_BangerJPC`, `CFLIONNESS_CondorTop`, `LIONNESS_Jeans`, `LIONNESS_RolledSlimShirt` | **Lioness** (`CF` = CrowdFund) |
-| the `*bisonbelt*` set (Ferro Concepts Bison Belt) | **Tip of the Spear** (Modder A) |
 | `AKM_KYPK` | **AKM w/ KPYK parts** |
 | `Kalashnikova_SR1` | **Kalashnikov SR1** |
 | `SA58` | **DS Arms SA 58 FAL** |
 | `Vans Defcon`, various `Crye AVS` / `Crye JPC` variants | Modder B crowdfunds |
+
+> **Correction (2026-12-22):** this table used to list the `*bisonbelt*` set. That was wrong. The Bison Belt is a free Nexus mod ([1064](https://www.nexusmods.com/ghostreconbreakpoint/mods/1064)), uploaded 2024-11-16, 14 months before the crowdfund it was credited to. What it does: [`mod-anatomy.md` §7](mod-anatomy.md#7-a-mod-other-mods-build-on-the-bison-belt).
 
 So "where did this mod come from, and why can't I find it on Nexus?" is a **provenance question this file answers**. A mod that went to the supporter armoury instead of public release is not lost — it was a crowdfund that voted the other way. See §5.
 

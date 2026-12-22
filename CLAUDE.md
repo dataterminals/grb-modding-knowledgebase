@@ -41,6 +41,8 @@ A structured knowledgebase about modding GRB via the Ubisoft *Anvil* engine, its
 | **Runtime modding / photo mode** (build string, in-memory patching, CE recon) | `docs/15-runtime-and-photo-mode.md` |
 | **Skeleton bone physics (Reflex3)** — route B | `reference/skeleton-reflex3-physics.md`, `reference/reflex3-chain-templates.md` |
 | **Gameplay / AI database** (`DBContainerEntry`, NPC perception, cheats, waves) | `docs/14-ai-and-npc-behaviour.md`, `reference/ai-db-records.md` |
+| **Missing arms on tops**, and how a top gets its arms | `reference/arms-and-tops.md` |
+| **The Bison Belt** and what depends on it | `reference/mod-anatomy.md` §7 |
 | Load order, patch slots (`_patch_NN`), prefetch records | `docs/06-game-load-and-reassembly.md` |
 | Every tool, with usage | `tools/README.md` |
 | A real worked mod | `examples/case-study-usp-tactical.md` |

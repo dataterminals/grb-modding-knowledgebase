@@ -12200,3 +12200,52 @@ branch merged into this one.
 
 ### Next
 - The merge batch, then a live T1′ run, each on the maintainer's word.
+
+## Entry — 2026-12-22 — A two-question eval of this KB: missing arms and the Bison Belt; the first credit
+
+### What I did
+The maintainer asked two questions that the KB and Discord should answer between them. Each was
+answered from the KB alone first, then researched in *Tier 1 Imports* (read-only), on two Nexus
+pages, and in the web version of DeckardX's BuildTable Guide. No game file was opened.
+
+| Question | KB alone | What was missing |
+| --- | --- | --- |
+| What makes the bison belts such an important mod? | **partly** | the eye-colour picker, the mods that build on it, the conflicts |
+| What is the recurring issue with disappearing arms? | **missed** | everything: one index row, with the wrong trigger |
+
+### FIELD-REPORTED
+- **Missing arms come from *Mac's Buildtable Edits*** (Nexus 1474, 2025-07-14), or a mod that ships the
+  same ten `TP_Arms_For_*` tables. They hand every top the long-sleeve, hands-only arms. Mechanism,
+  fixes, IDs and message IDs: [`reference/arms-and-tops.md`](../reference/arms-and-tops.md).
+- **The Bison Belt** (Nexus 1064, 2024-11-16) picks its loadout through eye colour, in
+  `VAR_EyeColors`. Other belt mods build on it:
+  [`reference/mod-anatomy.md`](../reference/mod-anatomy.md) §7.
+
+### VERIFIED (read as text)
+- **A top and its arms share a slot-list row:** the arms table at Index 3, the top's table at Index 1.
+  Read off an ATK export of the *Ferguson* row (msg `1480423307605180457`).
+- **An export posted as one of Mac's tables points both rows at `ArmsForLongSleeves(hands)`**
+  (msg `1480437616079016099`). Its filename isn't visible, so which of the ten it is stays open.
+- **The first credit to this KB.** DeckardX's app came out on 2026-12-19 (thread `1584061775840681994`)
+  and credits the KB twice: in the pinned second message, `1584061796866728111`, and on the app's own
+  Modder Resources page. The post's credit line includes the maintainer's Discord handle, so it isn't
+  quoted here.
+- **DeckardX and Deckard47 are one account.** Message `1528560214687617104` shows under both names.
+
+### INFERRED
+- **What the app took from the KB.** Neither credit says. The closest matches are in its File Types
+  Guide: ATK can't open Breakpoint's LODSelectors, and of two files with one ID the lowest number is
+  packed. The numbering habit was common knowledge before this KB. The weapon guide, the Blender preset
+  and the item scan are credited to others or to DeckardX.
+
+### CORRECTIONS
+1. `reference/crowdfund-history.md` listed the `*bisonbelt*` set as crowdfund output, and the
+   2026-08-23 entry above repeats it (`acostabisonbattlebelt_*`). It is a free Nexus mod, public 14
+   months before the crowdfund it was credited to.
+2. The tutorial index said Seven's thread fixes arms "after a BuildTable edit". It means after
+   installing *Mac's Buildtable Edits*.
+
+### Open
+- Compare Mac's ten arm tables with vanilla, byte for byte.
+- What `ArmsFor<Kind>` contains, and whether gloves pick the variant.
+- `#arm-fixes` was read only in the threads cited, not swept.

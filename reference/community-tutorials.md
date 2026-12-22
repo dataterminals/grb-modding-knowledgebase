@@ -30,6 +30,9 @@ For a forum post, the **thread ID equals its opening message ID** — the link f
 | [M110 trigger swap via WeaponDBEntry `F8` entries](https://discord.com/channels/1302392670181916722/1302752877529534575/1302752877529534575) — the earliest DB tutorial in the forum | Duke of Shao | 2024-11-03 | [`weapon-stats.md`](weapon-stats.md#trigger-ids-fire-modes). Offsets still exact; his `7C` label is wrong. 33 messages. *2026-12-03* |
 | [Hex primer; decoding weapon DB files](https://discord.com/channels/1302392670181916722/1302753691023052832/1302753691023052832) | Duke of Shao | 2024-11-03 | [`weapon-stats.md`](weapon-stats.md#reading-the-offsets). 6 messages; the letter table has slips. *2026-12-03* |
 | [DB files converted to XML (zip)](https://discord.com/channels/1302392670181916722/1423456750438191154/1423456750438191154) | Tenebrae | 2025-10-02 | [`weapon-stats.md`](weapon-stats.md#how-we-know-the-names-check-7). The field names, resolved through ATK's hash list; lane 1's check 7. *2026-12-03* |
+| [Fix missing arms after installing *Mac's Buildtable Edits*](https://discord.com/channels/1302392670181916722/1418245642966405120/1418245642966405120) | Seven | 2025-09-18 | [`arms-and-tops.md`](arms-and-tops.md#fix-b--keep-macs-and-give-the-top-its-own-arms). 19 messages. *2026-12-22* |
+| Arms per top, **without** Mac's — [thread](https://discord.com/channels/1302392670181916722/1480322603729031290/1480322603729031290) in **`#arm-fixes`** | SamiPuma | 2026-03-08 | [`arms-and-tops.md`](arms-and-tops.md#fix-c--no-macs-change-one-tops-arms) *2026-12-22* |
+| Arms per top, **with** Mac's — [thread](https://discord.com/channels/1302392670181916722/1485333660398911560/1485333660398911560) in **`#arm-fixes`** | SamiPuma | 2026-03-22 | [`arms-and-tops.md`](arms-and-tops.md#fix-b--keep-macs-and-give-the-top-its-own-arms), with the tank-top IDs from its replies *2026-12-22* |
 
 Non-forum sources absorbed alongside these:
 
@@ -87,7 +90,6 @@ Swept 2026-11-30 by search (the bridge cannot list forum threads; see *How to ad
 | `1409447419778699344` | Insurance | 2025-08-25 | Q: faction cosmetics | question |
 | `1411402488510152747` | W3rze | 2025-08-30 | Lens colour via `Glass.Material` XYZW | textures |
 | `1416549799242498124` | Kiekeyz | 2025-09-13 | "Easiest way" video | video |
-| `1418245642966405120` | Seven | 2025-09-18 | Fix missing arms after a BuildTable edit | BuildTable |
 | `1419480576418648135` | 𝕸𝕬𝕿 | 2025-09-21 | Custom UI icon in 7 steps | UI |
 | `1420171963858419903` | Bethuel | 2025-09-23 | TeamSpeak radio effect (off-topic) | — |
 | `1431356475288326235` | ED.GRT | 2025-10-24 | UI icon tutorial (multi-part) | UI |
@@ -115,7 +117,7 @@ Swept 2026-11-30 by search (the bridge cannot list forum threads; see *How to ad
 | `1511058551022293055` | Defalt | 2026-06-01 | Dirt/snow-capable mods + pink/white fixes (video) | video |
 | `1515395076086562957` | KrautFritz | 2026-06-13 | Metallic weapon colour via specular DB hex | DB hex |
 | `1516256878278213773` | zoner | 2026-06-15 | ATK on Linux / Steam Deck via Proton | install |
-| `1528560214687617104` | Deckard47 | 2026-07-19 | All 65 vanilla camo + UI files, swap guide | camo |
+| `1528560214687617104` | DeckardX (also shown as Deckard47; one account) | 2026-07-19 | All 65 vanilla camo + UI files, swap guide | camo |
 | `1531414971936805026` | KrautFritz | 2026-07-27 | RGB→hex converter for `DBWeaponColorEntry` | DB hex |
 | `1541743258865246288` | 96kamiro零 | 2026-08-25 | Bulk delete / re-index mod files (PowerShell) | install |
 | `1550223853538517123` | Andris | 2026-09-17 | GameHex editor for WeaponDBEntry | DB hex |
@@ -128,9 +130,10 @@ Other known-but-unabsorbed material:
 | Thread / topic | Why it matters |
 | --- | --- |
 | **Various Tweaks** ([Nexus 537](https://www.nexusmods.com/ghostreconbreakpoint/mods/537)) | A large gameplay-mod package (item wheel, class tools, NPC triggers, camera). Its "Item wheel swap" component is the working context for [`hex-item-swaps.md`](hex-item-swaps.md). Worth a case study. |
+| **DeckardX's BuildTable Guide + BT Swapper Tool** ([thread](https://discord.com/channels/1302392670181916722/1584061775840681994/1584061775840681994), 2026-12-19; [web version](https://t1btguide.netlify.app/)) | 912 worn items and paints with the BuildTables behind each, a mod scanner and a slot-move tool. It has things this KB lacks: which slot list and arms table every top uses, descriptions of cloth material IDs 0–45, and 150 vanilla glass material IDs. It credits this KB. Only its arms data is used here so far ([`arms-and-tops.md`](arms-and-tops.md)). |
 | `#help-with-mods` and `#mod-creation-help` forums | Not swept. The model-choice thread shows they hold tutorial-grade answers. An inventory pass like the one above is the next cheap win. |
 
-**Suggested next picks**, by payoff: Shadow Slayer, KrautFritz hair and Seven's missing arms (BuildTables); SamiPuma's camo secondary colour (extends docs/16); Fulc's "Is Hideable" flag (meshes).
+**Suggested next picks**, by payoff: Shadow Slayer and KrautFritz hair (BuildTables); SamiPuma's camo secondary colour (extends docs/16); Fulc's "Is Hideable" flag (meshes).
 
 ## How to add a thread
 

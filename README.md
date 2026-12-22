@@ -86,7 +86,7 @@ Examples: [`examples/case-study-usp-tactical.md`](examples/case-study-usp-tactic
 
 Provenance: [`meta/research-log.md`](meta/research-log.md) (dated findings, verified vs inferred) · [`meta/sources.md`](meta/sources.md)
 
-Techniques and sources: [`reference/hex-item-swaps.md`](reference/hex-item-swaps.md) (swap what an item *does*, a weapon's attachments, or an animation, in a hex editor) · [`reference/weapon-attachments.md`](reference/weapon-attachments.md) (add scopes, lasers and triggers: the DB half and the BuildTable half) · [`reference/community-tutorials.md`](reference/community-tutorials.md) (index of absorbed Tier 1 Imports tutorials) · [`reference/crowdfund-history.md`](reference/crowdfund-history.md) (how the community funds mods, and why a third of the results never reach Nexus) · [live panel](https://dataterminals.github.io/t1-crowdfunds/)
+Techniques and sources: [`reference/hex-item-swaps.md`](reference/hex-item-swaps.md) (swap what an item *does*, a weapon's attachments, or an animation, in a hex editor) · [`reference/weapon-attachments.md`](reference/weapon-attachments.md) (add scopes, lasers and triggers: the DB half and the BuildTable half) · [`reference/arms-and-tops.md`](reference/arms-and-tops.md) (why tops lose their arms, and the fixes) · [`reference/community-tutorials.md`](reference/community-tutorials.md) (index of absorbed Tier 1 Imports tutorials) · [`reference/crowdfund-history.md`](reference/crowdfund-history.md) (how the community funds mods, and why a third of the results never reach Nexus) · [live panel](https://dataterminals.github.io/t1-crowdfunds/)
 
 ## Tools
 
@@ -115,6 +115,10 @@ Three command-line tools worth knowing by name:
 
 - **Tier 1 Imports** — the primary active GRB modding community.
 - **Anvil Toolkit Discord** — `https://discord.gg/vsuGFEapdq` (from ATK's README; tool support & updates).
+
+### Used by
+
+- **[DeckardX's BuildTable Guide + BT Swapper Tool](https://discord.com/channels/1302392670181916722/1584061775840681994/1584061775840681994)** (2026-12-19) — a Windows app, with a [web version](https://t1btguide.netlify.app/), that shows the BuildTables behind every worn item, scans an unpack folder for mod conflicts, and moves mods between slots. This KB's first credit: *"The GRB modding knowledgebase by dataterminals helped in the creation of this tool."*
 
 ## A note on accuracy
 

@@ -74,6 +74,8 @@ Never write a forge while GRB is running; close it fully before repacking.
 
 Launch GRB and verify the asset appears correctly at all LODs/distances and under the headgear/attachment variants it has (faces and hair have many variants — `ForGoggles`, `ForHelmetGoggles`, `ForGazMask`, `ForNVG`, etc.; see [`08-naming-conventions.md`](08-naming-conventions.md)). If it's invisible or wrong, the usual suspects are: mismatched IDs across forges, missing LOD/variant entries, wrong vertex format, or a BuildTable still pointing at old resources.
 
+**Arms missing on short-sleeved tops** is its own problem with a known cause, usually *Mac's Buildtable Edits*. See [`../reference/arms-and-tops.md`](../reference/arms-and-tops.md).
+
 ## The loop, compressed
 
 > **First time on a forge:** back up the forge → unpack it once to a persistent `Extracted\<forge>\` working folder.

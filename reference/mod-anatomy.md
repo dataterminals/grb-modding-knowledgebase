@@ -154,7 +154,7 @@ Because the target forge is encoded in folder names (not in a manifest), a mod t
 
 - **Packaged / pre-named `.forge` working folders.** Some mods ship folders *named* like the forge itself (`acostabisonbattlebelt_DataPC_Resources_patch_01.forge/` wrapping an inner `DataPC_Resources_patch_01.forge/` of loose `.data`). This is still an **unpacked working directory**, not a ready archive — the inner folder holds the loose members to repack. Watch for **double-nested same-name folders** (`Devil Gal Dark`, `Sheva ui`, `CFLIONNESS_SkinnyJeansX1`) — a packaging quirk to document in install paths.
 
-- **BuildTable-only vs. resource-only *paired* mods.** A complete gear item = one item-def half + one resource half, and these are sometimes **shipped as two separate mods** meant to be installed together: `FemalePants_buildtables` (def only, into `DataPC.forge`) + `FemalePants_resources` (mesh only, into `DataPC_Resources_patch_01`). `acostabisonbattlebelt` is the **resources half only** — it explicitly needs a companion item-def forge to appear in-game. `SC_Revamp_PMC_sniper` is a **config-layer** mod that ships *no* art and depends on vanilla or other resource mods for the meshes.
+- **BuildTable-only vs. resource-only *paired* mods.** A complete gear item = one item-def half + one resource half, and these are sometimes **shipped as two separate mods** meant to be installed together: `FemalePants_buildtables` (def only, into `DataPC.forge`) + `FemalePants_resources` (mesh only, into `DataPC_Resources_patch_01`). `acostabisonbattlebelt` is the **resources half only** — it explicitly needs a companion item-def forge to appear in-game. (Its BuildTables come with the same mod; see [§7](#7-a-mod-other-mods-build-on-the-bison-belt).) `SC_Revamp_PMC_sniper` is a **config-layer** mod that ships *no* art and depends on vanilla or other resource mods for the meshes.
 
 - **Multi-piece outfit / modular sets.** One "item" can fan out into many records: `Ponytail`'s **11 headgear-compat BuildTables**; `Individual Buildtables - Vests`' **75** files (1 master `48_-_VestsCFG` category config + 74 per-vest CFGs) as a pick-and-choose menu; `acostabisonbattlebelt`'s belt + 5 modular attachment meshes (DumpPouch, FastRopeGloves, Glowstick, Holster, Lanyard) plus a 2 KB `Player_Holster_*_Addon` **config stub** (not geometry).
 
@@ -173,3 +173,40 @@ Because the target forge is encoded in folder names (not in a manifest), a mod t
 - **Texture/camo/face/patch/UI mod** → resource-only, base map + `_Mip0` pairs, real vanilla IDs as filename prefixes, no BuildTable.
 - **Config-only mod** → all `.BuildTable`, no `.data` meshes; often `9999_-_`-prefixed; depends on existing art.
 - **Utility mod** → loose files (e.g. `.bk2`) overwriting non-forge game files; drag-and-drop install.
+
+---
+
+## 7. A mod other mods build on: the Bison Belt
+
+*Acosta Bison Belt – Ferro Concepts* ([Nexus 1064](https://www.nexusmods.com/ghostreconbreakpoint/mods/1064), uploaded 2024-11-16) is worth knowing even if you never wear it. It gave players a hip holster and a belt they can switch in game, and many later belts assume it is installed. On 2026-12-22 its page showed 34,091 unique downloads.
+
+> **Status:** field-reported, except where marked. Collected 2026-12-22 from the mod's page and *Tier 1 Imports* messages (IDs in brackets).
+
+**How it works**
+
+- **Eye colour is the belt picker.** Each eye colour builds a different belt loadout, through the `VAR_EyeColors` BuildTable. So the belt uses up no gear slot, but the eyes themselves may change colour too (`1479218083246899213`). Black eyes are the usual "no belt" choice (`1545989288280203274`). It wasn't the first mod to do this: an older *Loaded Battle Belt* also used eye-colour slots (`1313621457082908742`).
+- **The holster moves to the hip.** The mod takes the default holster rig out of the player-wide `PLAYER_SkelAddons` and assigns an edited copy from its own table. The copy hangs the holster bone from `Hips` instead of `RightUpLeg`. *(Verified from the shipped files: [`install-edit-classes.md`](install-edit-classes.md).)*
+- **The tables to know** (`1480029075790757889`):
+
+  | Table | Job |
+  | --- | --- |
+  | `VAR_EyeColors` | picks the belt loadout |
+  | `PLAYER_SkelAddons` | where the player's pistol sits |
+  | `PantsLegHolster` | keeps the leg holster on teammates |
+  | `TP_HIPHOLSTER_Platform` | moves the holster to the hip |
+
+**What builds on it**
+
+- Edwell's Rocket Pants fanny pack replaces the belt's dump pouch (`1362497709314932958`).
+- The TYR MAB belts add more eye colours, and say the Bison Belt must work first (`1487141752312959006`).
+- The Shadow Company belt system needs its `.data` files, but brings its own tables (`1536155649052901407`).
+- "You need it for every belt" is common advice and goes too far. At least one add-on reportedly works without it (`1540385482234404944`).
+
+**What it conflicts with**
+
+- **Any mod that ships its own `VAR_EyeColors` or `PLAYER_SkelAddons`.** Both are single shared tables, and only the lowest-numbered copy gets packed ([`../docs/08-naming-conventions.md`](../docs/08-naming-conventions.md)). To keep two belt mods, merge their rows into one table.
+- **Pants with a built-in holster.** The holster is in the pants' own table, so you see two (`1326190073103913062`).
+- **Icon outfits.** They have eye colours of their own, so belts can turn up on them (`1368794391514185799`).
+- **AI teammates and cutscenes** don't handle the hip position properly, per the mod's page.
+
+*Mac's Buildtable Edits* has a holster part with a similar aim. Its page warns that it removes the default pistol position, which can leave your sidearm invisible. Its better-known side effect is [missing arms](arms-and-tops.md).
